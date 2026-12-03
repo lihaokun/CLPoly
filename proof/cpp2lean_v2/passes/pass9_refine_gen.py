@@ -9,6 +9,7 @@ underscores, and wrap the checked strict L1-to-L2 proofs.
 
 from __future__ import annotations
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -21,6 +22,35 @@ from class_map import REFINEMENT_MAP
 # ============================================================
 
 REFINEMENT_DIR = Path(__file__).resolve().parent.parent.parent / "lean" / "CLPoly" / "Refinement"
+
+
+@dataclass(frozen=True)
+class LoopTermination:
+    measure: str
+    decreasing: str
+    guard: str
+    guard_name: str
+
+
+def strictify_loop(source: str, termination: LoopTermination | None = None) -> str:
+    """Preserve the Pass 8 loop body and add only erased termination evidence."""
+    if termination is None:
+        if not source.startswith("def ") or "\ntermination_by " not in source:
+            raise ValueError("Pass 8 loop needs a termination template")
+        return source
+
+    if not source.startswith("partial def "):
+        raise ValueError("a new termination template requires a partial Pass 8 loop")
+    guard = f"if {termination.guard} then"
+    if source.count(guard) != 1:
+        raise ValueError(f"expected one occurrence of the Pass 8 guard: {guard}")
+    named_guard = f"if {termination.guard_name} : {termination.guard} then"
+    body = source.removeprefix("partial ").replace(guard, named_guard, 1)
+    separator = "" if termination.decreasing.startswith("\n") else " "
+    return (
+        body + f"\ntermination_by {termination.measure}"
+        f"\ndecreasing_by{separator}{termination.decreasing}"
+    )
 
 
 def _emit_verified_contract(info: dict) -> str:
@@ -167,19 +197,14 @@ The executable side is the strict, well-founded L1 semantics; the result is
 identified with the L2 `ddf` model. -/
 theorem {theorem_name}
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this) (f : SparsePolyZp)
+    (f : SparsePolyZp)
     (hfPrime : f[0]!.2.prime = this._p)
     (hfCanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hfDegree : ∀ term ∈ f.toList, term.1.deg < 2 ^ 62)
     (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic)
     (hfSquarefree : Squarefree (SparsePolyZp.toPoly this._p.toNat f)) :
     ∃ output,
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-          (StrictDDF.strictDDFRawOps this providers
-            (SparsePolyZp.toPoly this._p.toNat f)) f
-          (fun _ => StrictDDF.DDFLoopInvariant.initial this f
-            f[0]!.2.prime hfPrime
-            hfCanonical hfDegree hfMonic hfSquarefree) = .ok output ∧
+      Generated.StrictDDF.__ddf_Zp_raw_ir f = .ok output ∧
       StrictDDF.ddfResultToL2 this._p.toNat output =
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
       (∀ item ∈ output.toList,
@@ -187,14 +212,13 @@ theorem {theorem_name}
       (∀ item ∈ output.toList,
         0 < (SparsePolyZp.toPoly this._p.toNat item.1).natDegree) ∧
       ∀ item ∈ output.toList, 0 < item.2.toNat := by
-  exact {proof_theorem} this providers f hfPrime
+  exact {proof_theorem} this f hfPrime
     hfCanonical hfDegree hfMonic hfSquarefree
 """
     if contract["kind"] == "strict_edf_zp":
         return f"""/-- Generated public contract for the original C++ `__edf_Zp` entry.
-The executable side is the strict, well-founded L1 semantics, including its
-exact RNG transition; every newly appended concrete factor satisfies the L2
-`EDFCorrect` specification. -/
+The executable side is the strict, well-founded L1 semantics. The new
+factors and advanced RNG form a stateful L2 run and satisfy `EDFCorrect`. -/
 theorem {theorem_name}
     {{State : Type}} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -213,8 +237,9 @@ theorem {theorem_name}
       StrictEDF.edfResultToL2 this._p.toNat output =
         StrictEDF.edfResultToL2 this._p.toNat result ++ factors ∧
       EDFCorrect (SparsePolyZp.toPoly this._p.toNat f) d.toNat factors ∧
-      ∀ factor ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat factor := by
+      (∀ factor ∈ output.toList, SparsePolyZp.Canonical this._p.toNat factor) ∧
+      EDFRun (StrictEDF.sourceEDFDraw engine this._p) d.toNat
+        (SparsePolyZp.toPoly this._p.toNat f) rng factors rng' := by
   exact {proof_theorem} engine this providers termination result f d rng
     hinvariant hresultCanonical
 """

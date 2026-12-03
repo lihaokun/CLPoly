@@ -337,19 +337,13 @@ theorem strictSQFStage_preparesDDF
 /-- Pipeline boundary for the exact generated C++ `__ddf_Zp` entry. -/
 theorem strictDDFStage
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : Refinement.StrictDDF.DDFRawProviders this)
     (f : SparsePolyZp) (hfPrime : f[0]!.2.prime = this._p)
     (hfCanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hfDegree : ∀ term ∈ f.toList, term.1.deg < 2 ^ 62)
     (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic)
     (hfSquarefree : Squarefree (SparsePolyZp.toPoly this._p.toNat f)) :
     ∃ output,
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-          (Refinement.StrictDDF.strictDDFRawOps this providers
-            (SparsePolyZp.toPoly this._p.toNat f)) f
-          (fun _ => Refinement.StrictDDF.DDFLoopInvariant.initial this f
-            f[0]!.2.prime hfPrime hfCanonical hfDegree hfMonic
-            hfSquarefree) = .ok output ∧
+      Generated.StrictDDF.__ddf_Zp_raw_ir f = .ok output ∧
       Refinement.StrictDDF.ddfResultToL2 this._p.toNat output =
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
       (∀ item ∈ output.toList,
@@ -357,7 +351,7 @@ theorem strictDDFStage
       (∀ item ∈ output.toList,
         0 < (SparsePolyZp.toPoly this._p.toNat item.1).natDegree) ∧
       ∀ item ∈ output.toList, 0 < item.2.toNat := by
-  exact Refinement.__ddf_Zp_raw_ir_refines_ddf this providers f hfPrime
+  exact Refinement.__ddf_Zp_raw_ir_refines_ddf this f hfPrime
     hfCanonical hfDegree hfMonic hfSquarefree
 
 /-- Genuine SQF-to-DDF execution composition.  Every concrete sparse factor
@@ -368,7 +362,6 @@ theorem strictSQFStage_runsDDF
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (physical : Refinement.StrictSquarefreeZp.YunRawGCDWorkspaceProvider
       this hcfg)
-    (providers : Refinement.StrictDDF.DDFRawProviders this)
     (source : SparsePolyZp)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
@@ -389,14 +382,7 @@ theorem strictSQFStage_runsDDF
       ∀ item ∈ factors.toList,
         ∃ (hfactorReady : StrictSQFFactorDDFReady this item.1)
           (output : Array (SparsePolyZp × UInt64)),
-          Generated.StrictDDF.__ddf_Zp_raw_ir
-              (Refinement.StrictDDF.strictDDFRawOps this providers
-                (SparsePolyZp.toPoly this._p.toNat item.1)) item.1
-              (fun _ => Refinement.StrictDDF.DDFLoopInvariant.initial
-                this item.1 item.1[0]!.2.prime
-                hfactorReady.primeMatches hfactorReady.canonical
-                hfactorReady.degreeBound hfactorReady.monic
-                hfactorReady.squarefree) = .ok output ∧
+          Generated.StrictDDF.__ddf_Zp_raw_ir item.1 = .ok output ∧
           Refinement.StrictDDF.ddfResultToL2 this._p.toNat output =
             ddf (SparsePolyZp.toPoly this._p.toNat item.1) ∧
           (∀ component ∈ output.toList,
@@ -410,7 +396,7 @@ theorem strictSQFStage_runsDDF
   refine ⟨factors, hsqfRun, hsqfSemantic, ?_⟩
   intro item hitem
   have hfactorReady := hready item hitem
-  rcases strictDDFStage this providers item.1 hfactorReady.primeMatches
+  rcases strictDDFStage this item.1 hfactorReady.primeMatches
       hfactorReady.canonical hfactorReady.degreeBound hfactorReady.monic
       hfactorReady.squarefree with
     ⟨output, hrun, hsemantic, hcanonicalOutput, hdegreePositive,
@@ -423,20 +409,14 @@ the generated EDF entry.  The equal-degree property comes from DDF semantics;
 all representation facts remain attached to the actual raw output array. -/
 theorem strictDDFStage_preparesEDF
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : Refinement.StrictDDF.DDFRawProviders this)
     (f : SparsePolyZp) (hready : StrictSQFFactorDDFReady this f) :
     ∃ output,
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-          (Refinement.StrictDDF.strictDDFRawOps this providers
-            (SparsePolyZp.toPoly this._p.toNat f)) f
-          (fun _ => Refinement.StrictDDF.DDFLoopInvariant.initial this f
-            f[0]!.2.prime hready.primeMatches hready.canonical
-            hready.degreeBound hready.monic hready.squarefree) = .ok output ∧
+      Generated.StrictDDF.__ddf_Zp_raw_ir f = .ok output ∧
       Refinement.StrictDDF.ddfResultToL2 this._p.toNat output =
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
       ∀ item ∈ output.toList,
         Refinement.StrictEDF.EDFEntryInvariant this item.1 item.2 := by
-  rcases strictDDFStage this providers f hready.primeMatches
+  rcases strictDDFStage this f hready.primeMatches
       hready.canonical hready.degreeBound hready.monic hready.squarefree with
     ⟨output, hrun, hsemantic, hcanonical, hdegreePositive,
       hindexPositive⟩
@@ -507,8 +487,9 @@ theorem strictEDFStage
       Refinement.StrictEDF.edfResultToL2 this._p.toNat output =
         Refinement.StrictEDF.edfResultToL2 this._p.toNat result ++ factors ∧
       EDFCorrect (SparsePolyZp.toPoly this._p.toNat f) d.toNat factors ∧
-      ∀ factor ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat factor := by
+      (∀ factor ∈ output.toList, SparsePolyZp.Canonical this._p.toNat factor) ∧
+      EDFRun (Refinement.StrictEDF.sourceEDFDraw engine this._p) d.toNat
+        (SparsePolyZp.toPoly this._p.toNat f) rng factors rng' := by
   exact Refinement.__edf_Zp_raw_ir_refines_edf engine this providers
     termination result f d rng hinvariant hresultCanonical
 
@@ -523,12 +504,7 @@ theorem strictDDFStage_runsEDF
       (Refinement.StrictEDF.strictEDFRawOps engine this providers))
     (f : SparsePolyZp) (hready : StrictSQFFactorDDFReady this f) :
     ∃ ddfOutput,
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-          (Refinement.StrictDDF.strictDDFRawOps this providers
-            (SparsePolyZp.toPoly this._p.toNat f)) f
-          (fun _ => Refinement.StrictDDF.DDFLoopInvariant.initial this f
-            f[0]!.2.prime hready.primeMatches hready.canonical
-            hready.degreeBound hready.monic hready.squarefree) =
+      Generated.StrictDDF.__ddf_Zp_raw_ir f =
         .ok ddfOutput ∧
       Refinement.StrictDDF.ddfResultToL2 this._p.toNat ddfOutput =
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
@@ -545,8 +521,10 @@ theorem strictDDFStage_runsEDF
           Refinement.StrictEDF.edfResultToL2 this._p.toNat edfOutput =
             factors ∧
           EDFCorrect (SparsePolyZp.toPoly this._p.toNat component.1)
-            component.2.toNat factors := by
-  rcases strictDDFStage_preparesEDF this providers f hready with
+            component.2.toNat factors ∧
+          EDFRun (Refinement.StrictEDF.sourceEDFDraw engine this._p) component.2.toNat
+            (SparsePolyZp.toPoly this._p.toNat component.1) rng factors rng' := by
+  rcases strictDDFStage_preparesEDF this f hready with
     ⟨ddfOutput, hddfRun, hddfSemantic, hreadyEDF⟩
   refine ⟨ddfOutput, hddfRun, hddfSemantic, ?_⟩
   intro component hcomponent rng
@@ -554,8 +532,8 @@ theorem strictDDFStage_runsEDF
   rcases strictEDFStage engine this providers termination #[] component.1
       component.2 rng hinvariant (by simp) with
     ⟨edfOutput, rng', factors, hedfRun, hedfSemantic, hcorrect,
-      _hedfCanonical⟩
-  refine ⟨hinvariant, edfOutput, rng', factors, hedfRun, ?_, hcorrect⟩
+      _hedfCanonical, habstract⟩
+  refine ⟨hinvariant, edfOutput, rng', factors, hedfRun, ?_, hcorrect, habstract⟩
   simpa using hedfSemantic
 
 /-- Pipeline boundary for the exact generated C++ quadratic

@@ -18968,20 +18968,26 @@ theorem pthRootTerm_degree (prime : UInt64) (term : UMonomial × Zp)
 
 def extractPthRootLoop (index : Nat) (output source : SparsePolyZp)
     (prime : UInt64) : SparsePolyZp :=
-  if h : index < source.size then
-    let term := source[index]
-    let next := output.push (pthRootTerm prime term)
-    extractPthRootLoop (index + 1) next source prime
-  else
-    output
-termination_by source.size - index
-decreasing_by omega
+  (Generated.StrictSquarefreeZp._loop___extract_pth_root_0_ir index output source prime).2
+
+theorem extractPthRootLoop_eq (index : Nat) (output source : SparsePolyZp)
+    (prime : UInt64) :
+    extractPthRootLoop index output source prime =
+      if h : index < source.size then
+        extractPthRootLoop (index + 1) (output.push (pthRootTerm prime source[index])) source prime
+      else output := by
+  conv_lhs => rw [extractPthRootLoop, Generated.StrictSquarefreeZp._loop___extract_pth_root_0_ir]
+  by_cases hi : index < source.size
+  · rw [if_pos hi, dif_pos hi]
+    dsimp only
+    rw [getElem!_pos source index hi] <;> rfl
+  · rw [if_neg hi, dif_neg hi]
 
 theorem extractPthRootLoop_toList (index : Nat)
     (output source : SparsePolyZp) (prime : UInt64) :
     (extractPthRootLoop index output source prime).toList =
       output.toList ++ (source.toList.drop index).map (pthRootTerm prime) := by
-  rw [extractPthRootLoop]
+  rw [extractPthRootLoop_eq]
   split
   next hmore =>
     rw [extractPthRootLoop_toList]
@@ -19077,8 +19083,8 @@ theorem listSum_pthRootTerm (p : Nat) (prime : UInt64)
       rfl
 
 def extractPthRootIR (f : SparsePolyZp) : RawExec SparsePolyZp :=
-  if hnonempty : 0 < f.size then
-    .ok (extractPthRootLoop 0 #[] f f[0].2.prime)
+  if 0 < f.size then
+    .ok (Generated.StrictSquarefreeZp.__extract_pth_root_ir f)
   else
     .error .assertionFailure
 
@@ -19099,7 +19105,10 @@ theorem extractPthRootIR_refines (p : Nat) [Fact (Nat.Prime p)]
   have hprime : source[0].2.prime.toNat = p :=
     (hcanonical.1 source[0] hheadMem).1
   let root := extractPthRootLoop 0 #[] source source[0].2.prime
-  refine ⟨root, by simp [extractPthRootIR, hnonempty, root], ?_, ?_⟩
+  refine ⟨root, ?_, ?_, ?_⟩
+  · rw [extractPthRootIR, if_pos hnonempty]
+    simp only [Generated.StrictSquarefreeZp.__extract_pth_root_ir, SparsePolyZp.front!,
+      getElem!_pos source 0 hnonempty] <;> rfl
   · exact extractPthRootLoop_zero_canonical p source[0].2.prime source
       hprime (Fact.out : Nat.Prime p).pos hcanonical hdegree hdivisible
   · unfold SparsePolyZp.toPoly root
@@ -21100,7 +21109,7 @@ theorem extractPthRootLoop_size (index : Nat) (output source : SparsePolyZp)
     (prime : UInt64) :
     (extractPthRootLoop index output source prime).size =
       output.size + (source.size - index) := by
-  rw [extractPthRootLoop]
+  rw [extractPthRootLoop_eq]
   split
   next hmore =>
     rw [extractPthRootLoop_size]

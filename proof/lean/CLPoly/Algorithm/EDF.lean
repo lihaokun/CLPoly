@@ -47,6 +47,53 @@ private lemma divByMonic_ne_zero'
 -- 1. EDF 递归分解
 -- ============================================================
 
+/-- Characteristic-two EDF trace recurrence starting from the residue already
+computed by the caller. Starting at `a %ₘ modulus` and taking `d - 1`
+steps computes the trace candidate used by the source. -/
+noncomputable def edfTraceLoop {p : Nat}
+    (modulus a : Polynomial (ZMod p)) : Nat → Polynomial (ZMod p) → Polynomial (ZMod p)
+  | 0, value => value
+  | remaining + 1, value => edfTraceLoop modulus a remaining ((value * value + a) %ₘ modulus)
+
+/-- The candidate for one nonempty random sample, before the proper-factor test.
+The characteristic test is part of the source algorithm, not a sampler choice. -/
+noncomputable def edfCandidate
+    (f : Polynomial (ZMod p)) (d : Nat) (sample : Polynomial (ZMod p)) :
+    Polynomial (ZMod p) :=
+  normalize (EuclideanDomain.gcd
+    (if p = 2 then edfTraceLoop f sample (d - 1) (sample %ₘ f)
+      else (sample ^ ((p ^ d - 1) / 2) %ₘ f) - 1) f)
+
+/-- Successful retry and recursion traces for the source algorithm. The sampler
+supplies a polynomial and successor state, but does not choose a divisor. -/
+inductive EDFRetry {State : Type}
+    (draw : Polynomial (ZMod p) → State → Polynomial (ZMod p) → State → Prop)
+    (f : Polynomial (ZMod p)) (d : Nat) : State → Polynomial (ZMod p) → State → Prop
+  | again {rng next final : State} {sample factor : Polynomial (ZMod p)} :
+      draw f rng sample next →
+      (sample = 0 ∨ ¬ (0 < (edfCandidate f d sample).natDegree ∧
+        (edfCandidate f d sample).natDegree < f.natDegree)) →
+      EDFRetry draw f d next factor final → EDFRetry draw f d rng factor final
+  | accept {rng next : State} {sample : Polynomial (ZMod p)} :
+      draw f rng sample next → sample ≠ 0 →
+      0 < (edfCandidate f d sample).natDegree →
+      (edfCandidate f d sample).natDegree < f.natDegree →
+      EDFRetry draw f d rng (edfCandidate f d sample) next
+
+/-- Stateful L2 EDF run. In particular, the right child starts with the state
+returned by the left, not a second copy of the state following the split. -/
+inductive EDFRun {State : Type}
+    (draw : Polynomial (ZMod p) → State → Polynomial (ZMod p) → State → Prop)
+    (d : Nat) : Polynomial (ZMod p) → State → List (Polynomial (ZMod p)) → State → Prop
+  | leaf {f : Polynomial (ZMod p)} {rng : State} :
+      f.natDegree = d → EDFRun draw d f rng [f] rng
+  | split {f g : Polynomial (ZMod p)} {rng next afterLeft final : State}
+      {left right : List (Polynomial (ZMod p))} :
+      f.natDegree ≠ d → EDFRetry draw f d rng g next →
+      EDFRun draw d g next left afterLeft →
+      EDFRun draw d (normalize (f /ₘ g)) afterLeft right final →
+      EDFRun draw d f rng (left ++ right) final
+
 noncomputable def edf
     (f : Polynomial (ZMod p)) (d : ℕ)
     (splits : List (Polynomial (ZMod p)))

@@ -6,8 +6,80 @@ set_option maxErrors 2000
 
 namespace Generated.StrictDDF
 
+def ddfWellFoundedMeasure (fStar : SparsePolyZp) (d : UInt64) : Nat :=
+  if fStar.isEmpty then 0 else (get_deg fStar).toNat + 1 - 2 * d.toNat
+
+def upolyPowmodWellFoundedMeasure (e : ZZ) : Nat := e.natAbs
+
+def _loop___upoly_make_monic_0_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : SparsePolyZp) (lc_inv_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let term_1 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let term_2 : (UMonomial × Zp) := { term_1 with snd := (term_1.snd * lc_inv_1) }
+    let __rangefor_cont_0_3 : SparsePolyZp := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 term_2)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___upoly_make_monic_0_ir __rangefor_idx_0_3 __rangefor_cont_0_3 lc_inv_1
+  else
+    ((0 : Int64), __rangefor_cont_0_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+
 def __make_zp_ir (val : Int64) (p : UInt64) : Zp :=
   (Zp.ofInt (val).toInt p)
+
+def __upoly_make_monic_ir (f : SparsePolyZp) : (Zp × SparsePolyZp) :=
+  -- assert side effect represented by RequireStmt
+  -- require (h_nonempty): (! (Array.isEmpty f))
+  let lc_1 : Zp := (SparsePolyZp.front! f).snd
+  if (lc_1.val == (1 : UInt64)) then
+    (lc_1, f)
+  else
+    let lc_inv_1 : Zp := (Zp.inv lc_1)
+    let __rangefor_cont_0_1 : SparsePolyZp := f
+    let __rangefor_idx_0_1 : Nat := (0 : Nat)
+    let __loop_ret___upoly_make_monic_0_1 : (Int64 × SparsePolyZp) := (_loop___upoly_make_monic_0_ir __rangefor_idx_0_1 __rangefor_cont_0_1 lc_inv_1)
+    let __rangefor_cont_0_2 : SparsePolyZp := __loop_ret___upoly_make_monic_0_1.snd
+    let f_1 : SparsePolyZp := __rangefor_cont_0_2
+    (lc_1, f_1)
+
+def __upoly_mod_ir (f : SparsePolyZp) (g : SparsePolyZp) : SparsePolyZp :=
+  let q_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let r_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let __refret_0_1 : (SparsePolyZp × SparsePolyZp) := (pair_vec_div5 q_1 r_1 f g (SparsePolyZp.comp f))
+  let _q_2 : SparsePolyZp := __refret_0_1.fst
+  let r_2 : SparsePolyZp := __refret_0_1.snd
+  r_2
+
+def _loop___upoly_powmod_0_ir (e_2 : ZZ) (b_2 : SparsePolyZp) (result_2 : SparsePolyZp) (modpoly : SparsePolyZp) : (Int64 × SparsePolyZp) :=
+  if hpos : (e_2 > ((0 : Int32)).toInt) then
+    let result_5 : SparsePolyZp :=
+      if ((e_2 % ((2 : Int32)).toInt) != ((0 : Int32)).toInt) then
+        __upoly_mod_ir (result_2 * b_2) modpoly
+      else
+        result_2
+    let e_3 : ZZ := (e_2 / ((2 : Int32)).toInt)
+    let b_5 : SparsePolyZp :=
+      if (e_3 > ((0 : Int32)).toInt) then
+        __upoly_mod_ir (b_2 * b_2) modpoly
+      else
+        b_2
+    _loop___upoly_powmod_0_ir e_3 b_5 result_5 modpoly
+  else
+    ((0 : Int64), result_2)
+termination_by upolyPowmodWellFoundedMeasure e_2
+decreasing_by
+  apply int_natAbs_ediv_two_lt
+  simpa using hpos
+
+def __upoly_powmod_ir (base : SparsePolyZp) (exp : ZZ) (modpoly : SparsePolyZp) : SparsePolyZp :=
+  -- assert side effect represented by RequireStmt
+  -- require (h_nonempty): (! (Array.isEmpty modpoly))
+  let p_1 : UInt64 := (SparsePolyZp.front! modpoly).snd.prime
+  let one_1 : Zp := (__make_zp_ir (1 : Int64) p_1)
+  let result_1 : SparsePolyZp := ((#[(Prod.mk (UMonomial.mk (0 : Int64)) one_1)] : SparsePolyZp))
+  let b_1 : SparsePolyZp := (__upoly_mod_ir base modpoly)
+  let e_1 : ZZ := exp
+  let __loop_ret___upoly_powmod_0_1 : (Int64 × SparsePolyZp) := (_loop___upoly_powmod_0_ir e_1 b_1 result_1 modpoly)
+  let result_2 : SparsePolyZp := __loop_ret___upoly_powmod_0_1.snd
+  result_2
 
 def _loop___upoly_subtract_x_0_ir (__rangefor_idx_0_2 : Nat) (inserted_2 : Bool) (result_2 : SparsePolyZp) (__rangefor_cont_0_1 : SparsePolyZp) (p : UInt64) : (Int64 × Bool × SparsePolyZp) :=
   let recur := fun idx_next inserted_next result_next cont_next p_next (hdec : Array.size cont_next - idx_next < Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2) =>
@@ -59,145 +131,72 @@ def __upoly_subtract_x_ir (h : SparsePolyZp) (p : UInt64) : SparsePolyZp :=
   else
     bb_17 result_2
 
-
-def ddfRawMeasure (fStar : SparsePolyZp) (d : UInt64) : Nat :=
-  if fStar.isEmpty then 0 else (get_deg fStar).toNat + 1 - 2 * d.toNat
-
-structure DDFRawOps where
-  powmod : SparsePolyZp → Nat → SparsePolyZp → RawExec SparsePolyZp
-  gcd : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
-  makeMonic : SparsePolyZp → RawExec SparsePolyZp
-  exactDiv : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
-  mod : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
-  Invariant : UInt64 → SparsePolyZp → SparsePolyZp →
-    Array (SparsePolyZp × UInt64) → UInt64 → Prop
-  splitStep : ∀ d fStar h result p hPow gdRaw gd quotient hNext,
-    Invariant d fStar h result p →
-    ¬get_deg fStar < (2 * d).toInt64 →
-    powmod h p.toNat fStar = .ok hPow →
-    gcd (__upoly_subtract_x_ir hPow p) fStar = .ok gdRaw →
-    (!gdRaw.isEmpty && get_deg gdRaw > 0) = true →
-    makeMonic gdRaw = .ok gd →
-    exactDiv fStar gd = .ok quotient →
-    mod hPow (SparsePolyZp.normalization quotient) = .ok hNext →
-    Invariant (d + 1) (SparsePolyZp.normalization quotient) hNext
-        (result.push (gd, d)) p ∧
-      ddfRawMeasure (SparsePolyZp.normalization quotient) (d + 1) <
-        ddfRawMeasure fStar d
-  noSplitStep : ∀ d fStar h result p hPow gdRaw,
-    Invariant d fStar h result p →
-    ¬get_deg fStar < (2 * d).toInt64 →
-    powmod h p.toNat fStar = .ok hPow →
-    gcd (__upoly_subtract_x_ir hPow p) fStar = .ok gdRaw →
-    (!gdRaw.isEmpty && get_deg gdRaw > 0) = false →
-    Invariant (d + 1) fStar hPow result p ∧
-      ddfRawMeasure fStar (d + 1) < ddfRawMeasure fStar d
-
-structure DDFRawState (ops : DDFRawOps) (p : UInt64) where
-  d : UInt64
-  fStar : SparsePolyZp
-  h : SparsePolyZp
-  result : Array (SparsePolyZp × UInt64)
-  valid : ops.Invariant d fStar h result p
-
-def ddfRawStateMeasure {ops : DDFRawOps} {p : UInt64}
-    (state : DDFRawState ops p) : Nat :=
-  ddfRawMeasure state.fStar state.d
-
-/-- Turn a raw execution into the same execution with its successful result
-certified by the actual run equation.  The proof is erased; the runtime
-operation and error behavior are unchanged. -/
-def certifyRawExec {α : Type} (run : RawExec α) :
-    RawExec { output : α // run = .ok output } :=
-  match hrun : run with
-  | .error fault => .error fault
-  | .ok output => .ok ⟨output, by simpa using hrun⟩
-
-/-- Carry the evaluated C++ boolean together with its equality. -/
-def certifyBool (value : Bool) : { result : Bool // value = result } :=
-  ⟨value, rfl⟩
-
-/-- Pack the dependent invariant with its runtime state.  This keeps match
-equations out of the recursive function's type while preserving the same
-well-founded proof and exactly the same C++ control flow. -/
-def _loop___ddf_Zp_raw_ir_state (ops : DDFRawOps) (p : UInt64)
-    (state : DDFRawState ops p) :
-    RawExec (SparsePolyZp × Array (SparsePolyZp × UInt64)) :=
-  if hterm : get_deg state.fStar < (2 * state.d).toInt64 then
-    .ok (state.fStar, state.result)
-  else
-    match certifyRawExec (ops.powmod state.h p.toNat state.fStar) with
-    | .error fault => .error fault
-    | .ok hPowRun =>
-      let hPow := hPowRun.val
-      have hpow := hPowRun.property
-      let hMinusX := __upoly_subtract_x_ir hPow p
-      match certifyRawExec (ops.gcd hMinusX state.fStar) with
-      | .error fault => .error fault
-      | .ok hgcdRun =>
-        let gdRaw := hgcdRun.val
-        have hgcd := hgcdRun.property
-        match certifyBool (!gdRaw.isEmpty && get_deg gdRaw > 0) with
-        | ⟨true, hsplit⟩ =>
-          match certifyRawExec (ops.makeMonic gdRaw) with
-          | .error fault => .error fault
-          | .ok hmonicRun =>
-            let gd := hmonicRun.val
-            have hmonic := hmonicRun.property
-            match certifyRawExec (ops.exactDiv state.fStar gd) with
-            | .error fault => .error fault
-            | .ok hdivRun =>
-              let quotient := hdivRun.val
-              have hdiv := hdivRun.property
-              let fNext := SparsePolyZp.normalization quotient
-              match certifyRawExec (ops.mod hPow fNext) with
-              | .error fault => .error fault
-              | .ok hmodRun =>
-                let hNext := hmodRun.val
-                have hmod := hmodRun.property
-                have hstep := ops.splitStep state.d state.fStar state.h
-                  state.result p hPow gdRaw gd quotient hNext state.valid hterm
-                  hpow hgcd hsplit hmonic hdiv hmod
-                _loop___ddf_Zp_raw_ir_state ops p
-                  ⟨state.d + 1, fNext, hNext,
-                    state.result.push (gd, state.d), hstep.1⟩
-        | ⟨false, hsplitFalse⟩ =>
-          have hstep := ops.noSplitStep state.d state.fStar state.h
-            state.result p hPow gdRaw state.valid hterm hpow hgcd hsplitFalse
-          _loop___ddf_Zp_raw_ir_state ops p
-            ⟨state.d + 1, state.fStar, hPow, state.result, hstep.1⟩
-termination_by ddfRawStateMeasure state
-decreasing_by
-  all_goals exact hstep.2
-
-def _loop___ddf_Zp_raw_ir (ops : DDFRawOps) (d : UInt64)
-    (fStar h : SparsePolyZp)
-    (result : Array (SparsePolyZp × UInt64)) (p : UInt64)
-    (hvalid : ops.Invariant d fStar h result p) :
-    RawExec (SparsePolyZp × Array (SparsePolyZp × UInt64)) :=
-  _loop___ddf_Zp_raw_ir_state ops p ⟨d, fStar, h, result, hvalid⟩
-
-def __ddf_Zp_raw_ir (ops : DDFRawOps) (f : SparsePolyZp)
-    (hinitial : ¬f.isEmpty →
-      ops.Invariant 1 f
-        #[(UMonomial.mk (1 : Int64),
-          __make_zp_ir (1 : Int64) f[0]!.2.prime)] #[] f[0]!.2.prime) :
-    RawExec (Array (SparsePolyZp × UInt64)) :=
-  if hf : f.isEmpty then
-    .error .assertionFailure
-  else
-    let p := f[0]!.2.prime
-    let h : SparsePolyZp :=
-      #[(UMonomial.mk (1 : Int64), __make_zp_ir (1 : Int64) p)]
-    match _loop___ddf_Zp_raw_ir ops 1 f h #[] p (hinitial hf) with
-    | .error fault => .error fault
-    | .ok (fStar, result) =>
-      if !fStar.isEmpty && get_deg fStar > 0 then
-        match ops.makeMonic fStar with
-        | .error fault => .error fault
-        | .ok monic =>
-          .ok (result.push (monic, get_deg monic |>.toUInt64))
+def _loop___ddf_Zp_0_ir (d_2 : UInt64) (f_star_2 : SparsePolyZp) (h_2 : SparsePolyZp) (result_2 : Array (SparsePolyZp × UInt64)) (p_1 : UInt64) : (Int64 × SparsePolyZp × Array (SparsePolyZp × UInt64)) :=
+  let recur := fun d_next f_star_next h_next result_next p_next =>
+    if hdec : ddfWellFoundedMeasure f_star_next d_next <
+        ddfWellFoundedMeasure f_star_2 d_2 then
+      _loop___ddf_Zp_0_ir d_next f_star_next h_next result_next p_next
+    else
+      default
+  let bb_11 := fun d_2 p_1 f_star_5 h_5 result_4 =>
+    let d_3 : UInt64 := (d_2 + (1 : UInt64))
+    recur d_3 f_star_5 h_5 result_4 p_1
+  if true then
+    -- require (h_fits_int64): ((((2 : UInt64) * d_2) >= (-9223372036854775808 : UInt64)) && (((2 : UInt64) * d_2) <= (9223372036854775807 : UInt64)))
+    if ((get_deg f_star_2) < ((((2 : UInt64) * d_2)).toInt64)) then
+      ((1 : Int64), f_star_2, result_2)
+    else
+      let h_3 : SparsePolyZp := (__upoly_powmod_ir h_2 ((p_1).toNat : Int) f_star_2)
+      let h_minus_x_1 : SparsePolyZp := (__upoly_subtract_x_ir h_3 p_1)
+      let gd_1 : SparsePolyZp := (polynomial_GCD h_minus_x_1 f_star_2)
+      if ((! (Array.isEmpty gd_1)) && ((get_deg gd_1) > (0 : Int64))) then
+        let __refret_0_1 : (Zp × SparsePolyZp) := (__upoly_make_monic_ir gd_1)
+        let gd_2 : SparsePolyZp := __refret_0_1.snd
+        let result_3 : Array (SparsePolyZp × UInt64) := (Array.push result_2 ((gd_2, d_2)))
+        let f_new_1 : SparsePolyZp := (SparsePolyZp.empty)
+        let f_new_2 : SparsePolyZp := (pair_vec_div f_new_1 f_star_2 gd_2 (SparsePolyZp.comp f_star_2))
+        let f_star_3 : SparsePolyZp := (id f_new_2)
+        let f_star_4 : SparsePolyZp := (SparsePolyZp.normalization f_star_3)
+        let h_4 : SparsePolyZp := (__upoly_mod_ir h_3 f_star_4)
+        bb_11 d_2 p_1 f_star_4 h_4 result_3
       else
-        .ok result
+        bb_11 d_2 p_1 f_star_2 h_3 result_2
+  else
+    ((0 : Int64), f_star_2, result_2)
+termination_by ddfWellFoundedMeasure f_star_2 d_2
+decreasing_by exact hdec
+
+def __ddf_Zp_ir (f : SparsePolyZp) : Array (SparsePolyZp × UInt64) :=
+  let bb_14 := fun result_6 =>
+    result_6
+  let bb_4 := fun f_star_2 result_2 =>
+    if ((! (Array.isEmpty f_star_2)) && ((get_deg f_star_2) > (0 : Int64))) then
+      let __refret_1_1 : (Zp × SparsePolyZp) := (__upoly_make_monic_ir f_star_2)
+      let f_star_6 : SparsePolyZp := __refret_1_1.snd
+      -- require (h_nonneg): ((get_deg f_star_6) >= (0 : Int64))
+      let result_5 : Array (SparsePolyZp × UInt64) := (Array.push result_2 (((id f_star_6), (((get_deg f_star_6)).toUInt64))))
+      bb_14 result_5
+    else
+      bb_14 result_2
+  -- assert side effect represented by RequireStmt
+  -- require (h_nonempty): (! (Array.isEmpty f))
+  let p_1 : UInt64 := (SparsePolyZp.front! f).snd.prime
+  let result_1 : Array (SparsePolyZp × UInt64) := (#[])
+  let h_1 : SparsePolyZp := ((#[(Prod.mk (UMonomial.mk (1 : Int64)) (__make_zp_ir (1 : Int64) p_1))] : SparsePolyZp))
+  let f_star_1 : SparsePolyZp := f
+  let d_1 : UInt64 := (1 : UInt64)
+  let __loop_ret___ddf_Zp_0_1 : (Int64 × SparsePolyZp × Array (SparsePolyZp × UInt64)) := (_loop___ddf_Zp_0_ir d_1 f_star_1 h_1 result_1 p_1)
+  let f_star_2 : SparsePolyZp := __loop_ret___ddf_Zp_0_1.2.1
+  let result_2 : Array (SparsePolyZp × UInt64) := __loop_ret___ddf_Zp_0_1.2.2
+  let __loop_ret___ddf_Zp_0__kind_1 : Int64 := __loop_ret___ddf_Zp_0_1.1
+  if (__loop_ret___ddf_Zp_0__kind_1 == (0 : Int64)) then
+    bb_4 f_star_2 result_2
+  else
+    bb_4 f_star_2 result_2
+
+
+def __ddf_Zp_raw_ir (f : SparsePolyZp) : RawExec (Array (SparsePolyZp × UInt64)) :=
+  if f.isEmpty then .error .assertionFailure
+  else .ok (__ddf_Zp_ir f)
 
 end Generated.StrictDDF

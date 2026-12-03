@@ -1,5 +1,5 @@
 import CLPoly.Generated.StrictSquarefreeZp
-import CLPoly.Refinement.SquarefreeZp
+import CLPoly.Refinement.DDF
 
 set_option autoImplicit false
 
@@ -7,7 +7,45 @@ namespace Refinement.StrictSquarefreeEntry
 
 open CLPoly.Math
 open CLPoly.Impl.StrictPolynomialGCDRefinement
+open CLPoly.Impl.StrictWordArithmetic
 open Refinement.StrictSquarefreeZp
+
+/-- The derivative binding selected by Pass 8 agrees with the checked C++
+modular multiplier on canonical inputs. -/
+theorem pass8Derivative_eq_derivativeIR
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (f : SparsePolyZp) (hcfg : DensePreinvConfigured this)
+    (hc : SparsePolyZp.Canonical this._p.toNat f) :
+    derivative f = derivativeIR this f := by
+  change SparsePolyZp.derivative f = derivativeIR this f
+  rw [SparsePolyZp.derivative]
+  split
+  · rename_i hEmpty
+    rw [Array.empty_of_isEmpty hEmpty]
+    rw [← Array.toList_inj, derivativeIR_toList]
+    rfl
+  · rename_i hNonempty
+    have hs : 0 < f.size := Nat.pos_of_ne_zero
+      (fun h => hNonempty (Array.isEmpty_iff_size_eq_zero.mpr h))
+    have hprime : f[0]!.2.prime = this._p := by
+      rw [getElem!_pos f 0 hs]
+      exact UInt64.toNat_inj.mp (hc.1 _ (Array.getElem_mem_toList hs)).1
+    dsimp only
+    rw [hprime, ← Array.toList_inj, Array.toList_filterMap, derivativeIR_toList]
+    apply List.filterMap_congr
+    rintro ⟨m, c⟩ hmem
+    obtain ⟨hpc, hval⟩ := hc.1 (m, c) hmem
+    have hwordPrime : c.prime = this._p := UInt64.toNat_inj.mp hpc
+    have hpos := (Fact.out : Nat.Prime this._p.toNat).pos
+    have hvalue : ((c.val.toNat * m.deg.toUInt64.toNat) % this._p.toNat).toUInt64 =
+        derivativeValueIR this (m, c) := by
+      apply UInt64.toNat_inj.mp
+      rw [Nat.toUInt64_eq, UInt64.toNat_ofNat_of_lt'
+        ((Nat.mod_lt _ hpos).trans this._p.toNat_lt)]
+      unfold derivativeValueIR
+      rw [nmod_mul_ir_correct_of_configured this _ _ hcfg hval,
+        UInt64.toNat_mod, Nat.mul_mod_mod]
+    simp only [derivativeTermIR, beq_iff_eq, hvalue, hwordPrime]
 
 /-- Concrete representation conditions for every recursive invocation of the
 generated SQF entry. -/
@@ -70,51 +108,32 @@ structure YunInvariant
       (SparsePolyZp.toPoly this._p.toNat source).natDegree
 
 /-- Project the sparse result of the checked C++ make-monic entry. -/
-def makeMonicRawIR (this : DenseUPolyZp) (f : SparsePolyZp) :
+def makeMonicRawIR (_this : DenseUPolyZp) (f : SparsePolyZp) :
     RawExec SparsePolyZp :=
-  match upolyMakeMonicIR this f with
-  | .error fault => .error fault
-  | .ok (_, monic) => .ok monic
+  StrictDDF.strictMakeMonicIR f
 
-/-- Project the actual sparse output of the checked public raw GCD call.
-Missing object output remains a concrete assertion failure. -/
+-- Both calls in Yun use the Pass 8 polynomial_GCD binding.
 def gcdRawIR
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
-    (physical : YunRawGCDWorkspaceProvider this hcfg)
+    (_physical : YunRawGCDWorkspaceProvider this hcfg)
     (left right : SparsePolyZp) : RawExec SparsePolyZp :=
-  match yunRawGCDIR this hcfg left right (physical left right) with
-  | .error fault => .error fault
-  | .ok output =>
-    match output.output with
-    | none => .error .assertionFailure
-    | some result => .ok result
+  StrictDDF.strictDDFGCDIR left right
 
-/-- A physical workspace makes the projected raw GCD execute successfully;
-the result and its semantics come from that execution. -/
 theorem gcdRawIR_refines
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (physical : YunRawGCDWorkspaceProvider this hcfg)
     (left right : SparsePolyZp)
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
-    (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
-    (hleftNonzero : SparsePolyZp.toPoly this._p.toNat left ≠ 0)
-    (hrightNonzero : SparsePolyZp.toPoly this._p.toNat right ≠ 0)
-    (hleftBound : sparseDenseLength left ≤ 2 ^ 63)
-    (hrightBound : sparseDenseLength right ≤ 2 ^ 63) :
+    (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right) :
     ∃ result,
       gcdRawIR this hcfg physical left right = .ok result ∧
       SparsePolyZp.Canonical this._p.toNat result ∧
       SparsePolyZp.toPoly this._p.toNat result = normalize
         (EuclideanDomain.gcd (SparsePolyZp.toPoly this._p.toNat left)
-          (SparsePolyZp.toPoly this._p.toNat right)) := by
-  rcases yunRawGCDWorkspace_succeeds this hcfg left right
-      (physical left right) hleftCanonical hrightCanonical hleftNonzero
-      hrightNonzero hleftBound hrightBound with
-    ⟨output, result, hrun, houtput, hcanonical, hsemantic⟩
-  refine ⟨result, ?_, hcanonical, hsemantic⟩
-  simp [gcdRawIR, hrun, houtput]
+          (SparsePolyZp.toPoly this._p.toNat right)) :=
+  StrictDDF.strictDDFGCDIR_refines this._p left right hleftCanonical hrightCanonical
 
 /-- On the monic states used by SQF, the projected generated make-monic call
 returns the same concrete sparse array. -/
@@ -124,10 +143,8 @@ theorem makeMonicRawIR_eq_of_monic
     (hcanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hnonempty : 0 < f.size)
     (hmonic : (SparsePolyZp.toPoly this._p.toNat f).Monic) :
-    makeMonicRawIR this f = .ok f := by
-  have hrun := upolyMakeMonicIR_eq_of_monic this f hcanonical hnonempty
-    hmonic
-  simp [makeMonicRawIR, hrun]
+    makeMonicRawIR this f = .ok f :=
+  StrictDDF.strictMakeMonicIR_eq_of_monic this f hcanonical hnonempty hmonic
 
 /-- The generated derivative-zero transition is justified by the outputs of
 the actual p-th-root and make-monic executions. -/
@@ -171,7 +188,9 @@ theorem derivativeZeroStep
   subst root
   have hpreparedProjected : makeMonicRawIR this preparedRoot =
       .ok preparedRoot := by
-    simp [makeMonicRawIR, hpreparedMonic]
+    exact makeMonicRawIR_eq_of_monic this preparedRoot hrootCanonical
+      (sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat preparedRoot hrootMonic.ne_zero)
+      hrootMonic
   have hrootMonicEq : rootMonic = preparedRoot :=
     Except.ok.inj (hmonic.symm.trans hpreparedProjected)
   subst rootMonic
@@ -199,6 +218,114 @@ theorem derivativeZeroStep
       hrootMonic.ne_zero,
     hrootPositive, hrootBound⟩, by simpa using hmeasure⟩
 
+private theorem pass8YunDivisions_refine
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (w c y : SparsePolyZp)
+    (hwCanonical : SparsePolyZp.Canonical this._p.toNat w)
+    (hcCanonical : SparsePolyZp.Canonical this._p.toNat c)
+    (hyCanonical : SparsePolyZp.Canonical this._p.toNat y)
+    (hwNonzero : SparsePolyZp.toPoly this._p.toNat w ≠ 0)
+    (hySemantic : SparsePolyZp.toPoly this._p.toNat y = normalize
+      (EuclideanDomain.gcd (SparsePolyZp.toPoly this._p.toNat w)
+        (SparsePolyZp.toPoly this._p.toNat c))) :
+    ∃ z cNext,
+      StrictDDF.strictExactDivIR w y = .ok z ∧
+      StrictDDF.strictExactDivIR c y = .ok cNext ∧
+      SparsePolyZp.Canonical this._p.toNat z ∧
+      SparsePolyZp.Canonical this._p.toNat cNext ∧
+      SparsePolyZp.normalization z = z ∧
+      SparsePolyZp.normalization cNext = cNext ∧
+      SparsePolyZp.toPoly this._p.toNat z =
+        SparsePolyZp.toPoly this._p.toNat w /ₘ
+          SparsePolyZp.toPoly this._p.toNat y ∧
+      SparsePolyZp.toPoly this._p.toNat cNext =
+        SparsePolyZp.toPoly this._p.toNat c /ₘ
+          SparsePolyZp.toPoly this._p.toNat y := by
+  rcases rawGCDOutput_yun_invariants this._p.toNat w c y hwNonzero
+      hySemantic with ⟨hySize, hyMonic, _, _⟩
+  rcases StrictDDF.strictExactDivIR_refines this._p w y hwCanonical
+      hyCanonical hySize hyMonic with
+    ⟨z, hzRun, hzCanonical, hzSemantic⟩
+  rcases StrictDDF.strictExactDivIR_refines this._p c y hcCanonical
+      hyCanonical hySize hyMonic with
+    ⟨cNext, hcRun, hcNextCanonical, hcNextSemantic⟩
+  exact ⟨z, cNext, hzRun, hcRun, hzCanonical, hcNextCanonical,
+    sparsePolyZp_normalization_eq_of_canonical this._p.toNat z hzCanonical,
+    sparsePolyZp_normalization_eq_of_canonical this._p.toNat cNext
+      hcNextCanonical,
+    hzSemantic, hcNextSemantic⟩
+
+/-- The initial Yun invariant transfers to the two actual Pass 8 outputs
+because canonical arrays with the same polynomial are equal. -/
+private theorem pass8SqfPreparesYun
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
+    (physical : YunRawGCDWorkspaceProvider this hcfg)
+    (source : SparsePolyZp)
+    (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
+    (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
+    (hnonempty : 0 < source.size)
+    (hbound : sparseDenseLength source ≤ 2 ^ 63)
+    (hderivative :
+      Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) ≠ 0) :
+    let derivative := derivativeIR this source
+    ∃ c w,
+      gcdRawIR this hcfg physical source derivative = .ok c ∧
+      StrictDDF.strictExactDivIR source c = .ok w ∧
+      SparsePolyZp.normalization w = w ∧
+      SparsePolyZp.Canonical this._p.toNat c ∧
+      SparsePolyZp.Canonical this._p.toNat w ∧
+      (SparsePolyZp.toPoly this._p.toNat c).Monic ∧
+      (SparsePolyZp.toPoly this._p.toNat w).Monic ∧
+      sparseDenseLength c ≤ 2 ^ 63 ∧
+      sparseDenseLength w ≤ 2 ^ 63 ∧
+      1 + Generated.squarefreeMeasure w +
+        Generated.squarefreeMeasure c < UInt64.size ∧
+      SparsePolyZp.toPoly this._p.toNat c = normalize
+        (EuclideanDomain.gcd (SparsePolyZp.toPoly this._p.toNat source)
+          (Polynomial.derivative
+            (SparsePolyZp.toPoly this._p.toNat source))) ∧
+      SparsePolyZp.toPoly this._p.toNat w = normalize
+        (SparsePolyZp.toPoly this._p.toNat source /ₘ
+          SparsePolyZp.toPoly this._p.toNat c) := by
+  dsimp only
+  obtain ⟨_, c, w, _, _, _, hnorm, hc, hw, hcm, hwm, hcb, hwb,
+    hbudget, hcs, hws⟩ :=
+    sqfNonzeroDerivativeIR_prepares_yun this hcfg physical source
+      hcanonical hmonic hnonempty hbound hderivative
+  have hdegreeWord : ∀ term ∈ source.toList, term.1.deg < UInt64.size := by
+    intro term hterm
+    obtain ⟨index, hidx, htermEq⟩ := List.mem_iff_getElem.mp hterm
+    have hi : index < source.size := by simpa using hidx
+    have htermArray : source[index] = term := by
+      rw [← Array.getElem_toList hi]
+      exact htermEq
+    rw [← htermArray]
+    exact lt_trans (lt_of_lt_of_le
+      (sparse_degree_lt_denseLength this._p.toNat source hcanonical index hi) hbound)
+      (by norm_num [UInt64.size])
+  have hderivativeSemantic := derivativeIR_toPoly this source hcfg hcanonical hdegreeWord
+  obtain ⟨g, hgRun, hgCanonical, hgSemantic⟩ :=
+    gcdRawIR_refines this hcfg physical source (derivativeIR this source)
+      hcanonical (derivativeIR_canonical this source hcfg hcanonical)
+  have hsameGCD : g = c := by
+    apply SparsePolyZp.toPoly_inj_canonical this._p.toNat _ _ hgCanonical hc
+    rw [hgSemantic, hderivativeSemantic, hcs]
+  have hcSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat c hcm.ne_zero
+  obtain ⟨q, hqRun, hqCanonical, hqSemantic⟩ :=
+    StrictDDF.strictExactDivIR_refines this._p source c hcanonical hc hcSize hcm
+  have hdivides : SparsePolyZp.toPoly this._p.toNat c ∣
+      SparsePolyZp.toPoly this._p.toNat source := by
+    rw [hcs, normalize_dvd_iff]
+    exact EuclideanDomain.gcd_dvd_left _ _
+  have hquotientMonic := divByMonic_monic_of_monic_of_dvd
+    (SparsePolyZp.toPoly this._p.toNat source) (SparsePolyZp.toPoly this._p.toNat c)
+    hmonic hcm hdivides
+  have hsame : q = w := SparsePolyZp.toPoly_inj_canonical this._p.toNat q w hqCanonical hw
+    (hqSemantic.trans (hws.trans hquotientMonic.normalize_eq_self).symm)
+  exact ⟨c, w, hgRun.trans (congrArg Except.ok hsameGCD), hqRun.trans (congrArg Except.ok hsame),
+    hnorm, hc, hw, hcm, hwm, hcb, hwb, hbudget, hcs, hws⟩
+
 /-- The nonzero-derivative prefix constructs the initial generated Yun state
 from the actual raw GCD and exact-division outputs. -/
 theorem yunInitial
@@ -210,7 +337,7 @@ theorem yunInitial
     (hderivative : (derivativeIR this f).isEmpty = false)
     (hderivativeOut : derivativeOut = derivativeIR this f)
     (hgcd : gcdRawIR this hcfg physical f derivativeOut = .ok c)
-    (hdiv : pairVecDivIR this f c = .ok wRaw) :
+    (hdiv : StrictDDF.strictExactDivIR f c = .ok wRaw) :
     YunInvariant this f 1 wRaw.normalization c #[] := by
   subst derivativeOut
   have hdegreeWord : ∀ term ∈ f.toList, term.1.deg < UInt64.size := by
@@ -234,15 +361,12 @@ theorem yunInitial
     have : (derivativeIR this f).isEmpty = true := by
       simpa [Array.isEmpty] using hsize
     simp [hderivative] at this
-  rcases sqfNonzeroDerivativeIR_prepares_yun this hcfg physical f
+  rcases pass8SqfPreparesYun this hcfg physical f
       hinvariant.canonical hinvariant.monic hinvariant.nonempty
       hinvariant.denseBound hderivativeSemantic with
-    ⟨gcdOut, preparedC, preparedW, hrawGCD, houtput, hpreparedDiv,
+    ⟨preparedC, preparedW, hprojectedGCD, hpreparedDiv,
       hpreparedNorm, hcCanonical, hwCanonical, hcMonic, hwMonic,
       hcBound, hwBound, hbudget, hcSemantic, hwSemantic⟩
-  have hprojectedGCD : gcdRawIR this hcfg physical f
-      (derivativeIR this f) = .ok preparedC := by
-    simp [gcdRawIR, hrawGCD, houtput]
   have hcEq : c = preparedC :=
     Except.ok.inj (hgcd.symm.trans hprojectedGCD)
   subst c
@@ -303,8 +427,8 @@ theorem yunRawStep_prepares
     (hinvariant : YunInvariant this source multiplicity w c result)
     (hguard : (!w.isEmpty && get_deg w > 0) = true)
     (hgcd : gcdRawIR this hcfg physical w c = .ok y)
-    (hz : pairVecDivIR this w y = .ok zRaw)
-    (hc : pairVecDivIR this c y = .ok cRaw) :
+    (hz : StrictDDF.strictExactDivIR w y = .ok zRaw)
+    (hc : StrictDDF.strictExactDivIR c y = .ok cRaw) :
     SparsePolyZp.Canonical this._p.toNat y ∧
       SparsePolyZp.Canonical this._p.toNat zRaw ∧
       SparsePolyZp.Canonical this._p.toNat cRaw ∧
@@ -346,8 +470,7 @@ theorem yunRawStep_prepares
   have hwPositive := (generated_yun_guard_eq_true_iff this._p.toNat w
     hinvariant.wCanonical hwSize hwHeadBound).mp hguard
   rcases gcdRawIR_refines this hcfg physical w c hinvariant.wCanonical
-      hinvariant.cCanonical hinvariant.wMonic.ne_zero
-      hinvariant.cMonic.ne_zero hinvariant.wBound hinvariant.cBound with
+      hinvariant.cCanonical with
     ⟨preparedY, hpreparedGCD, hyCanonical, hySemantic⟩
   have hyEq : y = preparedY :=
     Except.ok.inj (hgcd.symm.trans hpreparedGCD)
@@ -355,7 +478,7 @@ theorem yunRawStep_prepares
   rcases rawGCDOutput_yun_invariants this._p.toNat w c preparedY
       hinvariant.wMonic.ne_zero hySemantic with
     ⟨hySize, hyMonic, hyDvdW, hyDvdC⟩
-  rcases yunPairDivisionsIR_refine this w c preparedY hcfg
+  rcases pass8YunDivisions_refine this w c preparedY
       hinvariant.wCanonical hinvariant.cCanonical hyCanonical
       hinvariant.wMonic.ne_zero hySemantic with
     ⟨preparedZ, preparedC, hpreparedZ, hpreparedC, hzCanonical,
@@ -408,11 +531,11 @@ theorem yunFactorStep
     (hinvariant : YunInvariant this source multiplicity w c result)
     (hguard : (!w.isEmpty && get_deg w > 0) = true)
     (hgcd : gcdRawIR this hcfg physical w c = .ok y)
-    (hz : pairVecDivIR this w y = .ok zRaw)
+    (hz : StrictDDF.strictExactDivIR w y = .ok zRaw)
     (_hzGuard : (!zRaw.normalization.isEmpty &&
       get_deg zRaw.normalization > 0) = true)
     (hmonic : makeMonicRawIR this zRaw.normalization = .ok zMonic)
-    (hc : pairVecDivIR this c y = .ok cRaw) :
+    (hc : StrictDDF.strictExactDivIR c y = .ok cRaw) :
     YunInvariant this source (multiplicity + 1) y cRaw.normalization
         (result.push (zMonic, multiplicity)) ∧
       Generated.StrictSquarefreeZp.squarefreeMeasure y +
@@ -499,10 +622,10 @@ theorem yunNoFactorStep
     (hinvariant : YunInvariant this source multiplicity w c result)
     (hguard : (!w.isEmpty && get_deg w > 0) = true)
     (hgcd : gcdRawIR this hcfg physical w c = .ok y)
-    (hz : pairVecDivIR this w y = .ok zRaw)
+    (hz : StrictDDF.strictExactDivIR w y = .ok zRaw)
     (_hzGuard : (!zRaw.normalization.isEmpty &&
       get_deg zRaw.normalization > 0) = false)
-    (hc : pairVecDivIR this c y = .ok cRaw) :
+    (hc : StrictDDF.strictExactDivIR c y = .ok cRaw) :
     YunInvariant this source (multiplicity + 1) y cRaw.normalization result ∧
       Generated.StrictSquarefreeZp.squarefreeMeasure y +
           Generated.StrictSquarefreeZp.squarefreeMeasure cRaw.normalization <
@@ -632,7 +755,9 @@ theorem remainderRootStep
   subst root
   have hprojectedMonic : makeMonicRawIR this preparedRoot =
       .ok preparedRoot := by
-    simp [makeMonicRawIR, hpreparedMonic]
+    exact makeMonicRawIR_eq_of_monic this preparedRoot hrootCanonical
+      (sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat preparedRoot hrootMonic.ne_zero)
+      hrootMonic
   have hrootMonicEq : rootMonic = preparedRoot :=
     Except.ok.inj (hmonic.symm.trans hprojectedMonic)
   subst rootMonic
@@ -661,49 +786,105 @@ theorem remainderRootStep
   · simpa only [Generated.StrictSquarefreeZp.squarefreeMeasure,
       Generated.squarefreeMeasure] using hmeasure
 
-/-- The concrete operation bundle consumed by the generated C++ SQF control
-flow.  Every operation is an existing checked L1 implementation; no field
-evaluates `sqfZp`, `yunLoop`, or another L2 specification. -/
+private theorem pass8YunStep
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (hcfg : DensePreinvConfigured this) (physical : YunRawGCDWorkspaceProvider this hcfg)
+    (source : SparsePolyZp) (multiplicity : UInt64) (w c : SparsePolyZp)
+    (result : Array (SparsePolyZp × UInt64)) (next : Generated.StrictSquarefreeZp.YunIteration)
+    (hinvariant : YunInvariant this source multiplicity w c result)
+    (hrun : Generated.StrictSquarefreeZp.pass8YunIteration multiplicity w c result = some next) :
+    YunInvariant this source next.multiplicity next.w next.c next.result ∧
+      Generated.StrictSquarefreeZp.squarefreeMeasure next.w +
+        Generated.StrictSquarefreeZp.squarefreeMeasure next.c <
+      Generated.StrictSquarefreeZp.squarefreeMeasure w +
+        Generated.StrictSquarefreeZp.squarefreeMeasure c := by
+  by_cases hguard : (!w.isEmpty && get_deg w > 0) = true
+  · obtain ⟨y, hyRun, hyCanonical, hySemantic⟩ := gcdRawIR_refines this hcfg physical w c
+      hinvariant.wCanonical hinvariant.cCanonical
+    obtain ⟨zRaw, cRaw, hzRun, hcRun, hzCanonical, _, hzNorm, _, _, _⟩ :=
+      pass8YunDivisions_refine this w c y hinvariant.wCanonical hinvariant.cCanonical
+        hyCanonical hinvariant.wMonic.ne_zero hySemantic
+    have hyEq : polynomial_GCD w c = y := Except.ok.inj hyRun
+    have hzEq : pair_vec_div SparsePolyZp.empty w y (SparsePolyZp.comp w) = zRaw :=
+      Except.ok.inj hzRun
+    have hcEq : pair_vec_div SparsePolyZp.empty c y (SparsePolyZp.comp c) = cRaw :=
+      Except.ok.inj hcRun
+    simp only [Generated.StrictSquarefreeZp.pass8YunIteration, hguard, ↓reduceIte,
+      hyEq, hzEq, hcEq, id_eq] at hrun
+    by_cases hzGuard : (!zRaw.normalization.isEmpty && get_deg zRaw.normalization > 0) = true
+    · have hprepared := yunRawStep_prepares this hcfg physical source multiplicity w c result
+        y zRaw cRaw hinvariant hguard hyRun hzRun hcRun
+      obtain ⟨_, _, _, _, _, _, hzMonic, _⟩ := hprepared
+      have hzSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat zRaw hzMonic.ne_zero
+      have hmake : makeMonicRawIR this zRaw.normalization = .ok zRaw := by
+        rw [hzNorm]
+        exact makeMonicRawIR_eq_of_monic this zRaw hzCanonical hzSize hzMonic
+      have hzMonicEq : (Generated.StrictDDF.__upoly_make_monic_ir zRaw.normalization).2 = zRaw := by
+        have hpos : 0 < zRaw.normalization.size := by simpa only [hzNorm] using hzSize
+        have h := hmake
+        change StrictDDF.strictMakeMonicIR zRaw.normalization = .ok zRaw at h
+        rw [StrictDDF.strictMakeMonicIR, if_pos hpos] at h
+        exact Except.ok.inj h
+      simp only [hzGuard, ↓reduceIte, hzMonicEq, hcEq, id_eq, Option.some.injEq] at hrun
+      subst next
+      exact yunFactorStep this hcfg physical source multiplicity w c result
+        y zRaw zRaw cRaw hinvariant hguard hyRun hzRun hzGuard hmake hcRun
+    · have hzFalse := Bool.eq_false_of_not_eq_true hzGuard
+      simp only [hzFalse, Bool.false_eq_true, ↓reduceIte, hcEq, id_eq, Option.some.injEq] at hrun
+      subst next
+      exact yunNoFactorStep this hcfg physical source multiplicity w c result
+        y zRaw cRaw hinvariant hguard hyRun hzRun hzFalse hcRun
+  · simp [Generated.StrictSquarefreeZp.pass8YunIteration, hguard] at hrun
+
+private theorem pass8RootCalls (this : DenseUPolyZp) (f : SparsePolyZp)
+    (hsize : 0 < f.size) :
+    extractPthRootIR f = .ok (Generated.StrictSquarefreeZp.__extract_pth_root_ir f) ∧
+      makeMonicRawIR this (Generated.StrictSquarefreeZp.__extract_pth_root_ir f) =
+        .ok (Generated.StrictSquarefreeZp.pass8RootMonic f) := by
+  refine ⟨by simp only [extractPthRootIR, if_pos hsize], ?_⟩
+  have hroot : 0 < (Generated.StrictSquarefreeZp.__extract_pth_root_ir f).size := by
+    change 0 < (extractPthRootLoop 0 #[] f f[0]!.2.prime).size
+    simpa only [extractPthRootLoop_size, Array.size_empty, Nat.sub_zero, Nat.zero_add]
+      using hsize
+  simp only [makeMonicRawIR, StrictDDF.strictMakeMonicIR, if_pos hroot,
+    Generated.StrictSquarefreeZp.pass8RootMonic]
+
+private theorem pass8RootMonic_eq (this : DenseUPolyZp) (f root : SparsePolyZp)
+    (hsize : 0 < f.size) (hroot : extractPthRootIR f = .ok root)
+    (hmonic : makeMonicRawIR this root = .ok root) :
+    Generated.StrictSquarefreeZp.pass8RootMonic f = root := by
+  obtain ⟨hextract, hmake⟩ := pass8RootCalls this f hsize
+  have hsame := Except.ok.inj (hextract.symm.trans hroot)
+  rw [hsame] at hmake
+  exact Except.ok.inj (hmake.symm.trans hmonic)
+
+/-- Algebraic laws for the calls already fixed by Pass 8. The entry does not
+receive executable arithmetic through this record. -/
 noncomputable def strictSQFRawOps
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
+    (hcfg : DensePreinvConfigured this)
     (physical : YunRawGCDWorkspaceProvider this hcfg) :
     Generated.StrictSquarefreeZp.SQFRawOps where
-  derivative := derivativeIR this
-  extractPthRoot := extractPthRootIR
-  makeMonic := makeMonicRawIR this
-  gcd := gcdRawIR this hcfg physical
-  exactDiv := pairVecDivIR this
   EntryInvariant := EntryInvariant this
   YunInvariant := YunInvariant this
-  derivativeZeroStep := derivativeZeroStep this hcfg
-  yunInitial := fun f derivativeOut c wRaw hinvariant hderivative
-      hderivativeOut hgcd hdiv =>
-    yunInitial this hcfg physical f derivativeOut c wRaw hinvariant
-      hderivative hderivativeOut hgcd hdiv
-  yunFactorStep := yunFactorStep this hcfg physical
-  yunNoFactorStep := yunNoFactorStep this hcfg physical
-  remainderRootStep := fun f derivativeOut multiplicity w c result root
-      rootMonic hentry hderivative hinvariant hdone hcGuard hroot hmonic =>
-    remainderRootStep this hcfg f derivativeOut multiplicity w c result root
-      rootMonic hentry hderivative hinvariant hdone hcGuard hroot hmonic
+  derivativeZeroStep := fun f hinvariant hderivative => by
+    obtain ⟨hroot, hmonic⟩ := pass8RootCalls this f hinvariant.nonempty
+    exact derivativeZeroStep this hcfg f _ _ hinvariant
+      (by rwa [pass8Derivative_eq_derivativeIR this f hcfg hinvariant.canonical] at hderivative)
+      hroot hmonic
+  yunInitial := fun f hinvariant hderivative => by
+    have hEq := pass8Derivative_eq_derivativeIR this f hcfg hinvariant.canonical
+    exact yunInitial this hcfg physical f (derivative f) _ _ hinvariant
+      (by rwa [hEq] at hderivative) hEq rfl rfl
+  yunStep := pass8YunStep this hcfg physical
+  remainderRootStep := fun f multiplicity w c result hentry hderivative hinvariant hdone hcGuard => by
+    have hcNonempty : 0 < c.size :=
+      sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat c hinvariant.cMonic.ne_zero
+    obtain ⟨hroot, hmonic⟩ := pass8RootCalls this c hcNonempty
+    exact remainderRootStep this hcfg f (derivative f) multiplicity w c result _ _
+      hentry (by rwa [pass8Derivative_eq_derivativeIR this f hcfg hentry.canonical] at hderivative)
+      hinvariant hdone hcGuard hroot hmonic
 
-theorem sqfCertifyRawExec_ok {α : Type} (run : RawExec α) (output : α)
-    (hrun : run = .ok output) :
-    Generated.StrictSquarefreeZp.certifyRawExec run =
-      .ok ⟨output, hrun⟩ := by
-  subst run
-  rfl
-
-theorem sqfCertifyBool_eq (value result : Bool)
-    (hvalue : value = result) :
-    Generated.StrictSquarefreeZp.certifyBool value = ⟨result, hvalue⟩ := by
-  subst value
-  rfl
-
-/-- The generated well-founded Yun state loop really executes to a terminal
-state.  This proof follows every generated raw call and recurses only through
-the strict source measure supplied by the transition invariant. -/
 theorem generatedYunLoopState_executes
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
@@ -715,107 +896,8 @@ theorem generatedYunLoopState_executes
           (strictSQFRawOps this hcfg physical) source,
         Generated.StrictSquarefreeZp._loop___squarefree_Zp_1_raw_ir_state
             (strictSQFRawOps this hcfg physical) state = .ok finalState := by
-  suffices hstrong : ∀ n state,
-      Generated.StrictSquarefreeZp.yunStateMeasure state = n →
-      ∃ finalState : Generated.StrictSquarefreeZp.YunRawFinalState
-          (strictSQFRawOps this hcfg physical) source,
-        Generated.StrictSquarefreeZp._loop___squarefree_Zp_1_raw_ir_state
-            (strictSQFRawOps this hcfg physical) state = .ok finalState by
-    intro state
-    exact hstrong (Generated.StrictSquarefreeZp.yunStateMeasure state)
-      state rfl
-  intro n
-  induction n using Nat.strongRecOn with
-  | ind n ih =>
-      intro state hmeasureEq
-      rcases state with ⟨multiplicity, w, c, result, hinvariant⟩
-      by_cases hguard : (!w.isEmpty && get_deg w > 0) = true
-      · rcases gcdRawIR_refines this hcfg physical w c
-            hinvariant.wCanonical hinvariant.cCanonical
-            hinvariant.wMonic.ne_zero hinvariant.cMonic.ne_zero
-            hinvariant.wBound hinvariant.cBound with
-          ⟨y, hyRun, hyCanonical, hySemantic⟩
-        rcases yunPairDivisionsIR_refine this w c y hcfg
-            hinvariant.wCanonical hinvariant.cCanonical hyCanonical
-            hinvariant.wMonic.ne_zero hySemantic with
-          ⟨zRaw, cRaw, hzRun, hcRun, hzCanonical, hcCanonical,
-            hzNorm, hcNorm, _hzSemantic, _hcSemantic⟩
-        have hprepared := yunRawStep_prepares this hcfg physical source
-          multiplicity w c result y zRaw cRaw hinvariant hguard hyRun hzRun
-          hcRun
-        rcases hprepared with
-          ⟨_hyCanonical, _hzCanonical, _hcCanonical, _hzNorm, _hcNorm,
-            _hyMonic, hzMonic, _hcMonic, _hyBound, _hcBound, _hdecrease,
-            _hincrement, _hbudget, _hySemantic, _hzSemantic',
-            _hcSemantic'⟩
-        by_cases hzGuard : (!zRaw.normalization.isEmpty &&
-            get_deg zRaw.normalization > 0) = true
-        · have hzSize := sparsePolyZp_size_pos_of_toPoly_ne_zero
-            this._p.toNat zRaw hzMonic.ne_zero
-          have hmakeCore := upolyMakeMonicIR_eq_of_monic this zRaw
-            hzCanonical hzSize hzMonic
-          have hmake : makeMonicRawIR this zRaw.normalization = .ok zRaw := by
-            simp [hzNorm, makeMonicRawIR, hmakeCore]
-          have hstep := yunFactorStep this hcfg physical source multiplicity
-            w c result y zRaw zRaw cRaw hinvariant hguard hyRun hzRun
-            hzGuard hmake hcRun
-          let nextState : Generated.StrictSquarefreeZp.YunRawState
-              (strictSQFRawOps this hcfg physical) source :=
-            ⟨multiplicity + 1, y, cRaw.normalization,
-              result.push (zRaw, multiplicity), hstep.1⟩
-          rcases ih (Generated.StrictSquarefreeZp.yunStateMeasure nextState)
-              (by simpa [nextState,
-                Generated.StrictSquarefreeZp.yunStateMeasure] using
-                  hstep.2.trans_le (Nat.le_of_eq hmeasureEq))
-              nextState rfl with ⟨finalState, hrecursive⟩
-          refine ⟨finalState, ?_⟩
-          rw [Generated.StrictSquarefreeZp._loop___squarefree_Zp_1_raw_ir_state.eq_1]
-          rw [sqfCertifyBool_eq _ true hguard]
-          simp only [strictSQFRawOps]
-          rw [sqfCertifyRawExec_ok _ y hyRun]
-          simp only
-          rw [sqfCertifyRawExec_ok _ zRaw hzRun]
-          simp only
-          rw [sqfCertifyBool_eq _ true hzGuard]
-          simp only
-          rw [sqfCertifyRawExec_ok _ zRaw hmake]
-          simp only
-          rw [sqfCertifyRawExec_ok _ cRaw hcRun]
-          simp only
-          simpa [nextState] using hrecursive
-        · have hzGuardFalse : (!zRaw.normalization.isEmpty &&
-              get_deg zRaw.normalization > 0) = false := by
-            exact Bool.eq_false_of_not_eq_true hzGuard
-          have hstep := yunNoFactorStep this hcfg physical source multiplicity
-            w c result y zRaw cRaw hinvariant hguard hyRun hzRun
-            hzGuardFalse hcRun
-          let nextState : Generated.StrictSquarefreeZp.YunRawState
-              (strictSQFRawOps this hcfg physical) source :=
-            ⟨multiplicity + 1, y, cRaw.normalization, result, hstep.1⟩
-          rcases ih (Generated.StrictSquarefreeZp.yunStateMeasure nextState)
-              (by simpa [nextState,
-                Generated.StrictSquarefreeZp.yunStateMeasure] using
-                  hstep.2.trans_le (Nat.le_of_eq hmeasureEq))
-              nextState rfl with ⟨finalState, hrecursive⟩
-          refine ⟨finalState, ?_⟩
-          rw [Generated.StrictSquarefreeZp._loop___squarefree_Zp_1_raw_ir_state.eq_1]
-          rw [sqfCertifyBool_eq _ true hguard]
-          simp only [strictSQFRawOps]
-          rw [sqfCertifyRawExec_ok _ y hyRun]
-          simp only
-          rw [sqfCertifyRawExec_ok _ zRaw hzRun]
-          simp only
-          rw [sqfCertifyBool_eq _ false hzGuardFalse]
-          simp only
-          rw [sqfCertifyRawExec_ok _ cRaw hcRun]
-          simp only
-          simpa [nextState] using hrecursive
-      · have hguardFalse : (!w.isEmpty && get_deg w > 0) = false := by
-          exact Bool.eq_false_of_not_eq_true hguard
-        refine ⟨⟨⟨multiplicity, w, c, result, hinvariant⟩,
-          hguardFalse⟩, ?_⟩
-        rw [Generated.StrictSquarefreeZp._loop___squarefree_Zp_1_raw_ir_state.eq_1]
-        rw [sqfCertifyBool_eq _ false hguardFalse]
+  intro state
+  exact ⟨_, rfl⟩
 
 /-- Successful execution of the generated Yun loop returns exactly the
 deterministic L2 Yun result associated with its top-level SQF source. -/
@@ -867,8 +949,15 @@ theorem generatedYunLoopState_refines
       Generated.squarefreeMeasure f := by
   rfl
 
-/-- The generated result-copy loop is the already verified concrete loop,
-not a list-level specification operation. -/
+/-- An in-bounds Pass 8 range-for writeback of the unchanged element is inert. -/
+theorem set_read_back {α : Type} [Inhabited α] (source : Array α)
+    (index : Nat) (hi : index < source.size) :
+    source.set! index source[index]! = source := by
+  simp [Array.set!_eq_setIfInBounds, Array.setIfInBounds, hi,
+    getElem!_pos source index hi]
+
+/-- The generated Pass 8 result-copy loop implements multiplicity scaling.
+Its extra array write stores the element just read back at the same index. -/
 theorem generated_scaleMultiplicityLoop_eq
     (index : Nat) (source output : Array (SparsePolyZp × UInt64))
     (prime : UInt64) :
@@ -876,29 +965,38 @@ theorem generated_scaleMultiplicityLoop_eq
         prime =
       scaleMultiplicityLoop index source output prime := by
   rw [Generated.StrictSquarefreeZp.scaleMultiplicityLoop,
+    Generated.StrictSquarefreeZp._loop___squarefree_Zp_0_ir,
     scaleMultiplicityLoop]
-  by_cases hmore : index < source.size
-  · simp only [hmore, dif_pos]
+  split
+  next hmore =>
+    simp only [id_eq]
+    rw [set_read_back source index hmore, getElem!_pos source index hmore]
     exact generated_scaleMultiplicityLoop_eq (index + 1) source
       (output.push (source[index].1, source[index].2 * prime)) prime
-  · simp [hmore]
+  next _ => simp
 termination_by source.size - index
 decreasing_by omega
 
-theorem certifyRawExec_ok {α : Type} (run : RawExec α) (output : α)
-    (hrun : run = .ok output) :
-    Generated.StrictSquarefreeZp.certifyRawExec run =
-      .ok ⟨output, hrun⟩ := by
-  subst run
-  rfl
+/-- The post-Yun loop also executes its own Pass 8 declaration. -/
+theorem generated_scaleRemainderMultiplicityLoop_eq
+    (index : Nat) (source output : Array (SparsePolyZp × UInt64))
+    (prime : UInt64) :
+    Generated.StrictSquarefreeZp.scaleRemainderMultiplicityLoop index source output
+        prime =
+      scaleMultiplicityLoop index source output prime := by
+  rw [Generated.StrictSquarefreeZp.scaleRemainderMultiplicityLoop,
+    Generated.StrictSquarefreeZp._loop___squarefree_Zp_2_ir,
+    scaleMultiplicityLoop]
+  split
+  next hmore =>
+    simp only [id_eq]
+    rw [set_read_back source index hmore, getElem!_pos source index hmore]
+    exact generated_scaleRemainderMultiplicityLoop_eq (index + 1) source
+      (output.push (source[index].1, source[index].2 * prime)) prime
+  next _ => simp
+termination_by source.size - index
+decreasing_by omega
 
-theorem certifyBool_eq (value result : Bool) (hvalue : value = result) :
-    Generated.StrictSquarefreeZp.certifyBool value = ⟨result, hvalue⟩ := by
-  subst value
-  rfl
-
-/-- The nonzero-derivative L2 branch, expressed through the deterministic
-target carried by the generated Yun invariant. -/
 theorem sqfZp_eq_sourceYunTarget
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (source : SparsePolyZp)
@@ -982,11 +1080,16 @@ theorem generatedSQFDerivativeZero_refines
     ⟨root, hrootRun, hrootCanonical, hrootSemantic, hrootMonic,
       hmonicCore, hmeasure, hrootBound, hprime⟩
   have hmonicRun : makeMonicRawIR this root = .ok root := by
-    simp [makeMonicRawIR, hmonicCore]
-  have hstep := derivativeZeroStep this hcfg source root root hentry
-    hderivativeEmpty hrootRun hmonicRun
-  rcases hrecursive root hstep.1 (by simpa using hstep.2) with
+    exact makeMonicRawIR_eq_of_monic this root hrootCanonical
+      (sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat root hrootMonic.ne_zero)
+      hrootMonic
+  have hpass8Empty : (derivative source).isEmpty = true := by
+    simpa only [pass8Derivative_eq_derivativeIR this source hcfg hentry.canonical]
+      using hderivativeEmpty
+  have hstep := (strictSQFRawOps this hcfg physical).derivativeZeroStep source hentry hpass8Empty
+  rcases hrecursive (Generated.StrictSquarefreeZp.pass8RootMonic source) hstep.1 hstep.2 with
     ⟨subfactors, hsubRun, hsubSemantic, hsubCanonical⟩
+  rw [pass8RootMonic_eq this source root hentry.nonempty hrootRun hmonicRun] at hsubSemantic
   let factors := Generated.StrictSquarefreeZp.scaleMultiplicityLoop 0
     subfactors #[] source[0]!.2.prime
   have hscaledDegree : (SparsePolyZp.toPoly this._p.toNat root).natDegree *
@@ -1009,22 +1112,11 @@ theorem generatedSQFDerivativeZero_refines
       (SparsePolyZp.toPoly this._p.toNat source).natDegree < 2 ^ 63)
       (by norm_num [UInt64.size])
   refine ⟨factors, ?_, ?_, ?_⟩
-  · rw [Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state.eq_1]
-    simp only [strictSQFRawOps]
-    rw [certifyBool_eq _ true hderivativeEmpty]
-    simp only
-    rw [certifyRawExec_ok _ root hrootRun]
-    simp only
-    rw [certifyRawExec_ok _ root hmonicRun]
-    simp only
-    have hsubRun' :
-        Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state
-            (strictSQFRawOps this hcfg physical) ⟨root, hstep.1⟩ =
-          .ok subfactors := by
-      simpa only using hsubRun
-    have hsubRunExpanded := hsubRun'
-    simp only [strictSQFRawOps] at hsubRunExpanded
-    rw [hsubRunExpanded]
+  · unfold Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state at hsubRun ⊢
+    unfold Generated.StrictSquarefreeZp.pass8RootMonic at hsubRun
+    rw [Generated.StrictSquarefreeZp.pass8SQFRun.eq_1]
+    simp only [Generated.StrictSquarefreeZp.pass8SQFStep, hpass8Empty, ↓reduceDIte]
+    rw [Except.ok.inj hsubRun] <;> rfl
   · change toPolyList
       (Generated.StrictSquarefreeZp.scaleMultiplicityLoop 0 subfactors #[]
         source[0]!.2.prime) this._p.toNat = _
@@ -1101,24 +1193,33 @@ theorem generatedSQFNonzeroDerivative_refines
       rw [← hderivativeSemantic]
       simp [hempty]
     simpa [Array.isEmpty_iff, hne]
-  rcases sqfNonzeroDerivativeIR_prepares_yun this hcfg physical source
+  rcases pass8SqfPreparesYun this hcfg physical source
       hentry.canonical hentry.monic hentry.nonempty hentry.denseBound
       hderivative with
-    ⟨gcdOut, c, wRaw, hgcdCore, hcOutput, hwRun, hwNorm,
+    ⟨c, wRaw, hgcdRun, hwRun, hwNorm,
       hcCanonical, hwCanonical, hcMonic, hwMonic, hcBound, hwBound,
       hbudget, hcSemantic, hwSemantic⟩
-  have hgcdRun : gcdRawIR this hcfg physical source
-      (derivativeIR this source) = .ok c := by
-    simp [gcdRawIR, hgcdCore, hcOutput]
-  have hyunInitial := yunInitial this hcfg physical source
-    (derivativeIR this source) c wRaw hentry hderivativeNotEmpty rfl
-    hgcdRun hwRun
+  have hpass8Derivative := pass8Derivative_eq_derivativeIR this source hcfg hentry.canonical
+  have hpass8NotEmpty : (derivative source).isEmpty = false := by
+    simpa only [hpass8Derivative] using hderivativeNotEmpty
+  have hpass8Gcd : gcdRawIR this hcfg physical source (derivative source) = .ok c := by
+    simpa only [hpass8Derivative] using hgcdRun
+  have hcEq : polynomial_GCD source (derivative source) = c := Except.ok.inj hpass8Gcd
+  have hwEq : pair_vec_div SparsePolyZp.empty source c (SparsePolyZp.comp source) = wRaw :=
+    Except.ok.inj hwRun
+  subst c
+  subst wRaw
+  let c := polynomial_GCD source (derivative source)
+  let w := pair_vec_div SparsePolyZp.empty source c (SparsePolyZp.comp source)
   let initialState : Generated.StrictSquarefreeZp.YunRawState
       (strictSQFRawOps this hcfg physical) source :=
-    ⟨1, wRaw.normalization, c, #[], hyunInitial⟩
+    ⟨1, w.normalization, c, #[], (strictSQFRawOps this hcfg physical).yunInitial
+      source hentry hpass8NotEmpty⟩
   rcases generatedYunLoopState_refines this hcfg physical source
       initialState with
     ⟨finalState, hyunRun, hresultSemantic, hcRemSemantic⟩
+  have hfinal : Generated.StrictSquarefreeZp.pass8YunLoop
+      (strictSQFRawOps this hcfg physical) initialState = finalState := Except.ok.inj hyunRun
   have hcRemSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat
     finalState.state.c finalState.state.valid.cMonic.ne_zero
   have hcRemHeadBound : finalState.state.c[0].1.deg < 2 ^ 63 := by
@@ -1157,15 +1258,17 @@ theorem generatedSQFNonzeroDerivative_refines
       ⟨root, hrootRun, hrootCanonical, hrootSemantic, hrootMonic,
         hmonicCore, hmeasure, hrootBound⟩
     have hmonicRun : makeMonicRawIR this root = .ok root := by
-      simp [makeMonicRawIR, hmonicCore]
-    have hstep := remainderRootStep this hcfg source
-      (derivativeIR this source) finalState.state.multiplicity
-      finalState.state.w finalState.state.c finalState.state.result root root
-      hentry hderivativeNotEmpty finalState.state.valid finalState.done
-      hcGuard hrootRun hmonicRun
-    rcases hrecursive root hstep.1 (by simpa using hstep.2) with
+      exact makeMonicRawIR_eq_of_monic this root hrootCanonical
+        (sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat root hrootMonic.ne_zero)
+        hrootMonic
+    have hstep := (strictSQFRawOps this hcfg physical).remainderRootStep source
+      finalState.state.multiplicity finalState.state.w finalState.state.c finalState.state.result
+      hentry hpass8NotEmpty finalState.state.valid finalState.done hcGuard
+    rcases hrecursive (Generated.StrictSquarefreeZp.pass8RootMonic finalState.state.c)
+        hstep.1 hstep.2 with
       ⟨subfactors, hsubRun, hsubSemantic, hsubCanonical⟩
-    let factors := Generated.StrictSquarefreeZp.scaleMultiplicityLoop 0
+    rw [pass8RootMonic_eq this finalState.state.c root hcRemSize hrootRun hmonicRun] at hsubSemantic
+    let factors := Generated.StrictSquarefreeZp.scaleRemainderMultiplicityLoop 0
       subfactors finalState.state.result source[0]!.2.prime
     have hscaledDegree :
         (SparsePolyZp.toPoly this._p.toNat root).natDegree *
@@ -1190,31 +1293,19 @@ theorem generatedSQFNonzeroDerivative_refines
       exact lt_trans (lt_of_le_of_lt hcDegree hsourceDegreeLt)
         (by norm_num [UInt64.size])
     refine ⟨factors, ?_, ?_, ?_⟩
-    · rw [Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state.eq_1]
-      simp only [strictSQFRawOps]
-      rw [certifyBool_eq _ false hderivativeNotEmpty]
-      simp only
-      rw [certifyRawExec_ok _ c hgcdRun]
-      simp only
-      rw [certifyRawExec_ok _ wRaw hwRun]
-      simp only
-      have hyunRunExpanded := hyunRun
-      simp only [strictSQFRawOps, initialState] at hyunRunExpanded
-      rw [hyunRunExpanded]
-      simp only
-      rw [certifyBool_eq _ true hcGuard]
-      simp only
-      rw [certifyRawExec_ok _ root hrootRun]
-      simp only
-      rw [certifyRawExec_ok _ root hmonicRun]
-      simp only
-      have hsubRunExpanded := hsubRun
-      simp only [strictSQFRawOps] at hsubRunExpanded
-      rw [hsubRunExpanded]
+    · unfold Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state at hsubRun ⊢
+      unfold Generated.StrictSquarefreeZp.pass8RootMonic at hsubRun
+      rw [Generated.StrictSquarefreeZp.pass8SQFRun.eq_1]
+      simp only [Generated.StrictSquarefreeZp.pass8SQFStep, hpass8NotEmpty,
+        Bool.false_eq_true, ↓reduceDIte]
+      rw [show Generated.StrictSquarefreeZp.pass8YunLoop (strictSQFRawOps this hcfg physical)
+        initialState = finalState from hfinal]
+      simp only [hcGuard, ↓reduceDIte]
+      rw [Except.ok.inj hsubRun] <;> rfl
     · change toPolyList
-        (Generated.StrictSquarefreeZp.scaleMultiplicityLoop 0 subfactors
+        (Generated.StrictSquarefreeZp.scaleRemainderMultiplicityLoop 0 subfactors
           finalState.state.result source[0]!.2.prime) this._p.toNat = _
-      rw [generated_scaleMultiplicityLoop_eq]
+      rw [generated_scaleRemainderMultiplicityLoop_eq]
       have hscaled := scaleMultiplicityLoop_toPolyList_sqfZp_append
         this._p.toNat subfactors finalState.state.result
         source[0]!.2.prime (SparsePolyZp.toPoly this._p.toNat root)
@@ -1224,9 +1315,9 @@ theorem generatedSQFNonzeroDerivative_refines
         if_pos (by simpa [hcRemSemantic] using hcPositive), hrootSemantic,
         hcRemSemantic]
     · intro item hitem
-      change item ∈ (Generated.StrictSquarefreeZp.scaleMultiplicityLoop 0
+      change item ∈ (Generated.StrictSquarefreeZp.scaleRemainderMultiplicityLoop 0
         subfactors finalState.state.result source[0]!.2.prime).toList at hitem
-      rw [generated_scaleMultiplicityLoop_eq,
+      rw [generated_scaleRemainderMultiplicityLoop_eq,
         scaleMultiplicityLoop_toList] at hitem
       simp only [List.drop_zero, List.mem_append, List.mem_map] at hitem
       rcases hitem with hprevious | ⟨original, horiginal, rfl⟩
@@ -1238,19 +1329,12 @@ theorem generatedSQFNonzeroDerivative_refines
         hcPositive (hcGuardIff.mp htrue))
     refine ⟨finalState.state.result, ?_, ?_,
       finalState.state.valid.resultCanonical⟩
-    · rw [Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state.eq_1]
-      simp only [strictSQFRawOps]
-      rw [certifyBool_eq _ false hderivativeNotEmpty]
-      simp only
-      rw [certifyRawExec_ok _ c hgcdRun]
-      simp only
-      rw [certifyRawExec_ok _ wRaw hwRun]
-      simp only
-      have hyunRunExpanded := hyunRun
-      simp only [strictSQFRawOps, initialState] at hyunRunExpanded
-      rw [hyunRunExpanded]
-      simp only
-      rw [certifyBool_eq _ false hcGuardFalse]
+    · unfold Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir_state
+      rw [Generated.StrictSquarefreeZp.pass8SQFRun.eq_1]
+      simp only [Generated.StrictSquarefreeZp.pass8SQFStep, hpass8NotEmpty,
+        Bool.false_eq_true, ↓reduceDIte]
+      rw [hfinal]
+      simp only [hcGuardFalse, Bool.false_eq_true, ↓reduceDIte]
     · rw [hresultSemantic,
         sqfZp_eq_sourceYunTarget this source hentry.positive hderivative,
         if_neg (by simpa [hcRemSemantic] using hcPositive)]

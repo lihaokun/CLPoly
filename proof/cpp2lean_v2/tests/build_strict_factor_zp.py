@@ -10,6 +10,8 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from build_pass8_corpus import emit_total_auxiliary_loop
+
 
 OUT = (
     Path(__file__).resolve().parents[2]
@@ -21,7 +23,7 @@ OUT = (
 
 
 def generate_strict_factor_zp() -> str:
-    return r'''-- Auto-generated strict raw C++ control flow for `__factor_Zp`.
+    prefix = r'''-- Auto-generated strict raw C++ control flow for `__factor_Zp`.
 import CLPoly.Generated.StrictSquarefreeZp
 import CLPoly.Generated.StrictDDF
 import CLPoly.Generated.StrictEDF
@@ -41,19 +43,17 @@ structure FactorZpRawOps (State : Type) where
   sortByDegree : Array (SparsePolyZp × UInt64) →
     RawExec (Array (SparsePolyZp × UInt64))
 
-/-- Exact lowering of the innermost C++ range-for which attaches the SQF
-multiplicity to every EDF factor. -/
+'''
+    loop = emit_total_auxiliary_loop("__factor_Zp", "_loop___factor_Zp_0")
+    return prefix + loop + r'''
+
+/-- Project the accumulator. The Pass 8 loop reads only the multiplicity
+from its final pair parameter. -/
 def _loop___factor_Zp_0_raw_ir (factors : Array SparsePolyZp)
     (multiplicity : UInt64) (index : Nat)
     (result : Array (SparsePolyZp × UInt64)) :
     Array (SparsePolyZp × UInt64) :=
-  if hindex : index < factors.size then
-    _loop___factor_Zp_0_raw_ir factors multiplicity (index + 1)
-      (result.push (factors[index], multiplicity))
-  else
-    result
-termination_by factors.size - index
-decreasing_by omega
+  (_loop___factor_Zp_0_ir index factors result (#[], multiplicity)).2.2
 
 /-- Exact lowering of the DDF-component loop. -/
 def _loop___factor_Zp_1_raw_ir {State : Type} (ops : FactorZpRawOps State)

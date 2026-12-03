@@ -1,10 +1,11 @@
 -- Auto-generated strict raw C++ control flow for `__edf_Zp`.
-import CLPoly.Model
+import CLPoly.Generated.StrictDDF
 
 set_option autoImplicit false
 set_option maxErrors 2000
 
 namespace Generated.StrictEDF
+open Generated.StrictDDF (__upoly_mod_ir)
 
 /-- Source RNG boundary used by the generated EDF translation.  `State` is
 the concrete C++ engine state; an implementation must provide the actual
@@ -28,36 +29,56 @@ def certifyBool (value : Bool) : { result : Bool // value = result } :=
 def __make_zp_ir (val : Int64) (p : UInt64) : Zp :=
   Zp.ofInt val.toInt p
 
-/-- Total lowering of the generated range-for loop in
-`__upoly_subtract_one`. -/
+def _loop___upoly_subtract_one_0_ir (__rangefor_idx_0_2 : Nat) (found_2 : Bool) (result_2 : SparsePolyZp) (__rangefor_cont_0_1 : SparsePolyZp) (p : UInt64) : (Int64 × Bool × SparsePolyZp) :=
+  let bb_7 := fun (_ : __rangefor_idx_0_2 < Array.size __rangefor_cont_0_1) found_4 result_6 =>
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___upoly_subtract_one_0_ir __rangefor_idx_0_3 found_4 result_6 __rangefor_cont_0_1 p
+  let bb_10 := fun (hmore : __rangefor_idx_0_2 < Array.size __rangefor_cont_0_1) result_4 =>
+    let found_3 : Bool := true
+    bb_7 hmore found_3 result_4
+  if hmore : (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let term_1 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    if (term_1.fst.deg == (0 : Int64)) then
+      let new_c_1 : Zp := (term_1.snd - (__make_zp_ir (1 : Int64) p))
+      if (new_c_1.val != (0 : UInt64)) then
+        let result_3 : SparsePolyZp := (Array.push result_2 (Prod.mk (UMonomial.mk (0 : Int64)) new_c_1))
+        bb_10 hmore result_3
+      else
+        bb_10 hmore result_2
+    else
+      let result_5 : SparsePolyZp := (Array.push result_2 term_1)
+      bb_7 hmore found_2 result_5
+  else
+    ((0 : Int64), found_2, result_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+decreasing_by omega
+
+def __upoly_subtract_one_ir (h : SparsePolyZp) (p : UInt64) : SparsePolyZp :=
+  let bb_13 := fun result_9 =>
+    result_9
+  let result_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let found_1 : Bool := false
+  let __rangefor_cont_0_1 : SparsePolyZp := h
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___upoly_subtract_one_0_1 : (Int64 × Bool × SparsePolyZp) := (_loop___upoly_subtract_one_0_ir __rangefor_idx_0_1 found_1 result_1 __rangefor_cont_0_1 p)
+  let found_2 : Bool := __loop_ret___upoly_subtract_one_0_1.2.1
+  let result_2 : SparsePolyZp := __loop_ret___upoly_subtract_one_0_1.2.2
+  if (! found_2) then
+    let result_7 : SparsePolyZp := (Array.push result_2 (Prod.mk (UMonomial.mk (0 : Int64)) (Zp.ofInt ((p - (1 : UInt64))).toInt p)))
+    let result_8 : SparsePolyZp := (SparsePolyZp.normalization result_7)
+    bb_13 result_8
+  else
+    bb_13 result_2
+
+/-- Pair projection of the Pass 8 range-for's result. -/
 def _loop___upoly_subtract_one_0_raw_ir (idx : Nat) (found : Bool)
     (result input : SparsePolyZp) (p : UInt64) : Bool × SparsePolyZp :=
-  if hidx : idx < input.size then
-    let term := input[idx]
-    let next :=
-      if term.fst.deg == (0 : Int64) then
-        let newCoefficient := term.snd - __make_zp_ir 1 p
-        if newCoefficient.val != 0 then
-          (true, result.push (UMonomial.mk 0, newCoefficient))
-        else
-          (true, result)
-      else
-        (found, result.push term)
-    _loop___upoly_subtract_one_0_raw_ir (idx + 1) next.1 next.2 input p
-  else
-    (found, result)
-termination_by input.size - idx
-decreasing_by omega
+  (_loop___upoly_subtract_one_0_ir idx found result input p).2
 
 /-- Exact generated `__upoly_subtract_one` control flow, now total. -/
 def __upoly_subtract_one_raw_ir (h : SparsePolyZp) (p : UInt64) :
     RawExec SparsePolyZp :=
-  let loopResult := _loop___upoly_subtract_one_0_raw_ir 0 false #[] h p
-  if !loopResult.1 then
-    .ok (SparsePolyZp.normalization (loopResult.2.push
-      (UMonomial.mk 0, Zp.ofInt (p - 1).toInt p)))
-  else
-    .ok loopResult.2
+  .ok (__upoly_subtract_one_ir h p)
 
 /-- Well-founded lowering of the descending degree loop in
 `__upoly_random`.  Coefficients are drawn from the requested modulus range;
@@ -91,51 +112,37 @@ def __upoly_random_raw_ir {State : Type} (engine : RandomEngine State)
 
 structure EDFRawOps (State : Type) where
   random : Int64 → UInt64 → State → RawExec (SparsePolyZp × State)
-  modPoly : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
-  squareAddMod : SparsePolyZp → SparsePolyZp → SparsePolyZp →
-    RawExec SparsePolyZp
   powmod : SparsePolyZp → Int → SparsePolyZp → RawExec SparsePolyZp
   gcd : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
   exactDiv : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
   makeMonic : SparsePolyZp → RawExec SparsePolyZp
   EntryInvariant : SparsePolyZp → UInt64 → Prop
 
-def traceLoop {State : Type} (ops : EDFRawOps State) (d : UInt64) (f r : SparsePolyZp)
-    (i : UInt64) (g : SparsePolyZp)
-    (hbudget : i.toNat ≤ d.toNat ∧ d.toNat < UInt64.size) :
-    RawExec SparsePolyZp :=
-  if hmore : i < d then
-    match certifyRawExec (ops.squareAddMod g r f) with
-    | .error fault => .error fault
-    | .ok hnext =>
-      traceLoop ops d f r (i + 1) hnext.val (by
-        have hi : i.toNat < d.toNat := by simpa using hmore
-        have hiSize : i.toNat + 1 < UInt64.size :=
-          Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) hbudget.2
-        constructor
-        · simpa [UInt64.toNat_add, Nat.mod_eq_of_lt hiSize] using
-            Nat.succ_le_of_lt hi
-        · exact hbudget.2)
-  else
-    .ok g
-termination_by d.toNat - i.toNat
-decreasing_by
-  have hi : i.toNat < d.toNat := by simpa using hmore
-  have hiSize : i.toNat + 1 < UInt64.size :=
-    Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) hbudget.2
-  simp [UInt64.toNat_add, Nat.mod_eq_of_lt hiSize]
+theorem traceIndexDecreases {i d : UInt64} (h : i < d) :
+    d.toNat - (i + 1).toNat < d.toNat - i.toNat := by
+  have hi : i.toNat < d.toNat := by simpa using h
+  have hnoWrap : i.toNat + 1 < UInt64.size :=
+    Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) d.toNat_lt
+  simp [UInt64.toNat_add, Nat.mod_eq_of_lt hnoWrap]
   omega
 
+def _loop___edf_Zp_0_ir (i_2 : UInt64) (g_3 : SparsePolyZp) (d : UInt64) (f : SparsePolyZp) (r_1 : SparsePolyZp) : (Int64 × SparsePolyZp) :=
+  if hmore : (i_2 < d) then
+    let g_4 : SparsePolyZp := ((g_3 * g_3) + r_1)
+    let g_5 : SparsePolyZp := (__upoly_mod_ir g_4 f)
+    let i_3 : UInt64 := (i_2 + (1 : UInt64))
+    _loop___edf_Zp_0_ir i_3 g_5 d f r_1
+  else
+    ((0 : Int64), g_3)
+termination_by d.toNat - i_2.toNat
+decreasing_by exact traceIndexDecreases hmore
+
 def candidateRun {State : Type} (ops : EDFRawOps State) (f : SparsePolyZp) (d : UInt64)
-    (r : SparsePolyZp) (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
+    (r : SparsePolyZp) (_hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
     RawExec SparsePolyZp :=
   if f[0]!.2.prime == 2 then
-    match certifyRawExec (ops.modPoly r f) with
-    | .error fault => .error fault
-    | .ok hg0 =>
-      match traceLoop ops d f r 1 hg0.val ⟨by simpa using hbudget.1, hbudget.2⟩ with
-      | .error fault => .error fault
-      | .ok trace => ops.gcd trace f
+    let g0 := __upoly_mod_ir r f
+    ops.gcd (_loop___edf_Zp_0_ir 1 g0 d f r).2 f
   else
     let exponent : Int := (f[0]!.2.prime.toNat ^ d.toNat - 1) / 2
     match certifyRawExec (ops.powmod r exponent f) with

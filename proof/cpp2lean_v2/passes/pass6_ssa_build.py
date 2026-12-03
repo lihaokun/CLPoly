@@ -164,6 +164,13 @@ class CFGBuilder:
             step_end = self._process(list(s.step), step_bb, loop_ctx)
             if step_end.terminator is None:
                 step_end.terminator = JumpTerm(target=header.bb_id)
+            if isinstance(cond, Lit) and cond.ty == BaseType.BOOL and cond.value is True:
+                # A value-returning for (;;) must not acquire a unit return
+                # from a synthetic false-test exit. Leave the existing loop
+                # representation in place for loops that only exit by break.
+                terms = (self.blocks[i].terminator for i in range(body.bb_id, self.bb_counter))
+                if any(isinstance(term, ReturnTerm) and term.value is not None for term in terms):
+                    header.terminator = JumpTerm(target=body.bb_id)
             return exit_bb
 
         if isinstance(s, RangeForStmt):

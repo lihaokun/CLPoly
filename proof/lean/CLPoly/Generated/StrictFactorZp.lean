@@ -18,19 +18,24 @@ structure FactorZpRawOps (State : Type) where
   sortByDegree : Array (SparsePolyZp × UInt64) →
     RawExec (Array (SparsePolyZp × UInt64))
 
-/-- Exact lowering of the innermost C++ range-for which attaches the SQF
-multiplicity to every EDF factor. -/
+def _loop___factor_Zp_0_ir (__rangefor_idx_2_2 : Nat) (__rangefor_cont_2_2 : Array SparsePolyZp) (result_4 : Array (SparsePolyZp × UInt64)) (sj_ej_1 : (SparsePolyZp × UInt64)) : (Int64 × Array SparsePolyZp × Array (SparsePolyZp × UInt64)) :=
+  if (__rangefor_idx_2_2 < (Array.size __rangefor_cont_2_2)) then
+    let hi_1 : SparsePolyZp /- ref residual -/ := (__rangefor_cont_2_2[(__rangefor_idx_2_2)]!)
+    let result_5 : Array (SparsePolyZp × UInt64) := (Array.push result_4 (((id hi_1), sj_ej_1.snd)))
+    let __rangefor_cont_2_3 : Array SparsePolyZp := (Array.set! __rangefor_cont_2_2 __rangefor_idx_2_2 hi_1)
+    let __rangefor_idx_2_3 : Nat := (__rangefor_idx_2_2 + (1 : Nat))
+    _loop___factor_Zp_0_ir __rangefor_idx_2_3 __rangefor_cont_2_3 result_5 sj_ej_1
+  else
+    ((0 : Int64), __rangefor_cont_2_2, result_4)
+termination_by Array.size __rangefor_cont_2_2 - __rangefor_idx_2_2
+
+/-- Project the accumulator. The Pass 8 loop reads only the multiplicity
+from its final pair parameter. -/
 def _loop___factor_Zp_0_raw_ir (factors : Array SparsePolyZp)
     (multiplicity : UInt64) (index : Nat)
     (result : Array (SparsePolyZp × UInt64)) :
     Array (SparsePolyZp × UInt64) :=
-  if hindex : index < factors.size then
-    _loop___factor_Zp_0_raw_ir factors multiplicity (index + 1)
-      (result.push (factors[index], multiplicity))
-  else
-    result
-termination_by factors.size - index
-decreasing_by omega
+  (_loop___factor_Zp_0_ir index factors result (#[], multiplicity)).2.2
 
 /-- Exact lowering of the DDF-component loop. -/
 def _loop___factor_Zp_1_raw_ir {State : Type} (ops : FactorZpRawOps State)

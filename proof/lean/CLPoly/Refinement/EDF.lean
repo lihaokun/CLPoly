@@ -235,17 +235,14 @@ theorem retryLoop_terminates
 /-- Concrete odd-characteristic candidate pipeline assembled exclusively from
 strict C++ raw boundaries already used by DDF, plus the generated EDF
 subtract-one entry. -/
-noncomputable def strictOddCandidateIR
-    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this)
+def strictOddCandidateIR
     (f : SparsePolyZp) (d : UInt64) (r : SparsePolyZp) :
     RawExec SparsePolyZp := do
-  let exponent := (f[0]!.2.prime.toNat ^ d.toNat - 1) / 2
-  let hpow ← StrictDDF.strictPowmodIR this r exponent f providers.mul
-    (providers.mod f)
+  let exponent : Int := ((f[0]!.2.prime.toNat : Int) ^ d.toNat - 1) / 2
+  let hpow ← StrictDDF.strictPowmodIR r exponent f
   let hminus ← Generated.StrictEDF.__upoly_subtract_one_raw_ir hpow
     f[0]!.2.prime
-  StrictDDF.strictDDFGCDIR this hminus f (providers.gcd hminus f)
+  StrictDDF.strictDDFGCDIR hminus f
 
 /-- End-to-end semantics of the concrete odd-characteristic candidate
 pipeline.  The returned candidate is the normalized GCD of the actual raw
@@ -260,7 +257,7 @@ theorem strictOddCandidateIR_refines
     (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic)
     (hfDegree : 0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree) :
     ∃ factor,
-      strictOddCandidateIR this providers f d r = .ok factor ∧
+      strictOddCandidateIR f d r = .ok factor ∧
       SparsePolyZp.Canonical this._p.toNat factor ∧
       SparsePolyZp.toPoly this._p.toNat factor = normalize
         (EuclideanDomain.gcd
@@ -278,30 +275,36 @@ theorem strictOddCandidateIR_refines
     exact (hfCanonical.1 f[0] hfHeadMem).1
   have hprime : f[0]!.2.prime = this._p := UInt64.toNat_inj.mp hprimeNat
   let exponent := (f[0]!.2.prime.toNat ^ d.toNat - 1) / 2
-  rcases StrictDDF.strictPowmodIR_refines this providers.hcfg r exponent f
-      providers.mul (providers.mod f) hrCanonical hfCanonical hfNonempty
+  have honeLePow : 1 ≤ f[0]!.2.prime.toNat ^ d.toNat :=
+    Nat.one_le_pow d.toNat _ (by rw [hprimeNat]; exact (Fact.out : Nat.Prime this._p.toNat).pos)
+  have hexponent :
+      (((f[0]!.2.prime.toNat : Int) ^ d.toNat - 1) / 2) = (exponent : Int) := by
+    rw [← Int.natCast_pow]
+    calc
+      _ = ((f[0]!.2.prime.toNat ^ d.toNat - 1 : Nat) : Int) / 2 := by
+        rw [Int.ofNat_sub honeLePow]
+        norm_num
+      _ = _ := (Int.natCast_ediv _ _).symm
+  rcases StrictDDF.strictPowmodIR_refines this._p r exponent f
+      hrCanonical hfCanonical hfNonempty
       hfMonic hfDegree with
     ⟨hpow, hpowRun, hpowCanonical, hpowSemantic⟩
-  rcases __upoly_subtract_one_raw_ir_certified hpow this._p
-      providers.h2p hpowCanonical with
+  rcases __upoly_subtract_one_raw_ir_certified hpow this._p hpowCanonical with
     ⟨hminus, hminusRun, hminusSemantic, hminusCanonical⟩
   have hminusRunHead :
       Generated.StrictEDF.__upoly_subtract_one_raw_ir hpow
         f[0]!.2.prime = .ok hminus := by
     simpa [hprime] using hminusRun
-  rcases StrictDDF.strictDDFGCDIR_refines this hminus f
-      (providers.gcd hminus f) hminusCanonical
-      hfCanonical hfNonempty hfMonic with
+  rcases StrictDDF.strictDDFGCDIR_refines this._p hminus f hminusCanonical hfCanonical with
     ⟨factor, hgcdRun, hfactorCanonical, hfactorSemantic⟩
   refine ⟨factor, ?_, hfactorCanonical, ?_⟩
   · unfold strictOddCandidateIR
     dsimp only
-    rw [hpowRun]
+    rw [hexponent, hpowRun]
     change (do
       let hminus ← Generated.StrictEDF.__upoly_subtract_one_raw_ir hpow
         f[0]!.2.prime
-      StrictDDF.strictDDFGCDIR this hminus f
-        (providers.gcd hminus f)) = .ok factor
+      StrictDDF.strictDDFGCDIR hminus f) = .ok factor
     rw [hminusRunHead]
     simpa using hgcdRun
   · rw [hfactorSemantic, hminusSemantic, hpowSemantic]
@@ -319,11 +322,16 @@ theorem strictOddCandidateIR_factor
     (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic)
     (hfDegree : 0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree) :
     ∃ factor,
-      strictOddCandidateIR this providers f d r = .ok factor ∧
+      strictOddCandidateIR f d r = .ok factor ∧
       SparsePolyZp.Canonical this._p.toNat factor ∧
       (SparsePolyZp.toPoly this._p.toNat factor).Monic ∧
-      SparsePolyZp.toPoly this._p.toNat factor ∣
-        SparsePolyZp.toPoly this._p.toNat f := by
+      (SparsePolyZp.toPoly this._p.toNat factor ∣ SparsePolyZp.toPoly this._p.toNat f) ∧
+      SparsePolyZp.toPoly this._p.toNat factor = normalize
+        (EuclideanDomain.gcd
+          ((SparsePolyZp.toPoly this._p.toNat r ^
+              ((this._p.toNat ^ d.toNat - 1) / 2) %ₘ
+                SparsePolyZp.toPoly this._p.toNat f) - 1)
+          (SparsePolyZp.toPoly this._p.toNat f)) := by
   rcases strictOddCandidateIR_refines this providers f d r hfCanonical
       hrCanonical hfNonempty hfMonic hfDegree with
     ⟨factor, hrun, hcanonical, hsemantic⟩
@@ -349,96 +357,54 @@ theorem strictOddCandidateIR_factor
       SparsePolyZp.toPoly this._p.toNat f := by
     rw [hsemantic, normalize_dvd_iff]
     exact hgcdDivides
-  exact ⟨factor, hrun, hcanonical, hfactorMonic, hfactorDivides⟩
+  exact ⟨factor, hrun, hcanonical, hfactorMonic, hfactorDivides, hsemantic⟩
 
-/-- Exact characteristic-two trace-map iteration: execute the verified raw
-multiplication, the sparse C++-level addition, then the verified raw modular
-reduction, in source order. -/
-def strictSquareAddModIR
-    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this)
-    (g r f : SparsePolyZp) : RawExec SparsePolyZp := do
-  let square ← StrictDDF.strictMulIR this g g providers.mul
-  let sum := square + r
-  StrictDDF.strictModIR this sum f ((providers.mod f).workspace sum)
-
-/-- Semantic refinement of one concrete characteristic-two trace-map
-iteration. -/
-theorem strictSquareAddModIR_refines
-    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this)
-    (g r f : SparsePolyZp)
-    (hgCanonical : SparsePolyZp.Canonical this._p.toNat g)
-    (hrCanonical : SparsePolyZp.Canonical this._p.toNat r)
-    (hfCanonical : SparsePolyZp.Canonical this._p.toNat f)
-    (hfNonempty : 0 < f.size)
-    (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic) :
-    ∃ next,
-      strictSquareAddModIR this providers g r f = .ok next ∧
-      SparsePolyZp.Canonical this._p.toNat next ∧
-      SparsePolyZp.toPoly this._p.toNat next =
-        (SparsePolyZp.toPoly this._p.toNat g ^ 2 +
-          SparsePolyZp.toPoly this._p.toNat r) %ₘ
-            SparsePolyZp.toPoly this._p.toNat f := by
-  rcases StrictDDF.strictMulIR_refines_mul this providers.hcfg g g
-      providers.mul hgCanonical hgCanonical with
-    ⟨square, hsquareRun, hsquareCanonical, hsquareSemantic⟩
-  let sum := square + r
-  have hsumCanonical : SparsePolyZp.Canonical this._p.toNat sum :=
-    SparsePolyZp.Canonical.add this._p.toNat square r
-      hsquareCanonical hrCanonical
-  have hsumSemantic : SparsePolyZp.toPoly this._p.toNat sum =
-      SparsePolyZp.toPoly this._p.toNat square +
-        SparsePolyZp.toPoly this._p.toNat r := by
-    exact SparsePolyZp.toPoly_add this._p.toNat
-      (Fact.out : Nat.Prime this._p.toNat).pos square r
-      hsquareCanonical.1 hrCanonical.1
-  rcases StrictDDF.strictModIR_refines_modByMonic this providers.hcfg sum f
-      ((providers.mod f).workspace sum) hsumCanonical hfCanonical hfNonempty
-      hfMonic with
-    ⟨next, hmodRun, hnextCanonical, hnextSemantic⟩
-  refine ⟨next, ?_, hnextCanonical, ?_⟩
-  · unfold strictSquareAddModIR
-    rw [hsquareRun]
-    exact hmodRun
-  · rw [hnextSemantic, hsumSemantic, hsquareSemantic]
-    ring_nf
-
-/-- The generated characteristic-two trace loop terminates with a canonical
-array whenever its concrete square/add/mod operation does.  The induction is
-on the source loop distance `d-i`. -/
-theorem traceLoop_terminates_canonical
-    {State : Type} (ops : Generated.StrictEDF.EDFRawOps State)
+/-- The actual Pass 8 trace loop computes the abstract recurrence, retaining
+canonical representation at every iteration. -/
+theorem traceLoop_refines_edfTraceLoop
+    (p : UInt64) [Fact (Nat.Prime p.toNat)]
     (d : UInt64) (f r : SparsePolyZp) (i : UInt64) (g : SparsePolyZp)
-    (hbudget : i.toNat ≤ d.toNat ∧ d.toNat < UInt64.size)
-    (hgCanonical : SparsePolyZp.Canonical f[0]!.2.prime.toNat g)
-    (hsquare : ∀ current,
-      SparsePolyZp.Canonical f[0]!.2.prime.toNat current →
-      ∃ next,
-        ops.squareAddMod current r f = .ok next ∧
-        SparsePolyZp.Canonical f[0]!.2.prime.toNat next) :
-    ∃ trace,
-      Generated.StrictEDF.traceLoop ops d f r i g hbudget = .ok trace ∧
-      SparsePolyZp.Canonical f[0]!.2.prime.toNat trace := by
-  generalize hdistance : d.toNat - i.toNat = distance
-  induction distance using Nat.strong_induction_on generalizing i g with
-  | h distance ih =>
-      rw [Generated.StrictEDF.traceLoop]
-      split
-      next hmore =>
-        rcases hsquare g hgCanonical with ⟨next, hnextRun, hnextCanonical⟩
-        rw [certifyRawExec_ok_eq _ _ hnextRun]
-        apply ih (d.toNat - (i + 1).toNat)
-        · have hi : i.toNat < d.toNat := by simpa using hmore
-          have hiSize : i.toNat + 1 < UInt64.size :=
-            Nat.lt_of_le_of_lt (Nat.succ_le_of_lt hi) hbudget.2
-          simp [UInt64.toNat_add, Nat.mod_eq_of_lt hiSize]
-          rw [← hdistance]
-          omega
-        · exact hnextCanonical
-        · rfl
-      next hdone =>
-        exact ⟨g, rfl, hgCanonical⟩
+    (hf : SparsePolyZp.Canonical p.toNat f) (hr : SparsePolyZp.Canonical p.toNat r)
+    (hg : SparsePolyZp.Canonical p.toNat g)
+    (hsize : 0 < f.size) (hmonic : (SparsePolyZp.toPoly p.toNat f).Monic) :
+    let trace := (Generated.StrictEDF._loop___edf_Zp_0_ir i g d f r).2
+    SparsePolyZp.Canonical p.toNat trace ∧
+      SparsePolyZp.toPoly p.toNat trace =
+        edfTraceLoop (SparsePolyZp.toPoly p.toNat f) (SparsePolyZp.toPoly p.toNat r)
+          (d.toNat - i.toNat) (SparsePolyZp.toPoly p.toNat g) := by
+  dsimp only
+  rw [Generated.StrictEDF._loop___edf_Zp_0_ir]
+  split
+  next hi =>
+    have hp := (Fact.out : Nat.Prime p.toNat).pos
+    have hproduct := SparsePolyZp.Canonical.mul p.toNat hp g g hg hg
+    have hsum := SparsePolyZp.Canonical.add p.toNat (g * g) r hproduct hr
+    let next := Generated.StrictDDF.__upoly_mod_ir (g * g + r) f
+    have hc : SparsePolyZp.Canonical p.toNat next :=
+      Pass8SparseDivision.remainder_canonical p.toNat _ _ hsum hf
+    have hvalue : SparsePolyZp.toPoly p.toNat next =
+        (SparsePolyZp.toPoly p.toNat (g * g) + SparsePolyZp.toPoly p.toNat r) %ₘ
+          SparsePolyZp.toPoly p.toNat f := by
+      have hrem := congrArg Prod.snd (Pass8SparseDivision.divmod_eq_div_modByMonic
+        p (g * g + r) f hsum hf hsize hmonic)
+      change SparsePolyZp.toPoly p.toNat next =
+        SparsePolyZp.toPoly p.toNat (g * g + r) %ₘ SparsePolyZp.toPoly p.toNat f at hrem
+      rw [hrem, SparsePolyZp.toPoly_add _ hp _ _ hproduct.1 hr.1]
+    have hlt : i.toNat < d.toNat := by simpa using hi
+    have hinc : (i + 1).toNat = i.toNat + 1 := by
+      rw [UInt64.toNat_add, show (1 : UInt64).toNat = 1 by decide,
+        Nat.mod_eq_of_lt (show i.toNat + 1 < UInt64.size from lt_of_le_of_lt hlt d.toNat_lt)]
+    have hsuccessor : d.toNat - i.toNat = d.toNat - (i + 1).toNat + 1 := by omega
+    obtain ⟨hnext, hsem⟩ := traceLoop_refines_edfTraceLoop p d f r (i + 1) next
+      hf hr hc hsize hmonic
+    refine ⟨hnext, hsem.trans ?_⟩
+    rw [hsuccessor, edfTraceLoop, hvalue, SparsePolyZp.toPoly_mul _ hp _ _ hg.1 hg.1]
+  next hi =>
+    have hle : d.toNat ≤ i.toNat :=
+      Nat.le_of_not_gt (fun h => hi (UInt64.lt_iff_toNat_lt.mpr h))
+    exact ⟨hg, by rw [Nat.sub_eq_zero_of_le hle, edfTraceLoop]⟩
+termination_by d.toNat - i.toNat
+decreasing_by exact Generated.StrictEDF.traceIndexDecreases (by assumption)
 
 /-- The unique concrete operation record used by the strict generated EDF
 shell.  Every computational field is an executable L1 boundary; proof
@@ -446,25 +412,19 @@ obligations live separately in `EDFSplitLaw`. -/
 noncomputable def strictEDFRawOps
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this) :
+    (_providers : StrictDDF.DDFRawProviders this) :
     Generated.StrictEDF.EDFRawOps State where
   random := Generated.StrictEDF.__upoly_random_raw_ir engine
-  modPoly := fun dividend modulus =>
-    StrictDDF.strictModIR this dividend modulus
-      ((providers.mod modulus).workspace dividend)
-  squareAddMod := strictSquareAddModIR this providers
-  powmod := fun base exponent modulus =>
-    StrictDDF.strictPowmodIR this base exponent.toNat modulus providers.mul
-      (providers.mod modulus)
-  gcd := fun left right =>
-    StrictDDF.strictDDFGCDIR this left right (providers.gcd left right)
-  exactDiv := StrictDDF.strictExactDivIR this
-  makeMonic := StrictDDF.strictMakeMonicIR this
+  powmod := StrictDDF.strictPowmodIR
+  gcd := StrictDDF.strictDDFGCDIR
+  exactDiv := StrictDDF.strictExactDivIR
+  makeMonic := StrictDDF.strictMakeMonicIR
   EntryInvariant := EDFEntryInvariant this
 
 /-- The generated characteristic-two candidate branch terminates through the
 actual mod/trace/GCD calls and returns a canonical monic divisor of the input.
-The factor is the concrete raw GCD output; no L2 witness is substituted. -/
+It is the normalized GCD with the abstract EDF trace, not an abstract witness
+substituted for the actual return value. -/
 theorem strictCandidateRun_charTwo_factor
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -479,35 +439,27 @@ theorem strictCandidateRun_charTwo_factor
           (strictEDFRawOps engine this providers) f d r hbudget = .ok factor ∧
       SparsePolyZp.Canonical this._p.toNat factor ∧
       (SparsePolyZp.toPoly this._p.toNat factor).Monic ∧
-      SparsePolyZp.toPoly this._p.toNat factor ∣
-        SparsePolyZp.toPoly this._p.toNat f := by
+      (SparsePolyZp.toPoly this._p.toNat factor ∣ SparsePolyZp.toPoly this._p.toNat f) ∧
+      SparsePolyZp.toPoly this._p.toNat factor = normalize
+        (EuclideanDomain.gcd
+          (edfTraceLoop (SparsePolyZp.toPoly this._p.toNat f)
+            (SparsePolyZp.toPoly this._p.toNat r) (d.toNat - 1)
+            (SparsePolyZp.toPoly this._p.toNat r %ₘ SparsePolyZp.toPoly this._p.toNat f))
+          (SparsePolyZp.toPoly this._p.toNat f)) := by
   have hfNonempty := hinvariant.nonempty
-  have hprime : f[0]!.2.prime = this._p :=
-    hinvariant.primeMatches hfNonempty
-  rcases StrictDDF.strictModIR_refines_modByMonic this providers.hcfg r f
-      ((providers.mod f).workspace r) hrCanonical hinvariant.canonical
-      hfNonempty hinvariant.monic with
-    ⟨g0, hg0Run, hg0Canonical, _hg0Semantic⟩
-  have hsquare : ∀ current,
-      SparsePolyZp.Canonical f[0]!.2.prime.toNat current →
-      ∃ next,
-        (strictEDFRawOps engine this providers).squareAddMod current r f =
-            .ok next ∧
-        SparsePolyZp.Canonical f[0]!.2.prime.toNat next := by
-    intro current hcurrent
-    rcases strictSquareAddModIR_refines this providers current r f
-        (by simpa [hprime] using hcurrent) hrCanonical hinvariant.canonical
-        hfNonempty hinvariant.monic with
-      ⟨next, hnextRun, hnextCanonical, _hnextSemantic⟩
-    exact ⟨next, hnextRun, by simpa [hprime] using hnextCanonical⟩
-  rcases traceLoop_terminates_canonical
-      (strictEDFRawOps engine this providers) d f r 1 g0
-      ⟨by simpa using hbudget.1, hbudget.2⟩
-      (by simpa [hprime] using hg0Canonical) hsquare with
-    ⟨trace, htraceRun, htraceCanonical⟩
-  rcases StrictDDF.strictDDFGCDIR_refines this trace f
-      (providers.gcd trace f) (by simpa [hprime] using htraceCanonical)
-      hinvariant.canonical hfNonempty hinvariant.monic with
+  let g0 := Generated.StrictDDF.__upoly_mod_ir r f
+  have hg0Canonical : SparsePolyZp.Canonical this._p.toNat g0 :=
+    Pass8SparseDivision.remainder_canonical this._p.toNat r f
+      hrCanonical hinvariant.canonical
+  have hg0Semantic : SparsePolyZp.toPoly this._p.toNat g0 =
+      SparsePolyZp.toPoly this._p.toNat r %ₘ SparsePolyZp.toPoly this._p.toNat f :=
+    congrArg Prod.snd (Pass8SparseDivision.divmod_eq_div_modByMonic this._p r f
+      hrCanonical hinvariant.canonical hfNonempty hinvariant.monic)
+  let trace := (Generated.StrictEDF._loop___edf_Zp_0_ir 1 g0 d f r).2
+  obtain ⟨htraceCanonical, htraceSemantic⟩ :=
+    traceLoop_refines_edfTraceLoop this._p d f r 1 g0 hinvariant.canonical
+      hrCanonical hg0Canonical hfNonempty hinvariant.monic
+  rcases StrictDDF.strictDDFGCDIR_refines this._p trace f htraceCanonical hinvariant.canonical with
     ⟨factor, hgcdRun, hfactorCanonical, hfactorSemantic⟩
   have hgcdDivides :
       EuclideanDomain.gcd
@@ -522,25 +474,20 @@ theorem strictCandidateRun_charTwo_factor
     intro hzero
     rw [hzero, zero_dvd_iff] at hgcdDivides
     exact hinvariant.monic.ne_zero hgcdDivides
-  refine ⟨factor, ?_, hfactorCanonical, ?_, ?_⟩
+  refine ⟨factor, ?_, hfactorCanonical, ?_, ?_, ?_⟩
   · unfold Generated.StrictEDF.candidateRun
     simp only [hcharTwo, ↓reduceIte]
-    have hg0Ops :
-        (strictEDFRawOps engine this providers).modPoly r f = .ok g0 := by
-      simpa [strictEDFRawOps] using hg0Run
-    rw [certifyRawExec_ok_eq _ _ hg0Ops]
-    simp only
-    rw [htraceRun]
-    simpa [strictEDFRawOps] using hgcdRun
+    simpa [strictEDFRawOps, trace, g0] using hgcdRun
   · rw [hfactorSemantic]
     exact Polynomial.monic_normalize hgcdNonzero
   · rw [hfactorSemantic, normalize_dvd_iff]
     exact hgcdDivides
+  · change SparsePolyZp.toPoly this._p.toNat trace = _ at htraceSemantic
+    simpa only [htraceSemantic, hg0Semantic, show (1 : UInt64).toNat = 1 by decide]
+      using hfactorSemantic
 
-/-- The generated odd-characteristic branch is exactly the previously
-certified strict powmod/subtract-one/GCD pipeline.  The only representation
-bridge is the equality between the source `Int` exponent converted by the raw
-operation record and the corresponding nonnegative `Nat` exponent. -/
+/-- The generated odd-characteristic branch executes the certified
+powmod/subtract-one/GCD pipeline. -/
 theorem strictCandidateRun_odd_factor
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -555,41 +502,23 @@ theorem strictCandidateRun_odd_factor
           (strictEDFRawOps engine this providers) f d r hbudget = .ok factor ∧
       SparsePolyZp.Canonical this._p.toNat factor ∧
       (SparsePolyZp.toPoly this._p.toNat factor).Monic ∧
-      SparsePolyZp.toPoly this._p.toNat factor ∣
-        SparsePolyZp.toPoly this._p.toNat f := by
+      (SparsePolyZp.toPoly this._p.toNat factor ∣ SparsePolyZp.toPoly this._p.toNat f) ∧
+      SparsePolyZp.toPoly this._p.toNat factor = normalize
+        (EuclideanDomain.gcd
+          ((SparsePolyZp.toPoly this._p.toNat r ^
+              ((this._p.toNat ^ d.toNat - 1) / 2) %ₘ
+                SparsePolyZp.toPoly this._p.toNat f) - 1)
+          (SparsePolyZp.toPoly this._p.toNat f)) := by
   have hfNonempty := hinvariant.nonempty
-  have hprime : f[0]!.2.prime = this._p :=
-    hinvariant.primeMatches hfNonempty
-  have honeLePow : 1 ≤ this._p.toNat ^ d.toNat :=
-    Nat.one_le_pow d.toNat this._p.toNat
-      ((Fact.out : Nat.Prime this._p.toNat).pos)
-  have hexponentInt :
-      (((this._p.toNat : Int) ^ d.toNat - 1) / 2) =
-        (((this._p.toNat ^ d.toNat - 1) / 2 : Nat) : Int) := by
-    rw [← Int.natCast_pow]
-    calc
-      ((this._p.toNat ^ d.toNat : Int) - 1) / 2 =
-          ((this._p.toNat ^ d.toNat - 1 : Nat) : Int) / 2 := by
-            rw [Int.ofNat_sub honeLePow]
-            norm_num
-      _ = (((this._p.toNat ^ d.toNat - 1) / 2 : Nat) : Int) :=
-        (Int.natCast_ediv _ _).symm
-  have hexponentToNat :
-      ((((f[0]!.2.prime.toNat : Int) ^ d.toNat - 1) / 2).toNat) =
-        (f[0]!.2.prime.toNat ^ d.toNat - 1) / 2 := by
-    rw [hprime]
-    rw [hexponentInt]
-    exact Int.toNat_natCast _
   rcases strictOddCandidateIR_factor this providers f d r
       hinvariant.canonical hrCanonical hfNonempty hinvariant.monic
       hinvariant.degreePositive with
-    ⟨factor, hrun, hfactorCanonical, hfactorMonic, hfactorDivides⟩
+    ⟨factor, hrun, hfactorCanonical, hfactorMonic, hfactorDivides, hsemantic⟩
   unfold strictOddCandidateIR at hrun
   dsimp only at hrun
   generalize hpowRun :
-      StrictDDF.strictPowmodIR this r
-          ((f[0]!.2.prime.toNat ^ d.toNat - 1) / 2) f providers.mul
-          (providers.mod f) = powRun at hrun
+      StrictDDF.strictPowmodIR r
+          (((f[0]!.2.prime.toNat : Int) ^ d.toNat - 1) / 2) f = powRun at hrun
   cases powRun with
   | error fault =>
       simp only [Bind.bind, Except.bind] at hrun
@@ -606,14 +535,13 @@ theorem strictCandidateRun_odd_factor
           have hpowOps :
               (strictEDFRawOps engine this providers).powmod r
                   (((f[0]!.2.prime.toNat : Int) ^ d.toNat - 1) / 2) f =
-                .ok hpow := by
-            simpa [strictEDFRawOps, hexponentToNat] using hpowRun
+                .ok hpow := hpowRun
           have hgcdOps :
               (strictEDFRawOps engine this providers).gcd hminus f =
                 .ok factor := by
             simpa [strictEDFRawOps] using hrun
           refine ⟨factor, ?_, hfactorCanonical, hfactorMonic,
-            hfactorDivides⟩
+            hfactorDivides, hsemantic⟩
           exact candidateRun_odd_run
             (strictEDFRawOps engine this providers) f d r hpow hminus factor
             hbudget hodd hpowOps hminusRun hgcdOps
@@ -634,38 +562,52 @@ theorem strictCandidateRun_factor
           (strictEDFRawOps engine this providers) f d r hbudget = .ok factor ∧
       SparsePolyZp.Canonical this._p.toNat factor ∧
       (SparsePolyZp.toPoly this._p.toNat factor).Monic ∧
-      SparsePolyZp.toPoly this._p.toNat factor ∣
-        SparsePolyZp.toPoly this._p.toNat f := by
+      (SparsePolyZp.toPoly this._p.toNat factor ∣ SparsePolyZp.toPoly this._p.toNat f) ∧
+      SparsePolyZp.toPoly this._p.toNat factor = edfCandidate
+        (SparsePolyZp.toPoly this._p.toNat f) d.toNat (SparsePolyZp.toPoly this._p.toNat r) := by
+  have hprime := hinvariant.primeMatches hinvariant.nonempty
   cases hcharacteristic : (f[0]!.2.prime == 2) with
   | false =>
-      exact strictCandidateRun_odd_factor engine this providers f d r
-        hinvariant hrCanonical hbudget hcharacteristic
+      obtain ⟨factor, hrun, hc, hm, hdvd, hsemantic⟩ :=
+        strictCandidateRun_odd_factor engine this providers f d r
+          hinvariant hrCanonical hbudget hcharacteristic
+      have hp : this._p.toNat ≠ 2 := by
+        intro heq
+        have hword : this._p = (2 : UInt64) := UInt64.toNat_inj.mp (by simpa using heq)
+        simp [hprime, hword] at hcharacteristic
+      exact ⟨factor, hrun, hc, hm, hdvd,
+        by simpa only [edfCandidate, if_neg hp] using hsemantic⟩
   | true =>
-      exact strictCandidateRun_charTwo_factor engine this providers f d r
-        hinvariant hrCanonical hbudget hcharacteristic
+      obtain ⟨factor, hrun, hc, hm, hdvd, hsemantic⟩ :=
+        strictCandidateRun_charTwo_factor engine this providers f d r
+          hinvariant hrCanonical hbudget hcharacteristic
+      have hp : this._p.toNat = 2 := by
+        have hword : this._p = (2 : UInt64) := by simpa [hprime] using hcharacteristic
+        simpa using congrArg UInt64.toNat hword
+      exact ⟨factor, hrun, hc, hm, hdvd,
+        by simpa only [edfCandidate, if_pos hp] using hsemantic⟩
 
-/-- Invert the successful random and candidate executions retained by a retry
-trace.  This identifies the specific returned candidate with the strict branch
-certificate, rather than merely proving that some candidate exists. -/
-theorem strictSuccessfulCandidate_factor
+/-- Interpretation of the L2 sampler parameter using the configured source
+RNG. The canonical input representation is unique. -/
+def sourceEDFDraw {State : Type} (engine : Generated.StrictEDF.RandomEngine State) (p : UInt64)
+    (f : Polynomial (ZMod p.toNat)) (rng : State)
+    (sample : Polynomial (ZMod p.toNat)) (next : State) : Prop :=
+  ∃ raw r, SparsePolyZp.Canonical p.toNat raw ∧ SparsePolyZp.toPoly p.toNat raw = f ∧
+    Generated.StrictEDF.__upoly_random_raw_ir engine (get_deg raw) p rng = .ok (r, next) ∧
+    SparsePolyZp.toPoly p.toNat r = sample
+
+private theorem strictRandomRun_refines
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (providers : StrictDDF.DDFRawProviders this)
-    (f : SparsePolyZp) (d : UInt64)
-    (rngBefore rngAfter : State) (r g : SparsePolyZp)
+    (f : SparsePolyZp) (d : UInt64) (rngBefore rngAfter : State) (r : SparsePolyZp)
     (hinvariant : EDFEntryInvariant this f d)
     (hrandom : (strictEDFRawOps engine this providers).random
-      (get_deg f) f[0]!.2.prime rngBefore = .ok (r, rngAfter))
-    (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size)
-    (hcandidate : Generated.StrictEDF.candidateRun
-      (strictEDFRawOps engine this providers) f d r hbudget = .ok g) :
-    SparsePolyZp.Canonical this._p.toNat g ∧
-      (SparsePolyZp.toPoly this._p.toNat g).Monic ∧
-      SparsePolyZp.toPoly this._p.toNat g ∣
-        SparsePolyZp.toPoly this._p.toNat f := by
-  have hfNonempty := hinvariant.nonempty
-  have hprime : f[0]!.2.prime = this._p :=
-    hinvariant.primeMatches hfNonempty
+      (get_deg f) f[0]!.2.prime rngBefore = .ok (r, rngAfter)) :
+    SparsePolyZp.Canonical this._p.toNat r ∧
+      sourceEDFDraw engine this._p (SparsePolyZp.toPoly this._p.toNat f) rngBefore
+        (SparsePolyZp.toPoly this._p.toNat r) rngAfter := by
+  have hprime := hinvariant.primeMatches hinvariant.nonempty
   have hpWord : 0 < f[0]!.2.prime := by
     simpa [hprime, UInt64.lt_iff_toNat_lt] using
       (Fact.out : Nat.Prime this._p.toNat).pos
@@ -681,19 +623,41 @@ theorem strictSuccessfulCandidate_factor
   have hrandomPair := Except.ok.inj hrandomCanonicalRun
   have hrandomOutputEq : r = randomOutput := congrArg Prod.fst hrandomPair
   subst randomOutput
-  have hrCanonical : SparsePolyZp.Canonical this._p.toNat r := by
-    simpa [hprime] using hrandomCanonical
+  exact ⟨by simpa [hprime] using hrandomCanonical,
+    f, r, hinvariant.canonical, rfl, by simpa only [hprime] using hrandomStrict, rfl⟩
+
+/-- Invert the successful random and candidate executions retained by a retry
+trace, identifying the specific candidate with the L2 candidate function. -/
+theorem strictSuccessfulCandidate_factor
+    {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (providers : StrictDDF.DDFRawProviders this)
+    (f : SparsePolyZp) (d : UInt64)
+    (rngBefore rngAfter : State) (r g : SparsePolyZp)
+    (hinvariant : EDFEntryInvariant this f d)
+    (hrandom : (strictEDFRawOps engine this providers).random
+      (get_deg f) f[0]!.2.prime rngBefore = .ok (r, rngAfter))
+    (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size)
+    (hcandidate : Generated.StrictEDF.candidateRun
+      (strictEDFRawOps engine this providers) f d r hbudget = .ok g) :
+    SparsePolyZp.Canonical this._p.toNat g ∧
+      (SparsePolyZp.toPoly this._p.toNat g).Monic ∧
+      (SparsePolyZp.toPoly this._p.toNat g ∣ SparsePolyZp.toPoly this._p.toNat f) ∧
+      SparsePolyZp.toPoly this._p.toNat g = edfCandidate
+        (SparsePolyZp.toPoly this._p.toNat f) d.toNat (SparsePolyZp.toPoly this._p.toNat r) := by
+  obtain ⟨hrCanonical, _⟩ := strictRandomRun_refines engine this providers f d
+    rngBefore rngAfter r hinvariant hrandom
   rcases strictCandidateRun_factor engine this providers f d r hinvariant
       hrCanonical hbudget with
-    ⟨candidate, hcandidateStrict, hcanonical, hmonic, hdivides⟩
+    ⟨candidate, hcandidateStrict, hcanonical, hmonic, hdivides, hsemantic⟩
   rw [hcandidate] at hcandidateStrict
   injection hcandidateStrict with hcandidateEq
   subst candidate
-  exact ⟨hcanonical, hmonic, hdivides⟩
+  exact ⟨hcanonical, hmonic, hdivides, hsemantic⟩
 
 /-- The exact division and two make-monic calls used by a successful split
 preserve the concrete factor and quotient, whose L2 product is the input. -/
-theorem strictSplitCalls_product
+theorem strictSplitCalls_refine
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (providers : StrictDDF.DDFRawProviders this)
@@ -711,19 +675,22 @@ theorem strictSplitCalls_product
       .ok gMonic)
     (hhMonicRun : (strictEDFRawOps engine this providers).makeMonic
       hRaw.normalization = .ok hMonic) :
+    gMonic = g ∧
+    SparsePolyZp.toPoly this._p.toNat hMonic = normalize
+      (SparsePolyZp.toPoly this._p.toNat f /ₘ SparsePolyZp.toPoly this._p.toNat g) ∧
     SparsePolyZp.toPoly this._p.toNat gMonic *
         SparsePolyZp.toPoly this._p.toNat hMonic =
       SparsePolyZp.toPoly this._p.toNat f := by
   rcases strictSuccessfulCandidate_factor engine this providers f d rngBefore
       rngAfter r g hinvariant hrandom hbudget hcandidate with
-    ⟨hgCanonical, hgMonic, hgDivides⟩
+    ⟨hgCanonical, hgMonic, hgDivides, _⟩
   have hgNonempty :=
     Refinement.StrictSquarefreeZp.sparsePolyZp_size_pos_of_toPoly_ne_zero
       this._p.toNat g hgMonic.ne_zero
-  rcases StrictDDF.strictExactDivIR_refines this f g providers.hcfg
-      hinvariant.canonical hgCanonical hgNonempty hgMonic hgDivides with
+  rcases StrictDDF.strictExactDivIR_refines this._p f g
+      hinvariant.canonical hgCanonical hgNonempty hgMonic with
     ⟨quotient, hquotientRun, hquotientCanonical, hquotientSemantic⟩
-  have hdivRunStrict : StrictDDF.strictExactDivIR this f g = .ok hRaw := by
+  have hdivRunStrict : StrictDDF.strictExactDivIR f g = .ok hRaw := by
     simpa [strictEDFRawOps] using hdivRun
   rw [hdivRunStrict] at hquotientRun
   injection hquotientRun with hquotientEq
@@ -740,7 +707,7 @@ theorem strictSplitCalls_product
       this._p.toNat hRaw hquotientMonic.ne_zero
   have hgMonicExact := StrictDDF.strictMakeMonicIR_eq_of_monic this g
     hgCanonical hgNonempty hgMonic
-  have hgMonicRunStrict : StrictDDF.strictMakeMonicIR this g =
+  have hgMonicRunStrict : StrictDDF.strictMakeMonicIR g =
       .ok gMonic := by
     simpa [strictEDFRawOps] using hgMonicRun
   rw [hgMonicExact] at hgMonicRunStrict
@@ -751,21 +718,23 @@ theorem strictSplitCalls_product
       this._p.toNat hRaw hquotientCanonical
   have hhMonicExact := StrictDDF.strictMakeMonicIR_eq_of_monic this hRaw
     hquotientCanonical hhNonempty hquotientMonic
-  have hhMonicRunStrict : StrictDDF.strictMakeMonicIR this
+  have hhMonicRunStrict : StrictDDF.strictMakeMonicIR
       hRaw.normalization = .ok hMonic := by
     simpa [strictEDFRawOps] using hhMonicRun
   rw [hnormalizeRaw, hhMonicExact] at hhMonicRunStrict
   injection hhMonicRunStrict with hhMonicEq
   subst hMonic
-  rw [hquotientSemantic]
-  have hmod : SparsePolyZp.toPoly this._p.toNat f %ₘ
-      SparsePolyZp.toPoly this._p.toNat g = 0 :=
-    (Polynomial.modByMonic_eq_zero_iff_dvd hgMonic).mpr hgDivides
-  have hdivision := Polynomial.modByMonic_add_div
-    (SparsePolyZp.toPoly this._p.toNat f)
-    (SparsePolyZp.toPoly this._p.toNat g)
-  rw [hmod, zero_add] at hdivision
-  exact hdivision
+  refine ⟨rfl, ?_, ?_⟩
+  · rw [← hquotientSemantic, hquotientMonic.normalize_eq_self]
+  · rw [hquotientSemantic]
+    have hmod : SparsePolyZp.toPoly this._p.toNat f %ₘ
+        SparsePolyZp.toPoly this._p.toNat g = 0 :=
+      (Polynomial.modByMonic_eq_zero_iff_dvd hgMonic).mpr hgDivides
+    have hdivision := Polynomial.modByMonic_add_div
+      (SparsePolyZp.toPoly this._p.toNat f)
+      (SparsePolyZp.toPoly this._p.toNat g)
+    rw [hmod, zero_add] at hdivision
+    exact hdivision
 
 /-- All raw calls following a successful retry terminate on the concrete
 strict implementations.  The witnesses are precisely the exact quotient and
@@ -789,12 +758,12 @@ theorem strictSplitCalls_terminate
   rcases strictSuccessfulCandidate_factor engine this providers f d
       split.rngBefore split.rng split.randomPoly split.factor hinvariant
       split.randomRun hbudget hcandidate with
-    ⟨hgCanonical, hgMonic, hgDivides⟩
+    ⟨hgCanonical, hgMonic, hgDivides, _⟩
   have hgNonempty :=
     Refinement.StrictSquarefreeZp.sparsePolyZp_size_pos_of_toPoly_ne_zero
       this._p.toNat split.factor hgMonic.ne_zero
-  rcases StrictDDF.strictExactDivIR_refines this f split.factor providers.hcfg
-      hinvariant.canonical hgCanonical hgNonempty hgMonic hgDivides with
+  rcases StrictDDF.strictExactDivIR_refines this._p f split.factor
+      hinvariant.canonical hgCanonical hgNonempty hgMonic with
     ⟨hRaw, hdivRun, hhCanonical, hhSemantic⟩
   have hhMonic : (SparsePolyZp.toPoly this._p.toNat hRaw).Monic := by
     rw [hhSemantic]
@@ -863,6 +832,80 @@ theorem strict_get_deg_lt_implies_natDegree_lt
       hfBound] at hclampLt
   exact hclampLt
 
+private theorem strictCandidateProper_iff
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (f g : SparsePolyZp) (d : UInt64) (hvalid : EDFEntryInvariant this f d)
+    (hcanonical : SparsePolyZp.Canonical this._p.toNat g)
+    (hmonic : (SparsePolyZp.toPoly this._p.toNat g).Monic)
+    (hdvd : SparsePolyZp.toPoly this._p.toNat g ∣ SparsePolyZp.toPoly this._p.toNat f) :
+    (get_deg g > 0 ∧ get_deg g < get_deg f) ↔
+      0 < (SparsePolyZp.toPoly this._p.toNat g).natDegree ∧
+        (SparsePolyZp.toPoly this._p.toNat g).natDegree <
+          (SparsePolyZp.toPoly this._p.toNat f).natDegree := by
+  have hgsize := StrictSquarefreeZp.sparsePolyZp_size_pos_of_toPoly_ne_zero
+    this._p.toNat g hmonic.ne_zero
+  have hgBound := (Polynomial.natDegree_le_of_dvd hdvd hvalid.monic.ne_zero).trans_lt
+    hvalid.natDegree_lt
+  have hgPos := StrictDDF.strict_get_deg_pos_iff_natDegree_pos this._p.toNat g
+    hcanonical hgBound
+  constructor
+  · rintro ⟨hpos, hlt⟩
+    exact ⟨hgPos.mp hpos, strict_get_deg_lt_implies_natDegree_lt this._p.toNat g f
+      hcanonical hvalid.canonical hgsize hvalid.nonempty hgBound hvalid.natDegree_lt hpos hlt⟩
+  · rintro ⟨hpos, hlt⟩
+    refine ⟨hgPos.mpr hpos, Int64.lt_iff_toInt_lt.mpr ?_⟩
+    have hword := StrictDDF.strict_get_deg_toNatClampNeg this._p.toNat g
+      hcanonical hgsize hgBound
+    have hinput := StrictDDF.strict_get_deg_toNatClampNeg this._p.toNat f
+      hvalid.canonical hvalid.nonempty hvalid.natDegree_lt
+    change (get_deg g).toInt.toNat = _ at hword
+    change (get_deg f).toInt.toNat = _ at hinput
+    omega
+
+/-- Consuming exactly the concrete retries establishes the mathematical retry
+relation with the same final factor and the same advanced RNG. -/
+theorem strictRetryLoop_refines
+    {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
+    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (providers : StrictDDF.DDFRawProviders this)
+    (f : SparsePolyZp) (d : UInt64) (rng : State) (hvalid : EDFEntryInvariant this f d)
+    (trace : Generated.StrictEDF.RetryTrace (strictEDFRawOps engine this providers) f d rng)
+    (split : Generated.StrictEDF.SplitState (strictEDFRawOps engine this providers) f d)
+    (hrun : Generated.StrictEDF.retryLoop (strictEDFRawOps engine this providers) f d rng trace =
+      .ok split) :
+    EDFRetry (sourceEDFDraw engine this._p) (SparsePolyZp.toPoly this._p.toNat f) d.toNat
+      rng (SparsePolyZp.toPoly this._p.toNat split.factor) split.rng := by
+  induction trace with
+  | empty rng r next hdraw hempty rest ih =>
+      obtain ⟨_, hsample⟩ := strictRandomRun_refines engine this providers f d rng next r hvalid hdraw
+      have hzero : SparsePolyZp.toPoly this._p.toNat r = 0 := by
+        rw [Array.empty_of_isEmpty hempty, SparsePolyZp.toPoly_empty]
+      exact EDFRetry.again hsample (.inl hzero) (ih (by simpa [Generated.StrictEDF.retryLoop] using hrun))
+  | failed rng r next g hbudget hdraw _ hcandidate hfailed rest ih =>
+      obtain ⟨_, hsample⟩ := strictRandomRun_refines engine this providers f d rng next r hvalid hdraw
+      obtain ⟨hc, hm, hdvd, hsemantic⟩ := strictSuccessfulCandidate_factor engine this providers
+        f d rng next r g hvalid hdraw hbudget hcandidate
+      refine EDFRetry.again hsample (.inr ?_) (ih (by simpa [Generated.StrictEDF.retryLoop] using hrun))
+      rw [← hsemantic, ← strictCandidateProper_iff this f g d hvalid hc hm hdvd]
+      exact hfailed
+  | success rng r next g hbudget hdraw hnonempty hcandidate _ hproper =>
+      simp only [Generated.StrictEDF.retryLoop, Except.ok.injEq] at hrun
+      subst split
+      obtain ⟨hr, hsample⟩ := strictRandomRun_refines engine this providers f d rng next r hvalid hdraw
+      obtain ⟨hc, hm, hdvd, hsemantic⟩ := strictSuccessfulCandidate_factor engine this providers
+        f d rng next r g hvalid hdraw hbudget hcandidate
+      have hrsize : 0 < r.size := by
+        apply Nat.pos_of_ne_zero
+        intro heq
+        simp [Array.isEmpty_iff_size_eq_zero.mpr heq] at hnonempty
+      have hrzero : SparsePolyZp.toPoly this._p.toNat r ≠ 0 := by
+        have hdegree := StrictSquarefreeZp.sparsePolyZp_toPoly_degree_eq_head this._p.toNat r hr hrsize
+        intro heq
+        simp [heq] at hdegree
+      have hg := (strictCandidateProper_iff this f g d hvalid hc hm hdvd).mp hproper
+      rw [hsemantic] at hg ⊢
+      exact EDFRetry.accept hsample hrzero hg.1 hg.2
+
 /-- Concrete split law for the generated strict EDF shell.  It derives the
 random polynomial from the actual engine transition, the divisor from the
 actual candidate execution, and both recursive children from the supplied
@@ -904,7 +947,7 @@ noncomputable def strictEDFSplitLaw
     rcases hcandidate with ⟨hbudget, hcandidateRun⟩
     rcases strictCandidateRun_factor engine this providers f d r hinvariant
         hrCanonical hbudget with
-      ⟨candidate, hcandidateStrict, hgCanonical, hgMonic, hgDivides⟩
+      ⟨candidate, hcandidateStrict, hgCanonical, hgMonic, hgDivides, _⟩
     rw [hcandidateRun] at hcandidateStrict
     injection hcandidateStrict with hcandidateEq
     subst candidate
@@ -934,10 +977,10 @@ noncomputable def strictEDFSplitLaw
       strict_get_deg_lt_implies_natDegree_lt this._p.toNat g f hgCanonical
         hinvariant.canonical hgNonempty hfNonempty hgDegreeBound
         hfDegreeBound63 hproper.1 hproper.2
-    rcases StrictDDF.strictExactDivIR_refines this f g providers.hcfg
-        hinvariant.canonical hgCanonical hgNonempty hgMonic hgDivides with
+    rcases StrictDDF.strictExactDivIR_refines this._p f g
+        hinvariant.canonical hgCanonical hgNonempty hgMonic with
       ⟨quotient, hquotientRun, hquotientCanonical, hquotientSemantic⟩
-    have hdivRunStrict : StrictDDF.strictExactDivIR this f g = .ok hRaw := by
+    have hdivRunStrict : StrictDDF.strictExactDivIR f g = .ok hRaw := by
       simpa [strictEDFRawOps] using hdivRun
     rw [hdivRunStrict] at hquotientRun
     injection hquotientRun with hquotientEq
@@ -959,7 +1002,7 @@ noncomputable def strictEDFSplitLaw
     have hgMonicExact :=
       StrictDDF.strictMakeMonicIR_eq_of_monic this g hgCanonical hgNonempty
         hgMonic
-    have hgMonicRunStrict : StrictDDF.strictMakeMonicIR this g =
+    have hgMonicRunStrict : StrictDDF.strictMakeMonicIR g =
         .ok gMonic := by
       simpa [strictEDFRawOps] using hgMonicRun
     rw [hgMonicExact] at hgMonicRunStrict
@@ -972,7 +1015,7 @@ noncomputable def strictEDFSplitLaw
       StrictDDF.strictMakeMonicIR_eq_of_monic this hRaw hquotientCanonical
         hhNonempty hquotientMonic
     have hhMonicRunStrict :
-        StrictDDF.strictMakeMonicIR this hRaw.normalization = .ok hMonic := by
+        StrictDDF.strictMakeMonicIR hRaw.normalization = .ok hMonic := by
       simpa [strictEDFRawOps] using hhMonicRun
     rw [hnormalizeRaw, hhMonicExact] at hhMonicRunStrict
     injection hhMonicRunStrict with hhMonicEq
@@ -1037,9 +1080,9 @@ noncomputable def strictEDFSplitLaw
           hfNonempty]
       exact Nat.add_lt_add_right hpolySplit.hDegreeLt 1
 
-/-- The well-founded generated EDF state machine terminates along its exact
-retry traces and appends a genuine `EDFCorrect` factorization of the current
-input to the existing raw accumulator. -/
+/-- Along the supplied retry traces, the generated state machine appends the
+factors of a mathematical `EDFRun` and returns the same final RNG state.
+The appended factors also satisfy `EDFCorrect`. -/
 theorem strictEDFState_refines
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -1059,8 +1102,9 @@ theorem strictEDFState_refines
         edfResultToL2 this._p.toNat state.result ++ factors ∧
       EDFCorrect (SparsePolyZp.toPoly this._p.toNat state.f)
         state.d.toNat factors ∧
-      ∀ factor ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat factor := by
+      (∀ factor ∈ output.toList, SparsePolyZp.Canonical this._p.toNat factor) ∧
+      EDFRun (sourceEDFDraw engine this._p) state.d.toNat
+        (SparsePolyZp.toPoly this._p.toNat state.f) state.rng factors rng := by
   generalize hmeasure : Generated.StrictEDF.edfMeasure state.f = measure
   induction measure using Nat.strong_induction_on generalizing state with
   | h measure ih =>
@@ -1088,7 +1132,7 @@ theorem strictEDFState_refines
           simpa [strictEDFRawOps] using hmake
         rw [certifyRawExec_ok_eq _ _ hmakeOps]
         refine ⟨state.result.push state.f, state.rng,
-          [SparsePolyZp.toPoly this._p.toNat state.f], rfl, ?_, ?_, ?_⟩
+          [SparsePolyZp.toPoly this._p.toNat state.f], rfl, ?_, ?_, ?_, EDFRun.leaf hdegreeEq⟩
         · simp
         · exact base_factor_correct
             (SparsePolyZp.toPoly this._p.toNat state.f) state.d.toNat
@@ -1144,7 +1188,7 @@ theorem strictEDFState_refines
             exact hstep.2.2.1
           rcases ih _ hleftMeasure leftState (by simpa [leftState] using hresultCanonical) rfl with
             ⟨leftOutput, leftRng, leftFactors, hleftRun,
-              hleftDecode, hleftCorrect, hleftCanonical⟩
+              hleftDecode, hleftCorrect, hleftCanonical, hleftAbstract⟩
           rw [hleftRun]
           let rightState : Generated.StrictEDF.EDFState
               (strictEDFRawOps engine this providers) :=
@@ -1157,8 +1201,8 @@ theorem strictEDFState_refines
           rcases ih _ hrightMeasure rightState (by
               simpa [rightState] using hleftCanonical) rfl with
             ⟨output, rng, rightFactors, hrightRun,
-              hrightDecode, hrightCorrect, hrightCanonical⟩
-          have hproduct := strictSplitCalls_product engine this providers
+              hrightDecode, hrightCorrect, hrightCanonical, hrightAbstract⟩
+          obtain ⟨hleftEq, hrightEq, hproduct⟩ := strictSplitCalls_refine engine this providers
             state.f state.d splitState.rngBefore splitState.rng
             splitState.randomPoly splitState.factor hRaw gMonic hMonic
             hvalid splitState.randomRun splitState.candidateRun.choose
@@ -1174,13 +1218,29 @@ theorem strictEDFState_refines
             (SparsePolyZp.toPoly this._p.toNat hMonic) state.d.toNat
             hassociated leftFactors rightFactors hleftCorrect hrightCorrect
           refine ⟨output, rng, leftFactors ++ rightFactors, hrightRun, ?_,
-            hcorrect, hrightCanonical⟩
-          rw [hrightDecode, hleftDecode]
-          simp [rightState, leftState, List.append_assoc]
+            hcorrect, hrightCanonical, ?_⟩
+          · rw [hrightDecode, hleftDecode]
+            simp [rightState, leftState, List.append_assoc]
+          · have hretry := strictRetryLoop_refines engine this providers state.f state.d state.rng
+              hvalid (termination.retryTrace state.f state.d state.rng hvalid) splitState hretryRun
+            have hnotLeaf : (SparsePolyZp.toPoly this._p.toNat state.f).natDegree ≠ state.d.toNat := by
+              intro heq
+              have hword := StrictDDF.strict_get_deg_toUInt64_toNat this._p.toNat state.f
+                hvalid.canonical hfNonempty hfDegreeBound
+              have hwordEq := UInt64.toNat_inj.mp (hword.trans heq)
+              exact hnotBase (by simpa using hwordEq)
+            have hleft : EDFRun (sourceEDFDraw engine this._p) state.d.toNat
+                (SparsePolyZp.toPoly this._p.toNat splitState.factor) splitState.rng
+                leftFactors leftRng := by
+              simpa only [leftState, hleftEq] using hleftAbstract
+            have hright : EDFRun (sourceEDFDraw engine this._p) state.d.toNat
+                (normalize (SparsePolyZp.toPoly this._p.toNat state.f /ₘ
+                  SparsePolyZp.toPoly this._p.toNat splitState.factor)) leftRng rightFactors rng := by
+              simpa only [rightState, hrightEq] using hrightAbstract
+            exact EDFRun.split hnotLeaf hretry hleft hright
 
-/-- Exact entry-point refinement for the cpp2lean-generated C++ `__edf_Zp`
-semantics.  The concrete accumulator and RNG transition are preserved, while
-the newly appended concrete factors decode to an `EDFCorrect` L2 result. -/
+/-- Exact entry-point refinement from the Strict EDF execution to the
+stateful L2 relation, preserving both the accumulator and the final RNG. -/
 theorem strictEDFEntryIR_refines_edf
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -1199,8 +1259,9 @@ theorem strictEDFEntryIR_refines_edf
       edfResultToL2 this._p.toNat output =
         edfResultToL2 this._p.toNat result ++ factors ∧
       EDFCorrect (SparsePolyZp.toPoly this._p.toNat f) d.toNat factors ∧
-      ∀ factor ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat factor := by
+      (∀ factor ∈ output.toList, SparsePolyZp.Canonical this._p.toNat factor) ∧
+      EDFRun (sourceEDFDraw engine this._p) d.toNat
+        (SparsePolyZp.toPoly this._p.toNat f) rng factors rng' := by
   simpa [Generated.StrictEDF.__edf_Zp_raw_ir] using
     strictEDFState_refines engine this providers termination
       (⟨result, f, d, rng, hinvariant⟩ : Generated.StrictEDF.EDFState

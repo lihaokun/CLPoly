@@ -57,16 +57,11 @@ path this reduces to the exact strict DDF entry; the negative branch only
 models an assertion failure for an invalid internal state. -/
 noncomputable def strictDDFCall (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this) (f : SparsePolyZp) :
+    (_providers : StrictDDF.DDFRawProviders this) (f : SparsePolyZp) :
     RawExec (Array (SparsePolyZp × UInt64)) := by
   classical
-  exact if hready : DDFReady this f then
-    Generated.StrictDDF.__ddf_Zp_raw_ir
-      (StrictDDF.strictDDFRawOps this providers
-        (SparsePolyZp.toPoly this._p.toNat f)) f
-      (fun _ => StrictDDF.DDFLoopInvariant.initial this f
-        f[0]!.2.prime hready.primeMatches hready.canonical
-        hready.degreeBound hready.monic hready.squarefree)
+  exact if DDFReady this f then
+    Generated.StrictDDF.__ddf_Zp_raw_ir f
   else
     .error .assertionFailure
 
@@ -94,12 +89,7 @@ theorem strictDDFCall_eq (this : DenseUPolyZp)
     (providers : StrictDDF.DDFRawProviders this) (f : SparsePolyZp)
     (hready : DDFReady this f) :
     strictDDFCall this providers f =
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-        (StrictDDF.strictDDFRawOps this providers
-          (SparsePolyZp.toPoly this._p.toNat f)) f
-        (fun _ => StrictDDF.DDFLoopInvariant.initial this f
-          f[0]!.2.prime hready.primeMatches hready.canonical
-          hready.degreeBound hready.monic hready.squarefree) := by
+      Generated.StrictDDF.__ddf_Zp_raw_ir f := by
   classical
   simp [strictDDFCall, hready]
 
@@ -131,7 +121,7 @@ theorem strictDDFCall_refines
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
       ∀ item ∈ output.toList,
         StrictEDF.EDFEntryInvariant this item.1 item.2 := by
-  rcases StrictDDF.strictDDFEntryIR_refines_ddf this providers f
+  rcases StrictDDF.strictDDFEntryIR_refines_ddf this f
       hready.primeMatches hready.canonical hready.degreeBound hready.monic
       hready.squarefree with
     ⟨output, hrun, hsemantic, hcanonical, hdegreePositive,
@@ -202,7 +192,7 @@ theorem strictEDFCall_refines {State : Type}
         SparsePolyZp.Canonical this._p.toNat factor := by
   rcases StrictEDF.strictEDFEntryIR_refines_edf engine this providers
       termination #[] f d rng hinvariant (by simp) with
-    ⟨output, rng', factors, hrun, hdecode, hcorrect, hcanonical⟩
+    ⟨output, rng', factors, hrun, hdecode, hcorrect, hcanonical, _⟩
   refine ⟨output, rng', factors, ?_, ?_, hcorrect, hcanonical⟩
   · rw [strictEDFCall_eq engine this providers termination #[] f d rng
       hinvariant]
@@ -486,6 +476,26 @@ theorem factorResultToL2_push (p : Nat)
         [(SparsePolyZp.toPoly p factor, multiplicity.toNat)] := by
   simp [factorResultToL2]
 
+/-- The Pass 8 loop writes the just-read factor back to the same slot. -/
+private theorem factorLoop0_step (factors : Array SparsePolyZp)
+    (multiplicity : UInt64) (index : Nat)
+    (result : Array (SparsePolyZp × UInt64)) :
+    Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir
+        factors multiplicity index result =
+      if hi : index < factors.size then
+        Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir
+          factors multiplicity (index + 1) (result.push (factors[index], multiplicity))
+      else result := by
+  rw [Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir,
+    Generated.StrictFactorZp._loop___factor_Zp_0_ir]
+  split
+  next hi =>
+    simp only [id_eq]
+    rw [StrictSquarefreeEntry.set_read_back factors index hi,
+      getElem!_pos factors index hi]
+    rfl
+  next hi => simp [hi]
+
 /-- Exact semantic account of the innermost generated range-for.  Its output
 is the old accumulator followed by precisely the unvisited suffix of the EDF
 array, with the source SQF multiplicity attached. -/
@@ -501,7 +511,7 @@ theorem factorLoop0_toL2 (p : Nat) (factors : Array SparsePolyZp)
   induction hmeasure : factors.size - index using Nat.strong_induction_on
     generalizing index result with
   | h measure ih =>
-      rw [Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir]
+      rw [factorLoop0_step]
       split
       next hindex =>
         rw [ih (factors.size - (index + 1)) (by omega)
@@ -625,7 +635,7 @@ theorem factorLoop0_preserves_canonical
   induction hmeasure : factors.size - index using Nat.strong_induction_on
       generalizing index result with
   | h measure ih =>
-      rw [Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir]
+      rw [factorLoop0_step]
       split
       next hindex =>
         apply ih (factors.size - (index + 1)) (by omega)

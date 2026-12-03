@@ -151,19 +151,14 @@ The executable side is the strict, well-founded L1 semantics; the result is
 identified with the L2 `ddf` model. -/
 theorem __ddf_Zp_raw_ir_refines_ddf
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this) (f : SparsePolyZp)
+    (f : SparsePolyZp)
     (hfPrime : f[0]!.2.prime = this._p)
     (hfCanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hfDegree : ∀ term ∈ f.toList, term.1.deg < 2 ^ 62)
     (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic)
     (hfSquarefree : Squarefree (SparsePolyZp.toPoly this._p.toNat f)) :
     ∃ output,
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-          (StrictDDF.strictDDFRawOps this providers
-            (SparsePolyZp.toPoly this._p.toNat f)) f
-          (fun _ => StrictDDF.DDFLoopInvariant.initial this f
-            f[0]!.2.prime hfPrime
-            hfCanonical hfDegree hfMonic hfSquarefree) = .ok output ∧
+      Generated.StrictDDF.__ddf_Zp_raw_ir f = .ok output ∧
       StrictDDF.ddfResultToL2 this._p.toNat output =
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
       (∀ item ∈ output.toList,
@@ -171,13 +166,12 @@ theorem __ddf_Zp_raw_ir_refines_ddf
       (∀ item ∈ output.toList,
         0 < (SparsePolyZp.toPoly this._p.toNat item.1).natDegree) ∧
       ∀ item ∈ output.toList, 0 < item.2.toNat := by
-  exact Refinement.StrictDDF.strictDDFEntryIR_refines_ddf this providers f hfPrime
+  exact Refinement.StrictDDF.strictDDFEntryIR_refines_ddf this f hfPrime
     hfCanonical hfDegree hfMonic hfSquarefree
 
 /-- Generated public contract for the original C++ `__edf_Zp` entry.
-The executable side is the strict, well-founded L1 semantics, including its
-exact RNG transition; every newly appended concrete factor satisfies the L2
-`EDFCorrect` specification. -/
+The executable side is the strict, well-founded L1 semantics. The new
+factors and advanced RNG form a stateful L2 run and satisfy `EDFCorrect`. -/
 theorem __edf_Zp_raw_ir_refines_edf
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -196,8 +190,9 @@ theorem __edf_Zp_raw_ir_refines_edf
       StrictEDF.edfResultToL2 this._p.toNat output =
         StrictEDF.edfResultToL2 this._p.toNat result ++ factors ∧
       EDFCorrect (SparsePolyZp.toPoly this._p.toNat f) d.toNat factors ∧
-      ∀ factor ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat factor := by
+      (∀ factor ∈ output.toList, SparsePolyZp.Canonical this._p.toNat factor) ∧
+      EDFRun (StrictEDF.sourceEDFDraw engine this._p) d.toNat
+        (SparsePolyZp.toPoly this._p.toNat f) rng factors rng' := by
   exact Refinement.StrictEDF.strictEDFEntryIR_refines_edf engine this providers termination result f d rng
     hinvariant hresultCanonical
 

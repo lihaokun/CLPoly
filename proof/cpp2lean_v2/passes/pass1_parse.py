@@ -201,10 +201,12 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
     # 模板化 CLPoly 类型
     if qt.startswith("upolynomial_<"):
         inner = _extract_template_arg(qt, "upolynomial_<")
-        # upolynomial_<Zp> → SparsePolyZp
-        if inner == "Zp":
+        # Clang can spell the same coefficient type with a namespace qualifier,
+        # e.g. the return type of the instantiated derivative in SQF.
+        coefficient = parse_type(inner)
+        if coefficient == NamedType("Zp"):
             return NamedType("SparsePolyZp")
-        if inner == "ZZ":
+        if coefficient == NamedType("ZZ"):
             return NamedType("SparsePolyZZ")
         return NamedType(f"SparsePoly_{inner}")
 
@@ -612,7 +614,20 @@ def parse_expr(node: Any) -> ExprIR:
 
     if kind in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
         # T(args...) 形式（临时对象用 CXXTemporaryObjectExpr）
-        args = [parse_expr(c) for c in node.get("inner", [])]
+        children = node.get("inner", [])
+        # A const-reference vector copy preserves the contents in the value
+        # model. Clang's constructor signature separates it from vector(n).
+        if isinstance(ty, ArrayType) and len(children) == 1:
+            ctor_type = node.get("ctorType", {}).get("qualType", "")
+            operand = children[0].get("type", {})
+            operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+            vector_type = t_node.get("desugaredQualType") or qt
+            if (vector_type.startswith("std::vector<")
+                    and operand_type.removeprefix("const ") == vector_type
+                    and ctor_type.startswith(("void (const vector<", "void (const std::vector<"))
+                    and ctor_type.split(")", 1)[0].rstrip().endswith(" &")):
+                return parse_expr(children[0])
+        args = [parse_expr(c) for c in children]
         return Call(
             callee=UnresolvedOp(op_name=f"construct_{qt}", receiver_ty=ty),
             args=args,
@@ -700,6 +715,15 @@ def parse_expr(node: Any) -> ExprIR:
         elems = [parse_expr(c) for c in node.get("inner", [])]
         if isinstance(ty, NamedType) and ty.name == "Word3" and len(elems) == 3:
             return Call(callee="Word3.mk", args=elems, ty=ty)
+        hensel_node = NamedType("HenselNode")
+        if len(elems) == 8 and (
+            ty == hensel_node or t_node.get("desugaredQualType") == "clpoly::__hensel_node"
+        ):
+            # C++ declares g/h/s/t before the links; Lean's constructor takes
+            # the two links first. Preserve Clang's explicit and zero initializers.
+            return Call(
+                callee="HenselNode.mk", args=elems[4:6] + elems[:4] + elems[6:], ty=hensel_node,
+            )
         elem_ty = elems[0].ty if elems and hasattr(elems[0], "ty") else UnknownType("")
         return ArrayLit(elems=elems, elem_ty=elem_ty)
 
@@ -1101,8 +1125,24 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
 
     if kind == "ReturnStmt":
         inner = node.get("inner", [])
-        value = parse_expr(inner[0]) if inner else None
-        return ReturnStmt(value=value)
+        if not inner:
+            return ReturnStmt(value=None)
+        returned = inner[0]
+        # On a terminal return, moving a vector returns the operand's elements.
+        # Clang identifies the move overload; arity alone also matches resize.
+        args = returned.get("inner", [])
+        if returned.get("kind") == "CXXConstructExpr" and len(args) == 1:
+            target = returned.get("type", {})
+            operand = args[0].get("type", {})
+            target_type = target.get("desugaredQualType") or target.get("qualType", "")
+            operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+            ctor_type = returned.get("ctorType", {}).get("qualType", "")
+            if (target_type.startswith("std::vector<") and target_type == operand_type
+                    and ctor_type.startswith(("void (vector<", "void (std::vector<"))
+                    and ctor_type.split(")", 1)[0].rstrip().endswith("&&")
+                    and args[0].get("valueCategory") == "xvalue"):
+                returned = args[0]
+        return ReturnStmt(value=parse_expr(returned))
 
     if kind == "NullStmt":
         return BlockStmt(stmts=[])

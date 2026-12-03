@@ -6,6 +6,50 @@ set_option maxHeartbeats 1600000
 
 namespace Generated.StrictHensel
 
+theorem explicitTargetIndexStep (index limit : Int32) (hlt : index < limit) :
+    (index + 1).toInt = index.toInt + 1 := by
+  rw [Int32.toInt_add]
+  change (index.toInt + 1).bmod (2 ^ 32) = index.toInt + 1
+  have hi := Int32.le_toInt index
+  have hl := Int32.lt_iff_toInt_lt.mp hlt
+  have hlimit := Int32.toInt_lt limit
+  apply Int.bmod_eq_of_le <;> omega
+
+def _loop___hensel_lift_upoly_0_ir (i_2 : Int32) (target_4 : ZZ) (a_target : Int32) (p : UInt64) : (Int64 × ZZ) :=
+  if hmore : (i_2 < a_target) then
+    let target_5 : ZZ := (target_4 * ((p).toNat : Int))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___hensel_lift_upoly_0_ir i_3 target_5 a_target p
+  else
+    ((0 : Int64), target_4)
+termination_by (a_target.toInt - i_2.toInt).toNat
+decreasing_by
+  simp only [i_3, explicitTargetIndexStep i_2 a_target hmore]
+  have hlt := Int32.lt_iff_toInt_lt.mp hmore
+  omega
+
+def _loop___hensel_lift_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : SparsePolyZp) (lc_mod_p_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let term_1 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let term_2 : (UMonomial × Zp) := { term_1 with snd := (term_1.snd * lc_mod_p_1) }
+    let __rangefor_cont_0_3 : SparsePolyZp := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 term_2)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___hensel_lift_upoly_1_ir __rangefor_idx_0_3 __rangefor_cont_0_3 lc_mod_p_1
+  else
+    ((0 : Int64), __rangefor_cont_0_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+
+def _loop___hensel_lift_upoly_3_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : SparsePolyZZ) (lc_inv_2 : ZZ) : (Int64 × SparsePolyZZ) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let term_3 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let term_4 : (UMonomial × ZZ) := { term_3 with snd := (term_3.snd * lc_inv_2) }
+    let __rangefor_cont_1_3 : SparsePolyZZ := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 term_4)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___hensel_lift_upoly_3_ir __rangefor_idx_1_3 __rangefor_cont_1_3 lc_inv_2
+  else
+    ((0 : Int64), __rangefor_cont_1_2)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
 def certifyRawExec {α : Type} (run : RawExec α) :
     RawExec { output : α // run = .ok output } :=
   match hrun : run with
@@ -459,7 +503,7 @@ def __hensel_normalize_result_raw_ir
           if leading.2 != 1 then
             let inverseRun := ZZ.invert 0 leading.2 m
             if inverseRun.1 then do
-              let scaled := scaleCoeffs first inverseRun.2
+              let scaled := (_loop___hensel_lift_upoly_3_ir 0 first inverseRun.2).2
               let normalized ← __upoly_mod_coeff_raw_ir scaled m
               .ok (result.set! 0 normalized)
             else
@@ -467,12 +511,11 @@ def __hensel_normalize_result_raw_ir
           else
             .ok result
 
-/-- Exact lowering of the leading-coefficient baking block at the start of
-C++ `__hensel_lift`: read `lc(f)`, multiply every coefficient of factor zero
-by its residue modulo `p`, normalize that factor, and write it back. -/
 def scaleZpCoeffs (f : SparsePolyZp) (coefficient : Zp) : SparsePolyZp :=
   f.map fun term => (term.1, term.2 * coefficient)
 
+/-- The leading-coefficient baking block executes the Pass 8 range-for on
+factor zero before normalizing it and writing it back. -/
 def __hensel_adjust_first_factor_raw_ir
     (f : SparsePolyZZ) (factors : Array SparsePolyZp) (p : UInt64) :
     RawExec (Array SparsePolyZp) :=
@@ -483,23 +526,16 @@ def __hensel_adjust_first_factor_raw_ir
       | none => .error (.outOfBounds 1 0)
       | some first =>
           let lcModP := Zp.ofInt leading.2 p
-          let adjusted := SparsePolyZp.normalization (scaleZpCoeffs first lcModP)
+          let scaled := (_loop___hensel_lift_upoly_1_ir 0 first lcModP).2
+          let adjusted := SparsePolyZp.normalization scaled
           .ok (factors.set! 0 adjusted)
-
-/-- Exact finite lowering of the positive-`a_target` source loop.  `remaining`
-is the number of source iterations still required, not an execution fuel:
-each constructor corresponds to one `target *= p; ++i` iteration. -/
-def henselExplicitTargetLoop (p : UInt64) : Nat → ZZ → ZZ
-  | 0, target => target
-  | remaining + 1, target =>
-      henselExplicitTargetLoop p remaining (target * (p.toNat : ZZ))
 
 /-- The `a_target > 0` target branch of C++ `__hensel_lift`, including the
 final subtraction which turns `m < p^a` into `m ≤ target`. -/
 def __hensel_explicit_target_raw_ir (p : UInt64) (aTarget : Int32) :
     RawExec ZZ :=
   if aTarget > 0 then
-    .ok (henselExplicitTargetLoop p aTarget.toNatClampNeg 1 - 1)
+    .ok ((_loop___hensel_lift_upoly_0_ir 0 1 aTarget p).2 - 1)
   else
     .error .assertionFailure
 

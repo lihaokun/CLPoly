@@ -7393,6 +7393,71 @@ theorem HenselNormalizeCorrect.outputCanonical
       hbefore before[beforeIndex] (Array.getElem_mem_toList hbeforeIndex))
     index.1 hindex
 
+private theorem henselMapSuffix {α : Type} [Inhabited α] (step : α → α)
+    (run : Nat → Array α → Array α)
+    (hstep : ∀ i a, run i a =
+      if hi : i < a.size then run (i + 1) (a.set! i (step a[i])) else a)
+    (index : Nat) (source : Array α) :
+    let output := run index source
+    output.size = source.size ∧
+      ∀ j (ho : j < output.size) (hs : j < source.size),
+        output[j] = if j < index then source[j] else
+          step source[j] := by
+  rw [hstep]
+  split
+  next hi =>
+    let term := step source[index]
+    let next := source.set! index term
+    have hn : next.size = source.size := by simp [next]
+    have hrec := henselMapSuffix step run hstep (index + 1) next
+    dsimp only at hrec ⊢
+    refine ⟨hrec.1.trans hn, ?_⟩
+    intro j ho hs
+    have hj : j < next.size := by omega
+    rw [hrec.2 j ho hj]
+    by_cases heq : j = index
+    · subst j
+      simp [next, term]
+    · have hget : next[j] = source[j] := by
+        simpa only [next, Array.set!_eq_setIfInBounds] using
+          (Array.getElem_setIfInBounds_ne (xs := source) (i := index)
+            (a := term) (j := j) hs (by omega))
+      rw [hget]
+      by_cases hjlt : j < index
+      · simp [hjlt, show j < index + 1 by omega]
+      · simp [hjlt, show ¬j < index + 1 by omega]
+  next hi =>
+    exact ⟨rfl, fun j _ hs => if_pos (by omega) |>.symm⟩
+termination_by source.size - index
+decreasing_by simp; omega
+
+private theorem henselMapFromZero {α : Type} [Inhabited α] (step : α → α)
+    (run : Nat → Array α → Array α)
+    (hstep : ∀ i a, run i a =
+      if hi : i < a.size then run (i + 1) (a.set! i (step a[i])) else a)
+    (source : Array α) :
+    run 0 source = source.map step := by
+  have h := henselMapSuffix step run hstep 0 source
+  apply Array.ext
+  · simpa using h.1
+  · intro j ho hm
+    have hs : j < source.size := by simpa using hm
+    simpa using h.2 j ho hs
+
+private theorem henselScaleFirstFromZero (f : SparsePolyZp) (c : Zp) :
+    (Generated.StrictHensel._loop___hensel_lift_upoly_1_ir 0 f c).2 = f.map (fun x => (x.1, x.2 * c)) := by
+  apply henselMapFromZero (run := fun i input => (Generated.StrictHensel._loop___hensel_lift_upoly_1_ir i input c).2)
+  intro i a
+  rw [Generated.StrictHensel._loop___hensel_lift_upoly_1_ir]
+  split <;> rename_i hi <;> simp [hi]
+
+private theorem henselScaleFromZero (f : SparsePolyZZ) (c : ZZ) :
+    (Generated.StrictHensel._loop___hensel_lift_upoly_3_ir 0 f c).2 = f.map (fun x => (x.1, x.2 * c)) := by
+  apply henselMapFromZero (run := fun i input => (Generated.StrictHensel._loop___hensel_lift_upoly_3_ir i input c).2)
+  intro i a
+  rw [Generated.StrictHensel._loop___hensel_lift_upoly_3_ir]
+  split <;> rename_i hi <;> simp [hi]
+
 /-- Genuine raw-to-safe and semantic refinement bridge for the final source
 normalization block.  The output is obtained only by executing the strict raw
 program; the invariant cannot supply an output polynomial. -/
@@ -7422,8 +7487,8 @@ theorem __hensel_normalize_result_raw_ir_refines
         | mk succeeded inverse =>
             simp only at hinverseTrue
             subst succeeded
-            simp only [ite_true, Generated.StrictHensel.__upoly_mod_coeff_raw_ir,
-              bind, Except.bind]
+            simp only [ite_true, henselScaleFromZero,
+              Generated.StrictHensel.__upoly_mod_coeff_raw_ir, bind, Except.bind]
             exact ⟨_, rfl, .normalized first leading inverse
               (Generated.StrictHensel.scaleCoeffs first inverse)
               (Generated.StrictHensel.modCoeffOutput
@@ -7861,18 +7926,30 @@ theorem __hensel_adjust_first_factor_raw_ir_refines
   rcases hinvariant.firstFactor with ⟨first, hfirst⟩
   rw [Generated.StrictHensel.__hensel_adjust_first_factor_raw_ir,
     hsource, hfirst]
+  simp only [henselScaleFirstFromZero]
   exact ⟨_, rfl, .adjusted leading first _ hsource hfirst rfl⟩
 
-theorem henselExplicitTargetLoop_eq
-    (p : UInt64) (remaining : Nat) (target : ZZ) :
-    Generated.StrictHensel.henselExplicitTargetLoop p remaining target =
-      target * (p.toNat : ZZ) ^ remaining := by
-  induction remaining generalizing target with
-  | zero => simp [Generated.StrictHensel.henselExplicitTargetLoop]
-  | succ remaining ih =>
-      rw [Generated.StrictHensel.henselExplicitTargetLoop, ih]
-      rw [pow_succ]
-      ring
+private theorem henselExplicitTarget_eq (p : UInt64) (limit index : Int32) (target : ZZ) :
+    (Generated.StrictHensel._loop___hensel_lift_upoly_0_ir index target limit p).2 =
+      target * (p.toNat : ZZ) ^ (limit.toInt - index.toInt).toNat := by
+  rw [Generated.StrictHensel._loop___hensel_lift_upoly_0_ir]
+  split
+  · rename_i hmore
+    have hstep := Generated.StrictHensel.explicitTargetIndexStep index limit hmore
+    have hlt := Int32.lt_iff_toInt_lt.mp hmore
+    have hdistance : (limit.toInt - index.toInt).toNat =
+        (limit.toInt - (index + 1).toInt).toNat + 1 := by omega
+    dsimp only
+    rw [henselExplicitTarget_eq p limit (index + 1) (target * (p.toNat : ZZ)),
+      hdistance, pow_succ']
+    ring
+  · rename_i hdone
+    have hle : limit.toInt ≤ index.toInt :=
+      le_of_not_gt (fun hlt => hdone (Int32.lt_iff_toInt_lt.mpr hlt))
+    have hzero : (limit.toInt - index.toInt).toNat = 0 := by omega
+    simp [hzero]
+termination_by (limit.toInt - index.toInt).toNat
+decreasing_by omega
 
 /-- L2 meaning of the explicit-precision source branch. -/
 def HenselExplicitTargetCorrect
@@ -7886,11 +7963,10 @@ theorem __hensel_explicit_target_raw_ir_refines
       Generated.StrictHensel.__hensel_explicit_target_raw_ir p aTarget =
         .ok target ∧
       HenselExplicitTargetCorrect p aTarget target := by
-  refine ⟨Generated.StrictHensel.henselExplicitTargetLoop p
-      aTarget.toNatClampNeg 1 - 1,
+  refine ⟨(Generated.StrictHensel._loop___hensel_lift_upoly_0_ir 0 1 aTarget p).2 - 1,
     ?_, ?_⟩
-  · simp [Generated.StrictHensel.__hensel_explicit_target_raw_ir, hpositive]
-  · rw [HenselExplicitTargetCorrect, henselExplicitTargetLoop_eq]
+  · simp only [Generated.StrictHensel.__hensel_explicit_target_raw_ir, if_pos hpositive]
+  · rw [HenselExplicitTargetCorrect, henselExplicitTarget_eq]
     simp
 
 /-- Semantic value selected by the two source target branches.  The default

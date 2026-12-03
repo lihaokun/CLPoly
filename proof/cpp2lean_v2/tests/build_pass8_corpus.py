@@ -24,12 +24,30 @@ from pass4_iter_recognize import iter_recognize_pass
 from pass5_operator_resolve import operator_resolve_pass
 from pass6_ssa_build import ssa_build_pass
 from pass7_loop_lower import loop_lower_pass
-from pass8_codegen import codegen_corpus
-from pass9_refine_gen import refine_gen_pass
+from pass8_codegen import codegen_corpus, emit_mirfunc
+from pass9_refine_gen import LoopTermination, refine_gen_pass, strictify_loop
 from smoke_pass2_full import _get_factorize_instances
 
 AST_CACHE = V2_ROOT / "tests" / "ast_cache"
 OUT = V2_ROOT.parent / "lean" / "CLPoly" / "Generated" / "Corpus.lean"
+
+
+def lower_to_mir(ast: dict):
+    h = lambda_ref_elim_pass(lambda_lift_pass(callsite_ref_elim_pass(
+        ref_elim_pass(parse_pass(ast)))))
+    h3 = iter_recognize_pass(h)
+    h4, _ = operator_resolve_pass(h3)
+    # Pass 5 may introduce new ref-output RNG calls.
+    h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance"})
+    return loop_lower_pass(ssa_build_pass(h4))
+
+
+def emit_total_auxiliary_loop(
+    source_name: str, loop_name: str, termination: LoopTermination | None = None
+) -> str:
+    root = lower_to_mir(json.loads((AST_CACHE / f"{source_name}.json").read_text()))
+    (loop,) = (aux for aux in root.aux_defs if aux.base_name == loop_name)
+    return strictify_loop(emit_mirfunc(loop), termination)
 
 
 def generate_corpus() -> tuple[str, list[tuple[str, str]], list]:
@@ -41,16 +59,7 @@ def generate_corpus() -> tuple[str, list[tuple[str, str]], list]:
             for suf, ast in _get_factorize_instances():
                 tag = f"factorize_{suf}"
                 try:
-                    h = lambda_ref_elim_pass(lambda_lift_pass(callsite_ref_elim_pass(
-                        ref_elim_pass(parse_pass(ast)))))
-                    h3 = iter_recognize_pass(h)
-                    h4, _ = operator_resolve_pass(h3)
-                    # 阶段 G+：Pass 5 emit 的 Rng.next_advance / 类似 ref-out
-                    # 调用，需 Pass 2b 再处理一遍（output_params 对它们生效）
-                    h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance"})
-                    mir0 = ssa_build_pass(h4)
-                    mir1 = loop_lower_pass(mir0)
-                    mirs.append(mir1)
+                    mirs.append(lower_to_mir(ast))
                 except Exception as e:
                     skipped.append((tag, type(e).__name__))
             continue
@@ -60,16 +69,7 @@ def generate_corpus() -> tuple[str, list[tuple[str, str]], list]:
             continue
         try:
             with open(cache) as f: ast = json.load(f)
-            h = lambda_ref_elim_pass(lambda_lift_pass(callsite_ref_elim_pass(
-                ref_elim_pass(parse_pass(ast)))))
-            h3 = iter_recognize_pass(h)
-            h4, _ = operator_resolve_pass(h3)
-            # 阶段 G+：Pass 5 emit 的 Rng.next_advance 等 ref-out 调用
-            # 需 Pass 2b 再处理一遍（output_params 对它们生效）
-            h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance"})
-            mir0 = ssa_build_pass(h4)
-            mir1 = loop_lower_pass(mir0)
-            mirs.append(mir1)
+            mirs.append(lower_to_mir(ast))
         except Exception as e:
             skipped.append((fn, type(e).__name__))
 

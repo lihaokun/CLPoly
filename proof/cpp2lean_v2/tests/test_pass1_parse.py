@@ -23,7 +23,7 @@ from ir_types import (
     LambdaExpr,
     UnknownStmt, UnknownExpr,
 )
-from pass1_parse import parse_pass, assert_hir0_invariant, parse_type
+from pass1_parse import parse_expr, parse_pass, assert_hir0_invariant, parse_stmt, parse_type
 
 
 PROJECT_ROOT = V2_ROOT.parent.parent
@@ -159,6 +159,8 @@ def test_parse_type_clpoly():
     assert parse_type("hgcd_mat") == NamedType("HgcdMat")
     assert parse_type("upolynomial_<Zp>") == NamedType("SparsePolyZp")
     assert parse_type("upolynomial_<ZZ>") == NamedType("SparsePolyZZ")
+    assert parse_type("upolynomial_<clpoly::Zp>") == NamedType("SparsePolyZp")
+    assert parse_type("clpoly::upolynomial_<clpoly::ZZ>") == NamedType("SparsePolyZZ")
 
 
 def test_parse_type_stl():
@@ -292,6 +294,57 @@ def test_assignment_while_is_sequenced():
     assert isinstance(loop.body[-1].target, Var) and loop.body[-1].target.name == "c"
 
 
+def test_vector_return_move_is_not_count_constructor():
+    vector = {"qualType": "std::vector<upolynomial_<ZZ>>"}
+    operand = {
+        "kind": "DeclRefExpr", "type": vector, "valueCategory": "xvalue",
+        "referencedDecl": {"name": "factors"},
+    }
+    construct = {
+        "kind": "CXXConstructExpr", "type": vector, "inner": [operand],
+        "ctorType": {"qualType": "void (vector<upolynomial_<ZZ>> &&) noexcept"},
+    }
+    result = parse_stmt({"kind": "ReturnStmt", "inner": [construct]})
+    assert isinstance(result.value, Var) and result.value.name == "factors"
+
+    size = {"kind": "IntegerLiteral", "type": {"qualType": "int"}, "value": "4"}
+    count_ctor = {**construct, "inner": [size], "ctorType": {"qualType": "void (size_type)"}}
+    result = parse_stmt({"kind": "ReturnStmt", "inner": [count_ctor]})
+    assert isinstance(result.value, Call)
+
+
+def test_vector_copy_constructor_keeps_elements():
+    vector = "std::vector<upolynomial_<Zp>>"
+    source = {
+        "kind": "DeclRefExpr", "type": {"qualType": f"const {vector}"},
+        "valueCategory": "lvalue", "referencedDecl": {"name": "factors"},
+    }
+    construct = {
+        "kind": "CXXConstructExpr", "type": {"qualType": vector}, "inner": [source],
+        "ctorType": {"qualType": "void (const vector<upolynomial_<Zp>> &)"},
+    }
+    result = parse_expr(construct)
+    assert isinstance(result, Var) and result.name == "factors"
+
+    size = {"kind": "IntegerLiteral", "type": {"qualType": "int"}, "value": "4"}
+    count_ctor = {**construct, "inner": [size], "ctorType": {"qualType": "void (size_type)"}}
+    assert isinstance(parse_expr(count_ctor), Call)
+
+
+def test_hensel_aggregate_preserves_field_order():
+    def ref(name, ty):
+        return {"kind": "DeclRefExpr", "type": {"qualType": ty}, "referencedDecl": {"name": name}}
+
+    result = parse_expr({
+        "kind": "InitListExpr",
+        "type": {"qualType": "value_type", "desugaredQualType": "clpoly::__hensel_node"},
+        "inner": [ref(name, "upolynomial_<ZZ>") for name in ("g", "h", "s", "t")]
+        + [ref(name, "int") for name in ("left", "right", "start", "end")],
+    })
+    assert isinstance(result, Call) and result.callee == "HenselNode.mk"
+    assert [arg.name for arg in result.args] == ["left", "right", "g", "h", "s", "t", "start", "end"]
+
+
 if __name__ == "__main__":
     # pytest-less 简易 runner
     tests = [
@@ -305,6 +358,9 @@ if __name__ == "__main__":
         test_fixture_symmetric_mod,
         test_fixture_upoly_const_term,
         test_assignment_while_is_sequenced,
+        test_vector_return_move_is_not_count_constructor,
+        test_vector_copy_constructor_keeps_elements,
+        test_hensel_aggregate_preserves_field_order,
     ]
     passed = 0
     failed = 0

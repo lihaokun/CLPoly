@@ -61,31 +61,6 @@ unsafe def rawMulWorkspace (this : DenseUPolyZp)
     scratchRightDisjoint := erasedValue
     leftLengthWord := erasedValue }
 
-unsafe def rawModWorkspace (this : DenseUPolyZp)
-    (dividend divisor : SparsePolyZp) :
-    Refinement.StrictDDF.RawModWorkspace this dividend divisor :=
-  { heap := workspaceHeap dividend divisor
-    dividendPtr := rawPtr 1
-    divisorPtr := rawPtr 2
-    quotientPtr := rawPtr 3
-    remainderPtr := rawPtr 4
-    scratchPtr := rawWord3Ptr 5
-    dividendValid := erasedValue
-    divisorValid := erasedValue
-    quotientValid := erasedValue
-    remainderValid := erasedValue
-    scratchValid := erasedValue
-    inputsDisjoint := erasedValue
-    remainderDividendDisjoint := erasedValue
-    scratchDividendDisjoint := erasedValue
-    scratchDivisorDisjoint := erasedValue
-    quotientDivisorDisjoint := erasedValue
-    quotientScratchDisjoint := erasedValue
-    remainderScratchDisjoint := erasedValue
-    remainderQuotientDisjoint := erasedValue
-    remainderDivisorDisjoint := erasedValue
-    quotientCapacity := erasedValue }
-
 unsafe def rawGCDWorkspace (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] (left right : SparsePolyZp) :
     Refinement.StrictDDF.RawGCDWorkspace this left right :=
@@ -150,55 +125,20 @@ unsafe def rawMulProvider (this : DenseUPolyZp) :
     Refinement.StrictDDF.RawMulWorkspaceProvider this :=
   { workspace := fun left right _ _ => rawMulWorkspace this left right }
 
-unsafe def rawModProvider (this : DenseUPolyZp) (modulus : SparsePolyZp) :
-    Refinement.StrictDDF.RawModWorkspaceProvider this modulus :=
-  { workspace := fun dividend => rawModWorkspace this dividend modulus }
-
 unsafe def ddfProviders (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] :
     Refinement.StrictDDF.DDFRawProviders this :=
   { hcfg := erasedValue
-    h2p := erasedValue
     mul := rawMulProvider this
-    mod := rawModProvider this
     gcd := fun left right => rawGCDWorkspace this left right }
 
-unsafe def sqfOps (this : DenseUPolyZp)
-    [Fact (Nat.Prime this._p.toNat)] :
-    Generated.StrictSquarefreeZp.SQFRawOps :=
-  let hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this :=
-    erasedValue
-  { derivative := Refinement.StrictSquarefreeZp.derivativeIR this
-    extractPthRoot := Refinement.StrictSquarefreeZp.extractPthRootIR
-    makeMonic := Refinement.StrictSquarefreeEntry.makeMonicRawIR this
-    gcd := Refinement.StrictSquarefreeEntry.gcdRawIR this hcfg
-      (fun left right => yunRawGCDWorkspace this hcfg left right)
-    exactDiv := Refinement.StrictSquarefreeZp.pairVecDivIR this
-    EntryInvariant := fun _ => True
+unsafe def sqfOps : Generated.StrictSquarefreeZp.SQFRawOps :=
+  { EntryInvariant := fun _ => True
     YunInvariant := fun _ _ _ _ _ => True
     derivativeZeroStep := erasedValue
     yunInitial := erasedValue
-    yunFactorStep := erasedValue
-    yunNoFactorStep := erasedValue
+    yunStep := erasedValue
     remainderRootStep := erasedValue }
-
-unsafe def ddfOps (this : DenseUPolyZp)
-    [Fact (Nat.Prime this._p.toNat)] : Generated.StrictDDF.DDFRawOps :=
-  let providers := ddfProviders this
-  { powmod := fun base exponent modulus =>
-      Refinement.StrictDDF.strictPowmodIR this base exponent modulus
-        providers.mul (providers.mod modulus)
-    gcd := fun left right =>
-      Refinement.StrictDDF.strictDDFGCDIR this left right
-        (providers.gcd left right)
-    makeMonic := Refinement.StrictDDF.strictMakeMonicIR this
-    exactDiv := Refinement.StrictDDF.strictExactDivIR this
-    mod := fun dividend divisor =>
-      Refinement.StrictDDF.strictModIR this dividend divisor
-        ((providers.mod divisor).workspace dividend)
-    Invariant := fun _ _ _ _ _ => True
-    splitStep := erasedValue
-    noSplitStep := erasedValue }
 
 structure MT19937State where
   words : Array UInt32
@@ -264,20 +204,11 @@ unsafe def mt19937Engine : Generated.StrictEDF.RandomEngine MT19937State where
 unsafe def edfOps (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] :
     Generated.StrictEDF.EDFRawOps MT19937State :=
-  let providers := ddfProviders this
   { random := Generated.StrictEDF.__upoly_random_raw_ir mt19937Engine
-    modPoly := fun dividend modulus =>
-      Refinement.StrictDDF.strictModIR this dividend modulus
-        ((providers.mod modulus).workspace dividend)
-    squareAddMod := Refinement.StrictEDF.strictSquareAddModIR this providers
-    powmod := fun base exponent modulus =>
-      Refinement.StrictDDF.strictPowmodIR this base exponent.toNat modulus
-        providers.mul (providers.mod modulus)
-    gcd := fun left right =>
-      Refinement.StrictDDF.strictDDFGCDIR this left right
-        (providers.gcd left right)
-    exactDiv := Refinement.StrictDDF.strictExactDivIR this
-    makeMonic := Refinement.StrictDDF.strictMakeMonicIR this
+    powmod := Refinement.StrictDDF.strictPowmodIR
+    gcd := Refinement.StrictDDF.strictDDFGCDIR
+    exactDiv := Refinement.StrictDDF.strictExactDivIR
+    makeMonic := Refinement.StrictDDF.strictMakeMonicIR
     EntryInvariant := fun _ _ => True }
 
 /-- Run the literal EDF retry body until it produces a proper factor, and
@@ -323,15 +254,13 @@ def sortByDegree (items : Array (SparsePolyZp × UInt64)) :
 unsafe def factorZpRuntimeOps (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] :
     Generated.StrictFactorZp.FactorZpRawOps MT19937State :=
-  let sqf := sqfOps this
-  let ddf := ddfOps this
+  let sqf := sqfOps
   let edf := edfOps this
   { makeMonic := Refinement.StrictSquarefreeZp.upolyMakeMonicIR this
     squarefree := fun f =>
       Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir sqf f
         (fun _ => trivial)
-    ddf := fun f =>
-      Generated.StrictDDF.__ddf_Zp_raw_ir ddf f (fun _ => trivial)
+    ddf := Generated.StrictDDF.__ddf_Zp_raw_ir
     edf := fun result f d rng =>
       Generated.StrictEDF.__edf_Zp_raw_ir edf
         { splitStep := erasedValue }
@@ -363,7 +292,6 @@ unsafe def selectPrimeCandidateOps (p : UInt64) :
     Generated.StrictSelectPrime.CandidateRawOps MT19937State :=
   let ctx := denseContext p
   letI : Fact (Nat.Prime ctx._p.toNat) := erasedValue
-  let ddf := ddfOps ctx
   let edf := edfOps ctx
   { lcMod := fun coefficient modulus =>
       .ok (ZZ.fdiv_r 0 coefficient modulus.toNat)
@@ -374,8 +302,7 @@ unsafe def selectPrimeCandidateOps (p : UInt64) :
       Refinement.StrictDDF.strictGCDIR ctx left right
         (rawGCDWorkspace ctx left right)
     makeMonic := Refinement.StrictSquarefreeZp.upolyMakeMonicIR ctx
-    ddf := fun f =>
-      Generated.StrictDDF.__ddf_Zp_raw_ir ddf f (fun _ => trivial)
+    ddf := Generated.StrictDDF.__ddf_Zp_raw_ir
     edf := fun result f d rng =>
       Generated.StrictEDF.__edf_Zp_raw_ir edf
         { splitStep := erasedValue }

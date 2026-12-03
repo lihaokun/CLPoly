@@ -1,11 +1,22 @@
 -- Kernel-axiom report for the public strict C++ L1 → Lean L2 contracts.
 import CLPoly.Refinement.Generated
+import CLPoly.Refinement.DDFMod
 import CLPoly.Refinement.FactorZZ
 import CLPoly.Refinement.Recombine
 import CLPoly.Refinement.VanHoeijRetryTotal
 
 #print axioms Refinement.__squarefree_Zp_raw_ir_refines_sqfZp
+#print axioms Refinement.StrictSquarefreeEntry.pass8Derivative_eq_derivativeIR
 #print axioms Refinement.__ddf_Zp_raw_ir_refines_ddf
+#print axioms Refinement.Pass8SparseDivision.divmod_eq_div_modByMonic
+#print axioms Refinement.Pass8SparseDivision.quotient_canonical
+#print axioms Refinement.Pass8SparseDivision.gcd_refines
+#print axioms Refinement.StrictDDF.strictPowmodIR_refines
+#print axioms Refinement.StrictEDF.strictCandidateRun_charTwo_factor
+#print axioms Refinement.StrictEDF.strictCandidateRun_factor
+#print axioms Refinement.StrictEDF.strictRetryLoop_refines
+#print axioms Refinement.StrictDDF.sparseMod_refines_modByMonic
+#print axioms Refinement.StrictDDF.strictModIR_matches_sparseMod
 #print axioms Refinement.__edf_Zp_raw_ir_refines_edf
 #print axioms Refinement.__hensel_lift_upoly_raw_ir_refines
 #print axioms Refinement.__factor_Zp_raw_ir_refines_FactorZpCorrect

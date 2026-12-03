@@ -872,7 +872,8 @@ def derivative (f : SparsePolyZp) : SparsePolyZp :=
     f.filterMap (fun (m, c) =>
       if m.deg == 0 then none
       else
-        let new_val := c.val * m.deg.toUInt64 % p
+        -- C++ multiplies in Zp; reduce the full product before narrowing.
+        let new_val := ((c.val.toNat * m.deg.toUInt64.toNat) % p.toNat).toUInt64
         if new_val = 0 then none
         else some (⟨m.deg - 1⟩, ⟨new_val, p⟩))
 

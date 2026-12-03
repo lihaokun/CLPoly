@@ -11,6 +11,9 @@ from __future__ import annotations
 import argparse
 from pathlib import Path
 
+from build_pass8_corpus import emit_total_auxiliary_loop
+from pass9_refine_gen import LoopTermination
+
 
 OUT = (
     Path(__file__).resolve().parents[2] / "lean" / "CLPoly" / "Generated" /
@@ -48,13 +51,42 @@ def validate_cpp_source() -> None:
 
 
 def generate_strict_hensel() -> str:
-    return r'''-- Auto-generated strict raw C++ control flow for `__hensel_step`.
+    prefix = r'''-- Auto-generated strict raw C++ control flow for `__hensel_step`.
 import CLPoly.Model
 
 set_option autoImplicit false
 set_option maxHeartbeats 1600000
 
 namespace Generated.StrictHensel
+
+theorem explicitTargetIndexStep (index limit : Int32) (hlt : index < limit) :
+    (index + 1).toInt = index.toInt + 1 := by
+  rw [Int32.toInt_add]
+  change (index.toInt + 1).bmod (2 ^ 32) = index.toInt + 1
+  have hi := Int32.le_toInt index
+  have hl := Int32.lt_iff_toInt_lt.mp hlt
+  have hlimit := Int32.toInt_lt limit
+  apply Int.bmod_eq_of_le <;> omega
+
+'''
+    target_loop = emit_total_auxiliary_loop(
+        "__hensel_lift", "_loop___hensel_lift_upoly_0",
+        LoopTermination(
+            measure="(a_target.toInt - i_2.toInt).toNat",
+            decreasing=(
+                "\n  simp only [i_3, explicitTargetIndexStep i_2 a_target hmore]"
+                "\n  have hlt := Int32.lt_iff_toInt_lt.mp hmore"
+                "\n  omega"
+            ),
+            guard="(i_2 < a_target)",
+            guard_name="hmore",
+        ),
+    )
+    range_loops = (
+        emit_total_auxiliary_loop("__hensel_lift", f"_loop___hensel_lift_upoly_{index}")
+        for index in (1, 3)
+    )
+    return prefix + "\n\n".join((target_loop, *range_loops)) + r'''
 
 def certifyRawExec {α : Type} (run : RawExec α) :
     RawExec { output : α // run = .ok output } :=

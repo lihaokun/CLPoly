@@ -27,8 +27,23 @@ oracle, or L2 fallback is part of the strict proof boundary.
 The main implementation files are organized by responsibility:
 
 - [`SquarefreeZp.lean`](SquarefreeZp.lean): verified raw SQF primitives;
-- [`SquarefreeZpEntry.lean`](SquarefreeZpEntry.lean): the generated SQF entry simulation;
+- [`SquarefreeZpEntry.lean`](SquarefreeZpEntry.lean): equality with `sqfZp` for
+  the Pass 8 entry and Yun bodies, with independently proved recursion evidence;
 - [`DDF.lean`](DDF.lean) and [`EDF.lean`](EDF.lean): modular factor stages;
+- [`Pass8SparseDivision.lean`](Pass8SparseDivision.lean): on canonical inputs
+  with a monic divisor the Pass 8 sparse division binding takes its long-division
+  branch, returns the mathematical quotient and remainder, and preserves the
+  canonical quotient and remainder. DDF and EDF share that binding for their
+  split quotients and execute the generated `__upoly_powmod` and `__upoly_mod`
+  on their respective paths. DDF executes the complete Pass 8 entry. Its
+  refinement proves that the generated fallback cannot be reached on valid
+  states and identifies the result with the existing L2 `ddf`.
+- [`DDFMod.lean`](DDFMod.lean): Hensel's five-argument VHC model and the
+  Pass 8 reduction used by DDF return the same canonical remainder on that domain.
+- The EDF entry refines the stateful [`EDFRun`](../Algorithm/EDF.lean), which
+  follows both characteristic branches, rejected samples and the left-to-right
+  RNG transition. The finite retry evidence is an input to the strict entry;
+  this is not an unconditional claim about the configured random engine.
 - [`SelectPrime.lean`](SelectPrime.lean): concrete candidate pipeline;
 - [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting;
 - [`Recombine.lean`](Recombine.lean): shared arithmetic, LLL, and legacy recombination contracts;

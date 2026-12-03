@@ -987,7 +987,7 @@ REFINEMENT_MAP = {
         "doc": "二次 Hensel 提升步骤",
         "verified_contract": {
             "theorem_name": "__hensel_step_raw_ir_refines",
-            "proof_import": "CLPoly.Refinement.HenselPass8Arithmetic",
+            "proof_import": "CLPoly.Refinement.HenselPass8Divmod",
             "proof_theorem": (
                 "Refinement.StrictHensel.__hensel_step_raw_ir_refines"
             ),

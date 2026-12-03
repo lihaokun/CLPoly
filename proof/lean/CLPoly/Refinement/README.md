@@ -55,7 +55,15 @@ The main implementation files are organized by responsibility:
   contract. The search descends by remaining accepted trials and the prime
   enumeration rank. The Strict enumerator agrees with Pass 8 on successful
   calls and preserves the C++ exceptions that the legacy pure binding erases;
-- [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting;
+- [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting.
+  [`HenselPass8Pipeline.lean`](HenselPass8Pipeline.lean) links the scoped
+  Pass 8 EEA loop, tree entry and lifting entry to the Strict equations.
+  [`HenselPass8Helpers.lean`](HenselPass8Helpers.lean) proves correspondence
+  for both generated product loops and the full Mignotte bound calculation.
+  The EEA uses the selected five-argument VHC binding, not the generic
+  Corpus EEA fallback. The lifting contract requires a nonnegative precision
+  exponent; the C++ and Strict behaviors for negative exponents differ and
+  are outside it;
 - [`Recombine.lean`](Recombine.lean): shared arithmetic, LLL, and legacy recombination contracts;
 - [`VanHoeijEntryTotal.lean`](VanHoeijEntryTotal.lean) and [`VanHoeijRetryTotal.lean`](VanHoeijRetryTotal.lean): actual certified entry and retry success;
 - [`FactorZp.lean`](FactorZp.lean): finite-field composition through the Pass 8

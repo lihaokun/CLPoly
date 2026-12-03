@@ -20,6 +20,7 @@
 #include <limits>
 #include <stdexcept>
 #include <cassert>
+#include <climits>
 #ifdef CLPOLY_PROFILE
 #include <chrono>
 #include <cstdio>
@@ -333,8 +334,7 @@ namespace clpoly{
 
     inline bool __hensel_factor_count_fits(size_t factor_count)
     {
-        return factor_count <= static_cast<size_t>(
-            std::numeric_limits<int>::max());
+        return factor_count <= static_cast<size_t>(INT_MAX);
     }
 
     // ZZ 多项式乘法并 mod m
@@ -356,7 +356,7 @@ namespace clpoly{
         int start, int end,   // factors[start..end)
         int parent_idx)       // 在 nodes 中的索引
     {
-        int mid = (start + end) / 2;
+        int mid = start + (end - start) / 2;
 
         // 计算 g = product of factors[start..mid)
         upolynomial_<Zp> g_zp = factors[start];

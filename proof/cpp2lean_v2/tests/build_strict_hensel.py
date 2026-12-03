@@ -1,4 +1,4 @@
-"""Generate strict Hensel step, recursive traversal, and extraction."""
+"""Generate the Strict Hensel pipeline and its opened Pass 8 CFGs."""
 
 from __future__ import annotations
 
@@ -9,6 +9,7 @@ from pathlib import Path
 from textwrap import indent
 
 from build_pass8_corpus import AST_CACHE, emit_total_auxiliary_loop, lower_to_mir
+from lower_hensel_pipeline import generate_pipeline_extension
 from pass8_codegen import emit_mirfunc
 from pass9_refine_gen import LoopTermination
 
@@ -18,6 +19,7 @@ OUT = (
     "StrictHensel.lean"
 )
 DIVMOD_CFG_OUT = OUT.with_name("Pass8HenselDivmod.lean")
+PIPELINE_CFG_OUT = OUT.with_name("Pass8HenselPipeline.lean")
 ROOT = Path(__file__).resolve().parents[3]
 HENSEL_SOURCE = ROOT / "clpoly" / "polynomial_factorize_univar.hh"
 POLY_SOURCE = ROOT / "clpoly" / "basic.hh"
@@ -890,14 +892,6 @@ def {name}_raw_ir (ops : HenselStepRawOps) (tree : HenselLiftTree)
 {LIFT_END}"""
 
 
-def replace_generated_block(source: str, start: str, end: str, body: str) -> str:
-    before, begin_marker, rest = source.partition(start)
-    _, end_marker, after = rest.partition(end)
-    if not (begin_marker and end_marker):
-        raise SystemExit(f"missing strict Hensel section: {start}")
-    return before + body + after
-
-
 def generate_divmod_cfg() -> str:
     """Open the Pass 8 back edges without rewriting the executed statements."""
     parts = emit_hensel_parts("__upoly_divmod_mod")
@@ -995,31 +989,28 @@ def main() -> None:
     validate_cpp_source()
     generated_core = generate_strict_hensel()
     namespace_end = "\nend Generated.StrictHensel\n"
-    extension_marker = "\n/-- Finite topology certificate for the source Hensel tree traversal."
     if not generated_core.endswith(namespace_end):
         raise SystemExit("strict Hensel generator lost its namespace terminator")
 
-    # Other Hensel entries still live in a legacy extension.
-    existing = OUT.read_text()
-    _, marker, extension = existing.partition(extension_marker)
-    if not (marker and extension.endswith(namespace_end)):
-        raise SystemExit(f"malformed strict Hensel extension: {OUT}")
-    extension = replace_generated_block(
-        extension, LIFT_START, LIFT_END, generate_recursive_lift(),
-    )
-    extension = replace_generated_block(
-        extension, EXTRACT_START, EXTRACT_END, generate_extract_factors(),
-    )
-    generated = generated_core.removesuffix(namespace_end) + marker + extension
+    extension, pipeline_cfg = generate_pipeline_extension()
+    extension = (extension.replace("@RECURSIVE_HENSEL_LIFTING@", generate_recursive_lift())
+                 .replace("@HENSEL_FACTOR_EXTRACTION@", generate_extract_factors()))
+    if remaining := re.search(r"@[A-Z_]+@", extension):
+        raise SystemExit(f"unexpanded Hensel lowering: {remaining[0]}")
+    generated = generated_core.removesuffix(namespace_end) + extension + namespace_end
     division_cfg = generate_divmod_cfg()
     if args.check:
-        if existing != generated:
+        if not OUT.exists() or OUT.read_text() != generated:
             raise SystemExit(f"stale generated file: {OUT}")
         if not DIVMOD_CFG_OUT.exists() or DIVMOD_CFG_OUT.read_text() != division_cfg:
             raise SystemExit(f"stale generated file: {DIVMOD_CFG_OUT}")
+        if not PIPELINE_CFG_OUT.exists() or PIPELINE_CFG_OUT.read_text() != pipeline_cfg:
+            raise SystemExit(f"stale generated file: {PIPELINE_CFG_OUT}")
         return
-    OUT.write_text(generated)
-    DIVMOD_CFG_OUT.write_text(division_cfg)
+    for path, contents in ((OUT, generated), (DIVMOD_CFG_OUT, division_cfg),
+                           (PIPELINE_CFG_OUT, pipeline_cfg)):
+        if not path.exists() or path.read_text() != contents:
+            path.write_text(contents)
 
 
 if __name__ == "__main__":

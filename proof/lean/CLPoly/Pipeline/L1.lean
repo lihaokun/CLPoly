@@ -593,6 +593,7 @@ theorem strictHenselTreeBuildStage
         this._p.toNat factors 0 factors.size (getElem output 0 hroot) ∧
       Refinement.StrictHensel.HenselArrayCanonical output ∧
       Refinement.StrictHensel.HenselArrayHOneHead output := by
+  simp only [Refinement.HenselPass8Pipeline.strictTreeRoot_eq_source]
   exact Refinement.__hensel_tree_build_raw_ir_refines this hcfg
     mulProvider factors hfactors hfactorsNonempty hfactorsMonicAfterZero
       hpairwise htwo hfactorFits hfitsInt32
@@ -622,6 +623,8 @@ theorem strictHenselLiftUpolyStage
       Refinement.StrictHensel.HenselLiftEntryCorrect
         Refinement.StrictHensel.concreteDivmodTermination f factors this._p
         aTarget output := by
+  rw [Refinement.HenselPass8Pipeline.strictLift_eq_source _ _ _ _ _ _ _
+    hinvariant.sourceLeading hinvariant.exponent]
   exact Refinement.__hensel_lift_upoly_raw_ir_refines this hcfg
     mulProvider f factors aTarget hinvariant hfactorCount hfactorFits
 

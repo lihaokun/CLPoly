@@ -253,13 +253,18 @@ theorem {theorem_name}
     (left right : SparsePolyZp)
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
-    (hleftNonempty : 0 < left.size) :
+    (hleftNonempty : 0 < left.size) (hrightNonempty : 0 < right.size) :
     ∃ gcd s t,
+      Generated.Pass8HenselPipeline.eeaInitial left right =
+        .ok (Generated.StrictHensel.henselEEAInitialState this._p left right) ∧
       Generated.StrictHensel.__polynomial_GCD_eea_raw_ir
           (StrictHensel.strictHenselEEARawOps this)
           (StrictHensel.strictHenselEEATermination this)
           (Generated.StrictHensel.henselEEAInitialState this._p left right) =
         .ok (gcd, s, t) ∧
+      HenselPass8Pipeline.EEAFiniteRun (StrictHensel.strictHenselEEARawOps this)
+        (Generated.StrictHensel.henselEEAInitialState this._p left right)
+        (gcd, s, t) ∧
       SparsePolyZp.toPoly this._p.toNat gcd =
         SparsePolyZp.toPoly this._p.toNat s *
             SparsePolyZp.toPoly this._p.toNat left +
@@ -274,8 +279,13 @@ theorem {theorem_name}
         GCDMonoid.gcd
           (SparsePolyZp.toPoly this._p.toNat left)
           (SparsePolyZp.toPoly this._p.toNat right) := by
-  exact {proof_theorem} this hcfg left right
+  obtain ⟨gcd, s, t, hrun, hcorrect⟩ := {proof_theorem} this hcfg left right
     hleftCanonical hrightCanonical hleftNonempty
+  have hinitial := HenselPass8Pipeline.eeaInitial_eq_of_canonical this._p
+    (Nat.Prime.two_le (Fact.out : Nat.Prime this._p.toNat))
+    left right hleftCanonical hleftNonempty hrightNonempty
+  exact ⟨gcd, s, t, hinitial, hrun, (HenselPass8Pipeline.strictEEA_iff_finiteRun
+    _ (StrictHensel.strictHenselEEATermination this) _ _).mp hrun, hcorrect⟩
 """
     if contract["kind"] == "strict_hensel_step":
         return f"""/-- Generated public contract for the original C++ `__hensel_step` entry.
@@ -358,9 +368,10 @@ theorem {theorem_name}
       0 factors.size < 2 ^ 31) :
     let tree := StrictHensel.henselTreeBuildTopology 0 factors.size 0
     ∃ output,
-      Generated.StrictHensel.__hensel_tree_build_raw_ir
-          (StrictHensel.strictHenselTreeBuildRawOps this mulProvider)
-          factors this._p = .ok output ∧
+      Generated.Pass8HenselPipeline.treeRoot factors
+          (Generated.Pass8HenselPipeline.treeRun
+            (StrictHensel.strictHenselTreeBuildRawOps this mulProvider) factors) =
+        .ok output ∧
       ∃ hroot : 0 < output.size,
       output.size = tree.nodeCount ∧ tree.rootIndex = 0 ∧
       StrictHensel.liftChildMatches (getElem output 0 hroot).left
@@ -374,13 +385,15 @@ theorem {theorem_name}
         0 factors.size (getElem output 0 hroot) ∧
       StrictHensel.HenselArrayCanonical output ∧
       StrictHensel.HenselArrayHOneHead output := by
+  simp only [← HenselPass8Pipeline.strictTreeRoot_eq_source
+    (StrictHensel.strictHenselTreeBuildRawOps this mulProvider) factors this._p]
   exact {proof_theorem} this hcfg mulProvider factors hfactors
     hfactorsNonempty hfactorsMonicAfterZero hpairwise htwo hfactorFits
       hfitsInt32
 """
     if contract["kind"] == "strict_hensel_lift_upoly":
         return f"""/-- Generated public contract for the original C++
-`__hensel_lift_upoly` entry.  The strict generated L1 program executes target
+`__hensel_lift` entry. The source-derived L1 program executes target
 selection, coefficient adjustment, tree construction, quadratic lifting,
 leaf extraction, and normalization; the L2 trace records every actual stage
 result without an oracle, fallback, or fuel parameter. -/
@@ -394,7 +407,7 @@ theorem {theorem_name}
     (hfactorCount : 2 ≤ factors.size)
     (hfactorFits : factors.size < 2 ^ 31) :
     ∃ output,
-      Generated.StrictHensel.__hensel_lift_upoly_raw_ir
+      Generated.Pass8HenselPipeline.liftBody
           (StrictHensel.strictHenselRawOps
             StrictHensel.concreteDivmodTermination)
           (StrictHensel.strictHenselTreeBuildRawOps this mulProvider)
@@ -404,6 +417,8 @@ theorem {theorem_name}
       StrictHensel.HenselLiftEntryCorrect
         StrictHensel.concreteDivmodTermination f factors this._p aTarget
         output := by
+  rw [← HenselPass8Pipeline.strictLift_eq_source _ _ _ _ _ _ _
+    hinvariant.sourceLeading hinvariant.exponent]
   exact {proof_theorem} this hcfg
     StrictHensel.concreteDivmodTermination mulProvider f factors aTarget
       hinvariant hfactorCount hfactorFits

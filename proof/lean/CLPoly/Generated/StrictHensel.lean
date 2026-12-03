@@ -716,6 +716,10 @@ structure HenselTreeBuildRawOps where
   eea : SparsePolyZp → SparsePolyZp →
     RawExec (SparsePolyZp × SparsePolyZp × SparsePolyZp)
 
+/-- C++ aggregate initialization with `{}`, before the tree stores either child. -/
+def henselTreeZeroNode : HenselNode :=
+  HenselNode.mk (0) (0) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (0) (0)
+
 /-- Exact coefficient representation conversion used by `poly_convert` in
 the C++ tree builder. -/
 def henselTreeZpToZZIR (f : SparsePolyZp) : SparsePolyZZ :=
@@ -797,7 +801,7 @@ def __hensel_tree_build_recursive_raw_ir (ops : HenselTreeBuildRawOps)
         let nodes ←
           if hleft : 2 ≤ mid - start then do
             let child := nodes.size
-            let nodes := nodes.push default
+            let nodes := nodes.push henselTreeZeroNode
             let nodes ← henselTreeSetNodeRawIR nodes parent fun node =>
               { node with left := child.toUInt32.toInt32 }
             __hensel_tree_build_recursive_raw_ir ops factors nodes start mid
@@ -807,7 +811,7 @@ def __hensel_tree_build_recursive_raw_ir (ops : HenselTreeBuildRawOps)
               { node with left := -1 }
         if hright : 2 ≤ stop - mid then do
           let child := nodes.size
-          let nodes := nodes.push default
+          let nodes := nodes.push henselTreeZeroNode
           let nodes ← henselTreeSetNodeRawIR nodes parent fun node =>
             { node with right := child.toUInt32.toInt32 }
           __hensel_tree_build_recursive_raw_ir ops factors nodes mid stop child
@@ -835,7 +839,7 @@ def __hensel_tree_build_raw_ir (ops : HenselTreeBuildRawOps)
     RawExec (Array HenselNode) :=
   if 2 ≤ factors.size then
     if __hensel_factor_count_fits_ir factors.size then
-      __hensel_tree_build_recursive_raw_ir ops factors #[default] 0
+      __hensel_tree_build_recursive_raw_ir ops factors #[henselTreeZeroNode] 0
         factors.size 0
     else .error .arithmeticOverflow
   else .error .assertionFailure

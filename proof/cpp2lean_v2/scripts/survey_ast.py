@@ -31,6 +31,7 @@ import time
 import argparse
 import subprocess
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -98,7 +99,9 @@ if os.path.isdir(_GMP_NIX):
     SYS_INCLUDES.append(f"-I{_GMP_NIX}")
 
 
-def dump_ast_json(func_name: str, timeout: int = 30) -> dict | None:
+def dump_ast_json(
+    func_name: str, timeout: int = 30, *, overload: Callable[[dict], bool] | None = None,
+) -> dict | None:
     """通过 clang++ -ast-dump-filter 拿单个函数的 AST JSON。
 
     filter 是子串匹配，可能命中多个；我们选 name 精确匹配的。
@@ -183,6 +186,12 @@ def dump_ast_json(func_name: str, timeout: int = 30) -> dict | None:
     expanded = []
     for c in exact_named:
         expanded.extend(expand(c))
+
+    if overload is not None:
+        matches = [node for node in expanded if has_body(node) and overload(node)]
+        if len(matches) != 1:
+            raise ValueError(f"{func_name}: expected one matching definition, got {len(matches)}")
+        return matches[0]
 
     # 优先级：
     # 1. 有 mangledName + 有 body（= 已实例化且带实现）

@@ -1,0 +1,395 @@
+
+/-- Finite topology certificate for the source Hensel tree traversal.  It
+contains only concrete array indices and branching shape: in particular it
+contains neither polynomial values nor expected outputs.  Structural
+recursion on this certificate replaces the partial recursion emitted by the
+legacy translator without introducing a fuel counter. -/
+inductive HenselLiftTree where
+  | node (index : Nat) (left right : Option HenselLiftTree)
+deriving Inhabited
+
+def HenselLiftTree.rootIndex : HenselLiftTree → Nat
+  | .node index _ _ => index
+
+noncomputable def HenselLiftTree.nodeCount : HenselLiftTree → Nat :=
+  HenselLiftTree.rec (fun _ _ _ leftCount rightCount =>
+    1 + leftCount + rightCount) 0 (fun _ childCount => childCount)
+
+theorem HenselLiftTree.left_nodeCount_lt (index : Nat)
+    (child : HenselLiftTree) (right : Option HenselLiftTree) :
+    child.nodeCount <
+      (HenselLiftTree.node index (some child) right).nodeCount := by
+  simp [HenselLiftTree.nodeCount]
+  omega
+
+theorem HenselLiftTree.right_nodeCount_lt (index : Nat)
+    (left : Option HenselLiftTree) (child : HenselLiftTree) :
+    child.nodeCount <
+      (HenselLiftTree.node index left (some child)).nodeCount := by
+  simp [HenselLiftTree.nodeCount]
+  omega
+
+/-- Number of internal nodes allocated by the source interval splitter. -/
+def henselTreeInternalNodeCountRawIR : Nat → Nat → Nat
+  | start, stop =>
+      if hlength : 2 ≤ stop - start then
+        let mid := (start + stop) / 2
+        1 + henselTreeInternalNodeCountRawIR start mid +
+          henselTreeInternalNodeCountRawIR mid stop
+      else 0
+termination_by start stop => stop - start
+decreasing_by
+  all_goals omega
+
+/-- Canonical finite traversal topology computed solely from the same source
+interval splits and preorder allocation indices as the tree builder. -/
+def henselTreeBuildTopologyRawIR : Nat → Nat → Nat → HenselLiftTree
+  | start, stop, root =>
+      let mid := (start + stop) / 2
+      let leftCount := henselTreeInternalNodeCountRawIR start mid
+      let left := if 2 ≤ mid - start then
+        some (henselTreeBuildTopologyRawIR start mid (root + 1))
+      else none
+      let right := if 2 ≤ stop - mid then
+        some (henselTreeBuildTopologyRawIR mid stop (root + 1 + leftCount))
+      else none
+      .node root left right
+termination_by start stop root => stop - start
+decreasing_by
+  all_goals omega
+
+@RECURSIVE_HENSEL_LIFTING@
+
+/-- Exact lowering of the quadratic-precision `while (m <= target)` loop in
+C++ `__hensel_lift`.  The natural-number parameters are the nonnegative view
+of the source `ZZ` values; `hm` is erased termination evidence, not fuel.
+Each successful iteration executes the strict tree traversal before replacing
+`m` by `m * m`, exactly as in the source. -/
+def __hensel_lift_loop_raw_ir (ops : HenselStepRawOps)
+    (tree : HenselLiftTree) (f : SparsePolyZZ) (target : Nat) :
+    (m : Nat) → 2 ≤ m → Array HenselNode →
+      RawExec (Array HenselNode × Nat)
+  | m, hm, nodes =>
+      if hcontinue : @PRECISION_GUARD@ then do
+        let nodes ← __hensel_lift_recursive_raw_ir ops tree nodes f (m : Int)
+        __hensel_lift_loop_raw_ir ops tree f target @PRECISION_UPDATE@ (by
+          have hmul := Nat.mul_le_mul_left m hm
+          omega) nodes
+      else
+        .ok (nodes, m)
+termination_by m hm nodes => target + 1 - m
+decreasing_by
+  have hmul := Nat.mul_le_mul_left m hm
+  have hgrow : m < m * m := by omega
+  omega
+
+@HENSEL_FACTOR_EXTRACTION@
+
+/-- Exact lowering of the final leading-coefficient normalization block in
+C++ `__hensel_lift`.  Empty output takes the short-circuit branch.  A
+nonempty output with an empty first polynomial exposes the source `front()`
+precondition as a raw bounds fault, and a failed modular inverse exposes the
+source assertion. -/
+def __hensel_normalize_result_raw_ir
+    (result : Array SparsePolyZZ) (m : ZZ) :
+    RawExec (Array SparsePolyZZ) :=
+  match result[0]? with
+  | none => .ok result
+  | some first =>
+      match first[0]? with
+      | none => .error (.outOfBounds 0 0)
+      | some leading =>
+          if leading.2 != 1 then
+            let inverseRun := ZZ.invert 0 leading.2 m
+            if inverseRun.1 then do
+              let scaled := (_loop___hensel_lift_upoly_3_ir 0 first inverseRun.2).2
+              let normalized ← __upoly_mod_coeff_raw_ir scaled m
+              .ok (result.set! 0 normalized)
+            else
+              .error .assertionFailure
+          else
+            .ok result
+
+def scaleZpCoeffs (f : SparsePolyZp) (coefficient : Zp) : SparsePolyZp :=
+  f.map fun term => (term.1, term.2 * coefficient)
+
+/-- The leading-coefficient baking block executes the Pass 8 range-for on
+factor zero before normalizing it and writing it back. -/
+def __hensel_adjust_first_factor_raw_ir
+    (f : SparsePolyZZ) (factors : Array SparsePolyZp) (p : UInt64) :
+    RawExec (Array SparsePolyZp) :=
+  match f[0]? with
+  | none => .error (.outOfBounds 0 0)
+  | some leading =>
+      match factors[0]? with
+      | none => .error (.outOfBounds 1 0)
+      | some first =>
+          let lcModP := Zp.ofInt leading.2 p
+          let scaled := (_loop___hensel_lift_upoly_1_ir 0 first lcModP).2
+          let adjusted := SparsePolyZp.normalization scaled
+          .ok (factors.set! 0 adjusted)
+
+/-- The `a_target > 0` target branch of C++ `__hensel_lift`, including the
+final subtraction which turns `m < p^a` into `m ≤ target`. -/
+def __hensel_explicit_target_raw_ir (p : UInt64) (aTarget : Int32) :
+    RawExec ZZ :=
+  if aTarget > 0 then
+    .ok ((_loop___hensel_lift_upoly_0_ir 0 1 aTarget p).2 - 1)
+  else
+    .error .assertionFailure
+
+/-- Exact finite lowering of the source range-for computing the squared L2
+coefficient norm. -/
+def __upoly_norm_l2_sq_upoly_raw_ir (f : SparsePolyZZ) : ZZ :=
+  @NORM_FOLD@
+
+/-- Exact source recurrence for `__binomial`.  The remaining-distance measure
+is erased termination evidence and is not an execution fuel parameter. -/
+def __binomial_loop_raw_ir (n k : Nat) : Nat → ZZ → ZZ
+  | i, result =>
+      if i < k then
+        __binomial_loop_raw_ir n k (i + 1)
+          @BINOMIAL_STEP@
+      else result
+termination_by i _ => k - i
+decreasing_by simp_wf; omega
+
+def __binomial_raw_ir (n k : Int64) : ZZ :=
+  if k < 0 || k > n then 0
+  else if k = 0 || k = n then 1
+  else
+    let k := if k > n - k then n - k else k
+    __binomial_loop_raw_ir n.toNatClampNeg k.toNatClampNeg 0 1
+
+/-- One-to-one well-founded lowering of the source Newton loop.  Recursive
+calls occur exactly on the `next < current` branch, so `current.natAbs` is a
+strictly decreasing measure for the positive states reached from the source
+initial estimate. -/
+def __isqrt_ceil_loop_raw_ir (n : Nat) : (current : Nat) → Nat
+  | current =>
+      if hzero : current = 0 then 0
+      else
+        let next := @SQRT_STEP@
+        if hnext : next < current then __isqrt_ceil_loop_raw_ir n next
+        else current
+termination_by current => current
+decreasing_by
+  exact hnext
+
+def __isqrt_ceil_raw_ir (n : ZZ) : ZZ :=
+  if hn : n ≤ 0 then 0
+  else
+    let bits := ZZ.sizeinbase_nat n 2
+    let initial : Nat := 2 ^ ((bits + 1) / 2)
+    let root : ZZ := __isqrt_ceil_loop_raw_ir n.natAbs initial
+    if root * root < n then root + 1 else root
+
+/-- Strict composition of the three helpers called by C++
+`__mignotte_bound`. -/
+def __mignotte_bound_upoly_raw_ir (f : SparsePolyZZ) : RawExec ZZ :=
+  match f[0]? with
+  | none => .error .assertionFailure
+  | some leading =>
+      let n : Int64 := Int64.ofInt leading.1.deg
+      let binomial := __binomial_raw_ir n (n / 2)
+      let normSquare := __upoly_norm_l2_sq_upoly_raw_ir f
+      let norm := __isqrt_ceil_raw_ir normSquare
+      .ok (binomial * norm)
+
+/-- Concrete mutable state of the source extended-Euclidean loop used by
+`__hensel_tree_build_recursive`. -/
+structure HenselEEAState where
+  r0 : SparsePolyZp
+  r1 : SparsePolyZp
+  s0 : SparsePolyZp
+  s1 : SparsePolyZp
+  t0 : SparsePolyZp
+  t1 : SparsePolyZp
+
+/-- The one still-unexpanded C++ operation at this boundary is `pair_vec_div`
+with both quotient and remainder outputs.  This interface carries an
+executable raw call only; it contains no expected EEA result or L2 fact. -/
+structure HenselEEARawOps where
+  divmod : SparsePolyZp → SparsePolyZp →
+    RawExec (SparsePolyZp × SparsePolyZp)
+  inverse : Zp → RawExec Zp
+  scaleNormalize : Zp → SparsePolyZp → RawExec SparsePolyZp
+
+def henselEEAScaleNormalize (coefficient : Zp)
+    (f : SparsePolyZp) : SparsePolyZp :=
+  SparsePolyZp.normalization (scaleZpCoeffs f coefficient)
+
+@EEA_NEXT@
+
+/-- Well-founded evidence for the actual EEA state transition.  The decrease
+must hold for every successful result of the concrete raw division call, so
+it cannot select a convenient quotient or remainder. -/
+structure HenselEEATermination (ops : HenselEEARawOps) where
+  measure : HenselEEAState → Nat
+  decreases : ∀ state quotient remainder,
+    ¬ state.r1.isEmpty = true →
+    ops.divmod state.r0 state.r1 = .ok (quotient, remainder) →
+    measure (henselEEANextState state quotient remainder) < measure state
+
+/-- Strict well-founded lowering of C++ `polynomial_GCD(F,G,s,t)` over Zp.
+It executes the concrete quotient/remainder call at each iteration and then
+performs the source `q*s`, subtraction, normalization and six assignments in
+order.  The final three inverse-scalings implement source monicization. -/
+def __polynomial_GCD_eea_raw_ir (ops : HenselEEARawOps)
+    (termination : HenselEEATermination ops) :
+    HenselEEAState → RawExec (SparsePolyZp × SparsePolyZp × SparsePolyZp)
+  | state =>
+      if hdone : state.r1.isEmpty then
+        match state.r0[0]? with
+        | none => .error .assertionFailure
+        | some leading =>
+            match ops.inverse leading.2 with
+            | .error fault => .error fault
+            | .ok inverse => do
+                let gcd ← ops.scaleNormalize inverse state.r0
+                let s ← ops.scaleNormalize inverse state.s0
+                let t ← ops.scaleNormalize inverse state.t0
+                return (gcd, s, t)
+      else
+        match hrun : ops.divmod state.r0 state.r1 with
+        | .error fault => .error fault
+        | .ok qr =>
+            __polynomial_GCD_eea_raw_ir ops termination
+              (henselEEANextState state qr.1 qr.2)
+termination_by state => termination.measure state
+decreasing_by
+  exact termination.decreases state qr.1 qr.2 hdone hrun
+
+def henselEEAInitialState (p : UInt64)
+    (left right : SparsePolyZp) : HenselEEAState :=
+  let one : SparsePolyZp := #[(UMonomial.mk 0, Zp.ofUInt64 1 p)]
+  { r0 := left, r1 := right, s0 := one, s1 := #[], t0 := #[], t1 := one }
+
+/-- Executable operations used by the source Hensel-tree constructor.  These
+are raw calls only: no field contains an expected product, gcd, tree, or L2
+result. -/
+structure HenselTreeBuildRawOps where
+  mul : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
+  eea : SparsePolyZp → SparsePolyZp →
+    RawExec (SparsePolyZp × SparsePolyZp × SparsePolyZp)
+
+/-- C++ aggregate initialization with `{}`, before the tree stores either child. -/
+def henselTreeZeroNode : HenselNode :=
+  @TREE_NODE_INIT@
+
+/-- Exact coefficient representation conversion used by `poly_convert` in
+the C++ tree builder. -/
+def henselTreeZpToZZIR (f : SparsePolyZp) : SparsePolyZZ :=
+  f.map fun term => (term.1, (term.2.val.toNat : Int))
+
+/-- The two source product loops, with the current index and accumulator made
+explicit.  The distance to `stop` is the well-founded measure; it is not an
+execution fuel. -/
+def henselTreeProductLoopRawIR (ops : HenselTreeBuildRawOps)
+    (factors : Array SparsePolyZp) (stop : Nat) :
+    Nat → SparsePolyZp → RawExec SparsePolyZp
+  | index, product =>
+      if hmore : index < stop then
+        match factors[index]? with
+        | none => .error (.outOfBounds factors.size index)
+        | some factor => do
+            let next ← ops.mul product factor
+            henselTreeProductLoopRawIR ops factors stop (index + 1) next
+      else .ok product
+termination_by index _ => stop - index
+decreasing_by simp_wf; omega
+
+def henselTreeProductRangeRawIR (ops : HenselTreeBuildRawOps)
+    (factors : Array SparsePolyZp) (start stop : Nat) :
+    RawExec SparsePolyZp :=
+  if hnonempty : start < stop then
+    match factors[start]? with
+    | none => .error (.outOfBounds factors.size start)
+    | some first =>
+        henselTreeProductLoopRawIR ops factors stop (start + 1) first
+  else .error .assertionFailure
+
+def henselTreeSetNodeRawIR (nodes : Array HenselNode) (index : Nat)
+    (update : HenselNode → HenselNode) : RawExec (Array HenselNode) :=
+  match nodes[index]? with
+  | none => .error (.outOfBounds nodes.size index)
+  | some node => .ok (nodes.set! index (update node))
+
+/-- The six consecutive writes to the current C++ tree node. -/
+def henselTreeStoreNodeRawIR (nodes : Array HenselNode) (index : Nat)
+    (g h s t : SparsePolyZp) (start stop : Nat) :
+    RawExec (Array HenselNode) := do
+@TREE_NODE_WRITES@
+
+theorem henselTreeMidpoint_gt_start (start stop : Nat)
+    (hlength : 2 ≤ stop - start) :
+    start < (start + stop) / 2 := by omega
+
+theorem henselTreeMidpoint_lt_stop (start stop : Nat)
+    (hlength : 2 ≤ stop - start) :
+    (start + stop) / 2 < stop := by omega
+
+/-- Strict well-founded lowering of `__hensel_tree_build_recursive`.  Every
+recursive call operates on a proper subinterval.  Child nodes are appended
+and visited left before right exactly as in the source. -/
+def __hensel_tree_build_recursive_raw_ir (ops : HenselTreeBuildRawOps)
+    (factors : Array SparsePolyZp) :
+    (nodes : Array HenselNode) → (start stop parent : Nat) →
+      RawExec (Array HenselNode)
+  | nodes, start, stop, parent =>
+      if hlength : 2 ≤ stop - start then do
+@TREE_ENTRY_BODY@
+@TREE_CHILDREN@
+      else .error .assertionFailure
+termination_by _ start stop _ => stop - start
+decreasing_by
+  · have := henselTreeMidpoint_lt_stop start stop hlength
+    omega
+  · have := henselTreeMidpoint_gt_start start stop hlength
+    omega
+
+/-- Exact lowering of the source guard protecting every `size_t` to `int`
+conversion used by the Hensel topology. -/
+def __hensel_factor_count_fits_ir (factorCount : Nat) : Bool :=
+  factorCount < 2 ^ 31
+
+/-- Strict entry lowering: assert at least two factors, check that every
+source `int` topology index is representable, allocate the root, then execute
+the well-founded recursive source builder. -/
+def __hensel_tree_build_raw_ir (ops : HenselTreeBuildRawOps)
+    (factors : Array SparsePolyZp) (p : UInt64) :
+    RawExec (Array HenselNode) :=
+@TREE_ROOT_BODY@
+
+/-- Exact source selection of the lifting threshold.  The zero exponent uses
+the Mignotte bound and absolute leading coefficient; a positive exponent uses
+the explicit `p^a - 1` loop.  Negative exponents violate the source contract
+and are exposed as a raw assertion fault. -/
+def __hensel_lift_target_raw_ir (f : SparsePolyZZ) (p : UInt64)
+    (aTarget : Int32) : RawExec ZZ :=
+  if aTarget = 0 then do
+    let bound ← __mignotte_bound_upoly_raw_ir f
+    match f[0]? with
+    | none => .error (.outOfBounds 0 0)
+    | some leading => .ok (2 * Int.natAbs leading.2 * bound)
+  else
+    __hensel_explicit_target_raw_ir p aTarget
+
+/-- Strict end-to-end lowering of C++ `__hensel_lift_upoly_ir`.  The finite
+control tree is computed internally from the same interval split and preorder
+allocation scheme as the preceding builder; callers cannot supply an oracle.
+All observable outputs are obtained by executing, in source order, target
+selection, leading-coefficient adjustment, tree construction, quadratic
+lifting, leaf extraction, and final normalization. -/
+def __hensel_lift_upoly_raw_ir (stepOps : HenselStepRawOps)
+    (treeOps : HenselTreeBuildRawOps)
+    (f : SparsePolyZZ) (factors : Array SparsePolyZp) (p : UInt64)
+    (aTarget : Int32) (hp : 2 ≤ p.toNat) :
+    RawExec (Array SparsePolyZZ × ZZ) := do
+  if 2 ≤ factors.size then pure () else .error .assertionFailure
+  if __hensel_factor_count_fits_ir factors.size then pure ()
+  else .error .arithmeticOverflow
+  let tree := henselTreeBuildTopologyRawIR 0 factors.size 0
+@LIFT_ENTRY_BODY@
+  else
+    .error .assertionFailure

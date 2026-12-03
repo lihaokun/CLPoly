@@ -12394,9 +12394,9 @@ theorem HenselTreeArrayFrame.canonical_of_size_eq
     rw [hsame]
     exact hbefore index hindexBefore
 
-theorem HenselArrayCanonical.push_default
+theorem HenselArrayCanonical.push_source_node
     {nodes : Array HenselNode} (hnodes : HenselArrayCanonical nodes) :
-    HenselArrayCanonical (nodes.push default) := by
+    HenselArrayCanonical (nodes.push Generated.StrictHensel.henselTreeZeroNode) := by
   intro index hindex
   by_cases hbefore : index < nodes.size
   · simpa only [Array.getElem_push, hbefore, ↓reduceDIte] using
@@ -12409,8 +12409,8 @@ theorem HenselArrayCanonical.push_default
       StrictPolynomialMod.SparsePolyZZCanonical (#[] : SparsePolyZZ)
     simp [StrictPolynomialMod.SparsePolyZZCanonical]
 
-theorem HenselArrayCanonical.singleton_default :
-    HenselArrayCanonical #[default] := by
+theorem HenselArrayCanonical.singleton_source_node :
+    HenselArrayCanonical #[Generated.StrictHensel.henselTreeZeroNode] := by
   intro index hindex
   have heq : index = 0 := by simpa using hindex
   subst index
@@ -13527,7 +13527,7 @@ theorem henselTreeStoreNodeRawIR_frame_current
 
 theorem henselTreeArrayFrame_push (nodes : Array HenselNode)
     (current : Nat) :
-    HenselTreeArrayFrame nodes (nodes.push default) current := by
+    HenselTreeArrayFrame nodes (nodes.push Generated.StrictHensel.henselTreeZeroNode) current := by
   refine ⟨by simp, ?_⟩
   intro index hne hbefore hafter
   simp only [Array.getElem_push, hbefore, ↓reduceDIte]
@@ -13626,7 +13626,7 @@ theorem strictHenselTreeBuildRecursiveRawIR_succeeds
   by_cases hleft : 2 ≤ (start + stop) / 2 - start
   · rw [dif_pos hleft]
     let child := stored.size
-    let pushed := stored.push default
+    let pushed := stored.push Generated.StrictHensel.henselTreeZeroNode
     have hframePushed : HenselTreeArrayFrame nodes pushed parent :=
       hstoredFrame.trans (henselTreeArrayFrame_push stored parent)
     have hparentPushed : parent < pushed.size := by
@@ -13649,7 +13649,7 @@ theorem strictHenselTreeBuildRecursiveRawIR_succeeds
       hleftReadyAlgebra.trans (by simpa [hpushedParent] using
         (HenselTreeNodeAlgebraEq.refl stored[parent]))
     have hpushedCanonical : HenselArrayCanonical pushed :=
-      hstoredArrayCanonical.push_default
+      hstoredArrayCanonical.push_source_node
     have hleftReadyCanonical : HenselArrayCanonical leftReady :=
       hleftReadyFrame.canonical_of_size_eq hleftReadySize hpushedCanonical
         hleftReadyParent (hstoredCanonical.of_algebraEq hleftReadyStored)
@@ -13697,7 +13697,7 @@ theorem strictHenselTreeBuildRecursiveRawIR_succeeds
     by_cases hright : 2 ≤ stop - (start + stop) / 2
     · rw [dif_pos hright]
       let rightChild := afterLeft.size
-      let rightPushed := afterLeft.push default
+      let rightPushed := afterLeft.push Generated.StrictHensel.henselTreeZeroNode
       have hframeRightPushed : HenselTreeArrayFrame nodes rightPushed parent :=
         hframeAfterLeft.trans (henselTreeArrayFrame_push afterLeft parent)
       have hparentRightPushed : parent < rightPushed.size := by
@@ -13723,7 +13723,7 @@ theorem strictHenselTreeBuildRecursiveRawIR_succeeds
           ((HenselTreeNodeAlgebraEq.of_eq hrightPushedParent).trans
             hafterLeftStored)
       have hrightPushedCanonical : HenselArrayCanonical rightPushed :=
-        hafterLeftCanonical.push_default
+        hafterLeftCanonical.push_source_node
       have hrightReadyCanonical : HenselArrayCanonical rightReady :=
         hrightReadyFrame.canonical_of_size_eq hrightReadySize
           hrightPushedCanonical hrightReadyParent
@@ -13947,7 +13947,7 @@ theorem strictHenselTreeBuildRecursiveRawIR_succeeds
     by_cases hright : 2 ≤ stop - (start + stop) / 2
     · rw [dif_pos hright]
       let child := afterLeft.size
-      let pushed := afterLeft.push default
+      let pushed := afterLeft.push Generated.StrictHensel.henselTreeZeroNode
       have hframePushed : HenselTreeArrayFrame nodes pushed parent :=
         hframeAfterLeft.trans (henselTreeArrayFrame_push afterLeft parent)
       have hparentPushed : parent < pushed.size := by
@@ -13973,7 +13973,7 @@ theorem strictHenselTreeBuildRecursiveRawIR_succeeds
           ((HenselTreeNodeAlgebraEq.of_eq hpushedParent).trans
             hafterLeftStored)
       have hpushedCanonical : HenselArrayCanonical pushed :=
-        hafterLeftCanonical.push_default
+        hafterLeftCanonical.push_source_node
       have hrightReadyCanonical : HenselArrayCanonical rightReady :=
         hrightReadyFrame.canonical_of_size_eq hrightReadySizeEq
           hpushedCanonical hrightReadyParent
@@ -14151,9 +14151,9 @@ theorem strictHenselTreeBuildRawIR_succeeds
   norm_num at hfactorFits
   rcases strictHenselTreeBuildRecursiveRawIR_succeeds this hcfg
       mulProvider factors hfactors hfactorsNonempty hfactorsMonicAfterZero
-      #[default] 0 factors.size
+      #[Generated.StrictHensel.henselTreeZeroNode] 0 factors.size
       0 (by simpa using htwo) (by simp) (by simp) (by simp)
-      HenselArrayCanonical.singleton_default with
+      HenselArrayCanonical.singleton_source_node with
     ⟨output, hrun, hframe, hrootBound, hsizeExact, hrootTopology,
       hrootInvariant, hrawCertificate, hsemanticCertificate, hcanonical⟩
   refine ⟨output, ?_, by simpa using hframe.1⟩
@@ -14186,9 +14186,9 @@ theorem strictHenselTreeBuildRawIR_refines_gcd
   norm_num at hfactorFits
   rcases strictHenselTreeBuildRecursiveRawIR_succeeds this hcfg
       mulProvider factors hfactors hfactorsNonempty hfactorsMonicAfterZero
-      #[default] 0 factors.size
+      #[Generated.StrictHensel.henselTreeZeroNode] 0 factors.size
       0 (by simpa using htwo) (by simp) (by simp) (by simp)
-      HenselArrayCanonical.singleton_default with
+      HenselArrayCanonical.singleton_source_node with
     ⟨output, hrun, hframe, hrootBound, hsizeExact, htopology, hinvariant,
       hrawCertificate, hsemanticCertificate, hcanonical⟩
   have hroot : 0 < output.size := by simpa using hframe.1
@@ -14227,9 +14227,9 @@ theorem strictHenselTreeBuildRawIR_refines_topology_size
   norm_num at hfactorFits
   rcases strictHenselTreeBuildRecursiveRawIR_succeeds this hcfg
       mulProvider factors hfactors hfactorsNonempty hfactorsMonicAfterZero
-      #[default] 0 factors.size
+      #[Generated.StrictHensel.henselTreeZeroNode] 0 factors.size
       0 (by simpa using htwo) (by simp) (by simp) (by simp)
-      HenselArrayCanonical.singleton_default with
+      HenselArrayCanonical.singleton_source_node with
     ⟨output, hrun, hframe, hrootBound, hsizeExact, hrawTopology, hinvariant,
       hrawCertificate, hsemanticCertificate, hcanonical⟩
   have hcount := henselTreeInternalNodeCount_eq 0 factors.size
@@ -14351,9 +14351,9 @@ theorem strictHenselTreeBuildRawIR_refines_topology_root
   norm_num at hfactorFits
   rcases strictHenselTreeBuildRecursiveRawIR_succeeds this hcfg
       mulProvider factors hfactors hfactorsNonempty hfactorsMonicAfterZero
-      #[default] 0 factors.size
+      #[Generated.StrictHensel.henselTreeZeroNode] 0 factors.size
       0 (by simpa using htwo) (by simp) (by simp) (by simp)
-      HenselArrayCanonical.singleton_default with
+      HenselArrayCanonical.singleton_source_node with
     ⟨output, hrun, hframe, hrootBound, hsizeExact, hrawTopology,
       hgcdInvariant, hrawCertificate, hsemanticCertificate,
       hbuilderCanonical⟩

@@ -964,11 +964,11 @@ REFINEMENT_MAP = {
         "l2_import": "CLPoly.Algorithm.Hensel",
         "refinement_file": "Hensel",
         "result_kind": "predicate",
-        "cpp_source": "clpoly/polynomial.hh",
+        "cpp_source": "clpoly/polynomial_gcd.hh",
         "doc": "extended Euclidean polynomial GCD used by Hensel tree construction",
         "verified_contract": {
             "theorem_name": "__polynomial_GCD_eea_raw_ir_refines_gcd",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictHensel."
                 "strictHenselEEAEntryIR_refines_gcd"
@@ -1038,7 +1038,7 @@ REFINEMENT_MAP = {
         "doc": "construct the concrete Hensel tree in preorder",
         "verified_contract": {
             "theorem_name": "__hensel_tree_build_raw_ir_refines",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictHensel."
                 "strictHenselTreeBuildRawIR_refines_topology_root"
@@ -1056,7 +1056,7 @@ REFINEMENT_MAP = {
         "doc": "complete quadratic Hensel lift over integer polynomials",
         "verified_contract": {
             "theorem_name": "__hensel_lift_upoly_raw_ir_refines",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictHensel."
                 "__hensel_lift_upoly_raw_ir_refines"

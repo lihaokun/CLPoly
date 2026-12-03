@@ -414,35 +414,48 @@ termination_by start stop root => stop - start
 decreasing_by
   all_goals omega
 
-/-- Exact strict lowering of C++ `__hensel_lift_recursive` on a certified
-finite tree.  The program executes and stores the concrete Hensel step before
-visiting the left child.  After the left traversal it re-reads the parent
-node before selecting the right target, matching the two source `nodes[idx]`
-reads rather than retaining a proof-side copy.
+-- BEGIN Pass 8 recursive Hensel lifting
+/-- Pass 8 recursive lifting with checked lookups and a finite termination
+witness. The updated array determines both recursive calls. -/
+def liftRecursiveAt (ops : HenselStepRawOps) (tree : HenselLiftTree)
+    (nodes : Array HenselNode) (index : Nat) (target : SparsePolyZZ) (m : ZZ) :
+    RawExec (Array HenselNode) :=
+  match tree with
+  | .node _ left right => do
+    let some node := nodes[index]? | .error (.outOfBounds 0 index)
+    let liftedNode ← __hensel_step_raw_ir ops node target m
+    let nodes_1 := nodes.set! index liftedNode
+    let some lifted := nodes_1[index]? | .error (.outOfBounds 0 index)
+    let leftResult : RawExec (Array HenselNode) :=
+      if lifted.left != (- (1 : Int32)) then
+        match left with
+        | none => .error .assertionFailure
+        | some child => liftRecursiveAt ops child nodes_1 (((lifted.left).toInt64.toUInt64).toNat) lifted.g m
+      else
+        match left with
+        | none => .ok nodes_1
+        | some _ => .error .assertionFailure
+    let nodes_3 ← leftResult
+    let some parent := nodes_3[index]? | .error (.outOfBounds 0 index)
+    if parent.right != (- (1 : Int32)) then
+      match right with
+      | none => .error .assertionFailure
+      | some child => liftRecursiveAt ops child nodes_3 (((parent.right).toInt64.toUInt64).toNat) parent.h m
+    else
+      match right with
+      | none => .ok nodes_3
+      | some _ => .error .assertionFailure
+termination_by tree.nodeCount
+decreasing_by
+  all_goals first
+    | exact HenselLiftTree.left_nodeCount_lt _ _ _
+    | exact HenselLiftTree.right_nodeCount_lt _ _ _
 
-Out-of-bounds accesses remain explicit raw faults.  Agreement between the
-certificate and the source `left/right == -1` branches is a refinement
-precondition proved outside this generated program. -/
-def __hensel_lift_recursive_raw_ir (ops : HenselStepRawOps) :
-    HenselLiftTree → Array HenselNode → SparsePolyZZ → ZZ →
-      RawExec (Array HenselNode)
-  | .node index left right, nodes, target, m => do
-      match nodes[index]? with
-      | none => .error (.outOfBounds 0 index)
-      | some node =>
-          let lifted ← __hensel_step_raw_ir ops node target m
-          let nodes := nodes.set! index lifted
-          let nodes ← match left with
-            | none => .ok nodes
-            | some child =>
-                __hensel_lift_recursive_raw_ir ops child nodes lifted.g m
-          match nodes[index]? with
-          | none => .error (.outOfBounds 0 index)
-          | some parent =>
-              match right with
-              | none => .ok nodes
-              | some child =>
-                  __hensel_lift_recursive_raw_ir ops child nodes parent.h m
+def __hensel_lift_recursive_raw_ir (ops : HenselStepRawOps) (tree : HenselLiftTree)
+    (nodes : Array HenselNode) (target : SparsePolyZZ) (m : ZZ) :
+    RawExec (Array HenselNode) :=
+  liftRecursiveAt ops tree nodes tree.rootIndex target m
+-- END Pass 8 recursive Hensel lifting
 
 /-- Exact lowering of the quadratic-precision `while (m <= target)` loop in
 C++ `__hensel_lift`.  The natural-number parameters are the nonnegative view

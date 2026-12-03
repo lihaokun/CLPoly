@@ -995,7 +995,7 @@ REFINEMENT_MAP = {
         },
     },
     "__hensel_lift_recursive": {
-        "l1_name": "__hensel_lift_recursive_raw_ir",
+        "l1_name": "liftRecursiveAt",
         "l2_name": "HenselLiftRecursiveCorrect",
         "l2_call": (
             "HenselLiftRecursiveCorrect termination m tree nodes target output"
@@ -1008,10 +1008,7 @@ REFINEMENT_MAP = {
         "verified_contract": {
             "theorem_name": "__hensel_lift_recursive_raw_ir_refines",
             "proof_import": "CLPoly.Refinement.Hensel",
-            "proof_theorem": (
-                "Refinement.StrictHensel."
-                "__hensel_lift_recursive_raw_ir_refines"
-            ),
+            "proof_theorem": "Refinement.StrictHensel.henselLiftRecursiveAt_refines",
             "kind": "strict_hensel_lift_recursive",
         },
     },

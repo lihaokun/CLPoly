@@ -246,21 +246,23 @@ theorem __hensel_step_raw_ir_refines
 
 /-- Generated public contract for the original C++
 `__hensel_lift_recursive` entry.  The executable side performs the exact
-top-down raw tree traversal with structural well-founded recursion; its
-semantic trace proves every concrete node update is a quadratic Hensel step. -/
+Pass 8 traversal from the source index. The finite witness proves descent;
+the semantic trace proves every concrete node update is a quadratic Hensel step. -/
 theorem __hensel_lift_recursive_raw_ir_refines
     (tree : Generated.StrictHensel.HenselLiftTree)
-    (nodes : Array HenselNode) (target : SparsePolyZZ) (m : Nat)
+    (nodes : Array HenselNode) (idx : Int32) (target : SparsePolyZZ) (m : Nat)
+    (hroot : idx.toInt = (tree.rootIndex : Int))
     (hinvariant : StrictHensel.HenselLiftRecursiveRefinementInvariant
       StrictHensel.concreteDivmodTermination tree nodes target m) :
     ∃ output,
-      Generated.StrictHensel.__hensel_lift_recursive_raw_ir
+      Generated.StrictHensel.liftRecursiveAt
           (StrictHensel.strictHenselRawOps
             StrictHensel.concreteDivmodTermination)
-          tree nodes target (m : Int) = .ok output ∧
+          tree nodes idx.toInt64.toUInt64.toNat target (m : Int) = .ok output ∧
       StrictHensel.HenselLiftRecursiveCorrect
         StrictHensel.concreteDivmodTermination m tree nodes target output := by
-  exact Refinement.StrictHensel.__hensel_lift_recursive_raw_ir_refines StrictHensel.concreteDivmodTermination tree nodes target m hinvariant
+  exact Refinement.StrictHensel.henselLiftRecursiveAt_refines StrictHensel.concreteDivmodTermination tree nodes idx target m
+    hroot hinvariant
 
 /-- Generated public contract for the original C++
 `__hensel_extract_factors` entry.  The executable side performs the exact

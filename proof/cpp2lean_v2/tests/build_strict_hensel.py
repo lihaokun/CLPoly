@@ -1,4 +1,4 @@
-"""Generate strict Hensel step and Pass 8 factor-extraction control flow."""
+"""Generate strict Hensel step, recursive traversal, and extraction."""
 
 from __future__ import annotations
 
@@ -22,6 +22,8 @@ HENSEL_SOURCE = ROOT / "clpoly" / "polynomial_factorize_univar.hh"
 POLY_SOURCE = ROOT / "clpoly" / "basic.hh"
 EXTRACT_START = "-- BEGIN Pass 8 Hensel factor extraction"
 EXTRACT_END = "-- END Pass 8 Hensel factor extraction"
+LIFT_START = "-- BEGIN Pass 8 recursive Hensel lifting"
+LIFT_END = "-- END Pass 8 recursive Hensel lifting"
 
 
 def validate_cpp_source() -> None:
@@ -467,6 +469,103 @@ def {name}_raw_ir (tree : HenselLiftTree) (nodes : Array HenselNode)
 {EXTRACT_END}"""
 
 
+def generate_recursive_lift() -> str:
+    name = "__hensel_lift_recursive"
+    root = lower_to_mir(json.loads((AST_CACHE / f"{name}.json").read_text()))
+    if root.aux_defs:
+        raise ValueError("unexpected Pass 8 auxiliaries for recursive Hensel lifting")
+    emitted = emit_mirfunc(
+        root, func_instances={name: {root.instance_suffix}, "__hensel_step": {"upoly"}},
+    )
+    statements = "\n".join(
+        line for line in emitted.splitlines() if not line.lstrip().startswith("-- ")
+    )
+    index = "((idx).toInt64.toUInt64).toNat"
+
+    def read(array: str) -> str:
+        return f"({array}[{index}]!)"
+
+    # Collapse repeated, immutable reads at each program point to one checked
+    # read. Verify the step call and store before reordering the CFG blocks.
+    header = (
+        f"partial def {name}_upoly_ir (nodes : Array HenselNode) (idx : Int32) "
+        "(target : SparsePolyZZ) (m : ZZ) : Array HenselNode :=\n"
+        "  let bb_6 := fun nodes_5 =>\n    nodes_5\n"
+        "  let bb_3 := fun idx m nodes_3 =>\n"
+    )
+    store = (
+        "\n  let nodes_1 : Array HenselNode := "
+        f"(Array.set! nodes (((idx).toInt64.toUInt64)).toNat "
+        f"(__hensel_step_upoly_ir {read('nodes')} target m))\n"
+    )
+    prefix, separator, left_code = statements.partition(store)
+    if not separator or not prefix.startswith(header):
+        raise ValueError("unexpected Pass 8 recursive Hensel lifting CFG")
+
+    def lower_branch(source: str, array: str, node: str, side: str,
+                     result: str, continuation: str) -> str:
+        lookup = re.escape(read(array))
+        branch = re.fullmatch(
+            rf" *if \((?P<field>{lookup}\.\w+) != (?P<sentinel>[^\n]+)\) then\n"
+            rf" *let {result} : Array HenselNode := \({name}_upoly_ir {array} "
+            rf"(?P=field) (?P<target>{lookup}\.\w+) m\)\n"
+            rf" *{continuation} {result}\n *else\n *{continuation} {array}",
+            source,
+        )
+        if branch is None:
+            raise ValueError(f"unexpected Pass 8 recursive Hensel lifting {side} branch")
+        field = branch["field"].replace(read(array), node)
+        target = branch["target"].replace(read(array), node)
+        child_index = index.replace("(idx)", f"({field})")
+        return f"""if {field} != {branch['sentinel']} then
+  match {side} with
+  | none => .error .assertionFailure
+  | some child => liftRecursiveAt ops child {array} ({child_index}) {target} m
+else
+  match {side} with
+  | none => .ok {array}
+  | some _ => .error .assertionFailure"""
+
+    left = lower_branch(left_code, "nodes_1", "lifted", "left", "nodes_2", "bb_3 idx m")
+    right = lower_branch(prefix[len(header):], "nodes_3", "parent", "right", "nodes_4", "bb_6")
+    return f"""{LIFT_START}
+/-- Pass 8 recursive lifting with checked lookups and a finite termination
+witness. The updated array determines both recursive calls. -/
+def liftRecursiveAt (ops : HenselStepRawOps) (tree : HenselLiftTree)
+    (nodes : Array HenselNode) (index : Nat) (target : SparsePolyZZ) (m : ZZ) :
+    RawExec (Array HenselNode) :=
+  match tree with
+  | .node _ left right => do
+    let some node := nodes[index]? | .error (.outOfBounds 0 index)
+    let liftedNode ← __hensel_step_raw_ir ops node target m
+    let nodes_1 := nodes.set! index liftedNode
+    let some lifted := nodes_1[index]? | .error (.outOfBounds 0 index)
+    let leftResult : RawExec (Array HenselNode) :=
+{indent(left, "      ")}
+    let nodes_3 ← leftResult
+    let some parent := nodes_3[index]? | .error (.outOfBounds 0 index)
+{indent(right, "    ")}
+termination_by tree.nodeCount
+decreasing_by
+  all_goals first
+    | exact HenselLiftTree.left_nodeCount_lt _ _ _
+    | exact HenselLiftTree.right_nodeCount_lt _ _ _
+
+def {name}_raw_ir (ops : HenselStepRawOps) (tree : HenselLiftTree)
+    (nodes : Array HenselNode) (target : SparsePolyZZ) (m : ZZ) :
+    RawExec (Array HenselNode) :=
+  liftRecursiveAt ops tree nodes tree.rootIndex target m
+{LIFT_END}"""
+
+
+def replace_generated_block(source: str, start: str, end: str, body: str) -> str:
+    before, begin_marker, rest = source.partition(start)
+    _, end_marker, after = rest.partition(end)
+    if not (begin_marker and end_marker):
+        raise SystemExit(f"missing strict Hensel section: {start}")
+    return before + body + after
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -478,18 +577,18 @@ def main() -> None:
     if not generated_core.endswith(namespace_end):
         raise SystemExit("strict Hensel generator lost its namespace terminator")
 
-    # Other Hensel entries still live in a legacy extension. Preserve those
-    # entries, but regenerate the entire extraction section from Pass 8.
+    # Other Hensel entries still live in a legacy extension.
     existing = OUT.read_text()
     _, marker, extension = existing.partition(extension_marker)
-    before_extract, start, rest = extension.partition(EXTRACT_START)
-    _, end, after_extract = rest.partition(EXTRACT_END)
-    if not (marker and start and end and after_extract.endswith(namespace_end)):
+    if not (marker and extension.endswith(namespace_end)):
         raise SystemExit(f"malformed strict Hensel extension: {OUT}")
-    generated = (
-        generated_core.removesuffix(namespace_end) + marker + before_extract
-        + generate_extract_factors() + after_extract
+    extension = replace_generated_block(
+        extension, LIFT_START, LIFT_END, generate_recursive_lift(),
     )
+    extension = replace_generated_block(
+        extension, EXTRACT_START, EXTRACT_END, generate_extract_factors(),
+    )
+    generated = generated_core.removesuffix(namespace_end) + marker + extension
     if args.check:
         if existing != generated:
             raise SystemExit(f"stale generated file: {OUT}")

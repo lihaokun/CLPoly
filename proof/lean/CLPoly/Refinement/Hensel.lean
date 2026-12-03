@@ -4550,6 +4550,13 @@ def liftChildMatches (field : Int32) :
   | none => field = -1
   | some child => field.toInt = child.rootIndex
 
+private theorem henselIndex_of_toInt_eq (index : Int32) (n : Nat)
+    (hindex : index.toInt = (n : Int)) :
+    index.toInt64.toUInt64.toNat = n := by
+  have hnonneg : 0 ≤ index.toInt64 := Int64.le_iff_toInt_le.mpr (by simp [hindex])
+  rw [Int64.toNat_toUInt64_of_le hnonneg, Int32.toNatClampNeg_toInt64,
+    ← Int32.toNat_toInt, hindex, Int.toNat_natCast]
+
 /-- The exact generated Hensel step updates only `g`, `h`, `s`, and `t`.
 Consequently every successful raw execution preserves the two source child
 indices and leaf interval fields. -/
@@ -5044,39 +5051,87 @@ noncomputable def HenselLiftRecursiveExecutionInvariant
     (fun _ _ _ => True)
     (fun _ childInvariant => childInvariant)
 
-/-- Source-level composition rule for one recursive node.  Splitting the four
-concrete left/right branch combinations keeps the proof independent of any L2
-semantics and exposes exactly the generated monadic control flow. -/
+private theorem henselLiftRecursive_branch_of_match
+    (ops : Generated.StrictHensel.HenselStepRawOps)
+    (nodes : Array HenselNode) (target : SparsePolyZZ) (m : ZZ)
+    (field : Int32) (witness : Option Generated.StrictHensel.HenselLiftTree) :
+    liftChildMatches field witness →
+    (if field != -1 then
+      match witness with
+      | none => (.error .assertionFailure : RawExec (Array HenselNode))
+      | some child => Generated.StrictHensel.liftRecursiveAt ops child nodes
+          field.toInt64.toUInt64.toNat target m
+    else
+      match witness with
+      | none => .ok nodes
+      | some _ => .error .assertionFailure) =
+    (match witness with
+    | none => .ok nodes
+    | some child => Generated.StrictHensel.__hensel_lift_recursive_raw_ir ops child
+        nodes target m) := by
+  intro hmatch
+  cases witness with
+  | none =>
+      change field = -1 at hmatch
+      simp [hmatch]
+  | some child =>
+      change field.toInt = (child.rootIndex : Int) at hmatch
+      have hsentinel : field ≠ -1 := by
+        intro heq
+        rw [heq] at hmatch
+        have h := Int.natCast_nonneg child.rootIndex
+        change (-1 : Int) = (child.rootIndex : Int) at hmatch
+        omega
+      have hindex := henselIndex_of_toInt_eq field child.rootIndex hmatch
+      simp [hsentinel, hindex, Generated.StrictHensel.__hensel_lift_recursive_raw_ir]
+
+/-- The result of the generated node step feeds the left call; its returned
+array supplies the re-read parent for the right call. -/
 theorem henselLiftRecursive_run_of_parts
-    (termination : Generated.StrictHensel.DivmodTermination)
+    (ops : Generated.StrictHensel.HenselStepRawOps)
     (index : Nat)
     (left right : Option Generated.StrictHensel.HenselLiftTree)
     (nodes nodesAfterLeft output : Array HenselNode)
     (target : SparsePolyZZ) (m : ZZ) (node lifted parent : HenselNode)
     (hnode : nodes[index]? = some node)
     (hstep : Generated.StrictHensel.__hensel_step_raw_ir
-      (strictHenselRawOps termination) node target m = .ok lifted)
+      ops node target m = .ok lifted)
+    (hleftMatches : liftChildMatches lifted.left left)
     (hleft :
       (match left with
         | none => (.ok (nodes.set! index lifted) : RawExec (Array HenselNode))
         | some child =>
             Generated.StrictHensel.__hensel_lift_recursive_raw_ir
-              (strictHenselRawOps termination) child (nodes.set! index lifted)
+              ops child (nodes.set! index lifted)
                 lifted.g m) = .ok nodesAfterLeft)
     (hparent : nodesAfterLeft[index]? = some parent)
+    (hrightMatches : liftChildMatches parent.right right)
     (hright :
       (match right with
         | none => (.ok nodesAfterLeft : RawExec (Array HenselNode))
         | some child =>
             Generated.StrictHensel.__hensel_lift_recursive_raw_ir
-              (strictHenselRawOps termination) child nodesAfterLeft parent.h
+              ops child nodesAfterLeft parent.h
                 m) = .ok output) :
     Generated.StrictHensel.__hensel_lift_recursive_raw_ir
-      (strictHenselRawOps termination) (.node index left right) nodes target m =
+      ops (.node index left right) nodes target m =
         .ok output := by
+  have hindex := (Array.getElem?_eq_some_iff.mp hnode).choose
+  have hstored : (nodes.set! index lifted)[index]? = some lifted := by
+    rw [Array.set!_eq_setIfInBounds, Array.getElem?_setIfInBounds_self_of_lt hindex]
+  rw [Generated.StrictHensel.__hensel_lift_recursive_raw_ir]
+  change Generated.StrictHensel.liftRecursiveAt ops (.node index left right)
+    nodes index target m = .ok output
+  rw [Generated.StrictHensel.liftRecursiveAt.eq_def]
+  simp only [hnode, hstep, bind, Except.bind, hstored]
+  have hleftRun := (henselLiftRecursive_branch_of_match ops (nodes.set! index lifted)
+    lifted.g m lifted.left left hleftMatches).trans hleft
+  have hrightRun := (henselLiftRecursive_branch_of_match ops nodesAfterLeft
+    parent.h m parent.right right hrightMatches).trans hright
   cases left <;> cases right <;>
-    simp_all [Generated.StrictHensel.__hensel_lift_recursive_raw_ir.eq_1,
-      bind, Except.instMonad, Except.bind]
+    simp only at hleftRun hrightRun ⊢ <;>
+    rw [hleftRun] <;>
+    simpa only [hparent] using hrightRun
 
 /-- Genuine raw-to-safe bridge for `__hensel_lift_recursive`.  Termination is
 structural on the finite source tree certificate; there is no fuel parameter.
@@ -5139,9 +5194,10 @@ private theorem henselLiftRecursiveTerminatesAux
               nodesAfterLeft parent.h hrightReady
       rcases hrightRun with ⟨output, hrightRun⟩
       refine ⟨output, ?_⟩
-      exact henselLiftRecursive_run_of_parts termination index left right
+      exact henselLiftRecursive_run_of_parts (strictHenselRawOps termination) index left right
         nodes nodesAfterLeft output target m node lifted parent hnode hstep
-        hleftRun hparent hrightRun
+        (by rwa [(__hensel_step_raw_ir_preserves_topology _ _ _ _ _ hstep).1])
+        hleftRun hparent hrightStillMatches hrightRun
 termination_by Generated.StrictHensel.HenselLiftTree.nodeCount tree
 decreasing_by
   all_goals subst tree
@@ -5765,9 +5821,10 @@ private theorem henselLiftRecursiveRefinesAux
           Generated.StrictHensel.__hensel_lift_recursive_raw_ir
             (strictHenselRawOps termination) (.node index left right) nodes
               target (m : Int) = .ok output := by
-        exact henselLiftRecursive_run_of_parts termination index left right
+        exact henselLiftRecursive_run_of_parts (strictHenselRawOps termination) index left right
           nodes nodesAfterLeft output target (m : Int) node lifted parent hnode
-          hstep hleftRun hparent hrightRun
+          hstep (by rwa [(__hensel_step_raw_ir_preserves_topology _ _ _ _ _ hstep).1])
+          hleftRun hparent hrightStillMatches hrightRun
       refine ⟨output, hfullRun, ?_⟩
       cases left with
       | none =>
@@ -5813,6 +5870,20 @@ theorem __hensel_lift_recursive_raw_ir_refines
             .ok output ∧
       HenselLiftRecursiveCorrect termination m tree nodes target output :=
   henselLiftRecursiveRefinesAux termination m tree nodes target hinvariant
+
+/-- Refinement of recursive lifting from the original signed source index. -/
+theorem henselLiftRecursiveAt_refines
+    (termination : Generated.StrictHensel.DivmodTermination)
+    (tree : Generated.StrictHensel.HenselLiftTree)
+    (nodes : Array HenselNode) (idx : Int32) (target : SparsePolyZZ) (m : Nat)
+    (hroot : idx.toInt = (tree.rootIndex : Int))
+    (hinvariant : HenselLiftRecursiveRefinementInvariant termination tree nodes target m) :
+    ∃ output,
+      Generated.StrictHensel.liftRecursiveAt (strictHenselRawOps termination)
+          tree nodes idx.toInt64.toUInt64.toNat target (m : Int) = .ok output ∧
+      HenselLiftRecursiveCorrect termination m tree nodes target output := by
+  rw [henselIndex_of_toInt_eq idx tree.rootIndex hroot]
+  exact __hensel_lift_recursive_raw_ir_refines termination tree nodes target m hinvariant
 
 /-- A concrete prefix of the source quadratic-precision loop.  Every edge is
 anchored to an exact generated tree-traversal equation; the relation contains
@@ -6312,13 +6383,6 @@ theorem HenselExtractCertificate.lower_mono
         (fun child hchild => leftIH child hchild)
         (fun child hchild => rightIH child hchild)
 
-private theorem henselExtract_index_of_toInt_eq (index : Int32) (n : Nat)
-    (hindex : index.toInt = (n : Int)) :
-    index.toInt64.toUInt64.toNat = n := by
-  have hnonneg : 0 ≤ index.toInt64 := Int64.le_iff_toInt_le.mpr (by simp [hindex])
-  rw [Int64.toNat_toUInt64_of_le hnonneg, Int32.toNatClampNeg_toInt64,
-    ← Int32.toNat_toInt, hindex, Int.toNat_natCast]
-
 private theorem henselExtract_branch_of_match
     (nodes : Array HenselNode) (input : Array SparsePolyZZ) (factor : SparsePolyZZ)
     (field : Int32) (witness : Option Generated.StrictHensel.HenselLiftTree) :
@@ -6349,7 +6413,7 @@ private theorem henselExtract_branch_of_match
         have h := Int.natCast_nonneg child.rootIndex
         change (-1 : Int) = (child.rootIndex : Int) at hmatch
         omega
-      have hindex := henselExtract_index_of_toInt_eq field child.rootIndex hmatch
+      have hindex := henselIndex_of_toInt_eq field child.rootIndex hmatch
       simp [hsentinel, hindex, Generated.StrictHensel.__hensel_extract_factors_raw_ir]
 
 theorem henselExtract_run_of_parts
@@ -7070,7 +7134,7 @@ theorem henselExtractFactorsAt_refines
       Generated.StrictHensel.extractFactorsAt tree nodes idx.toInt64.toUInt64.toNat
         factors = .ok output ∧
       HenselExtractCorrect tree nodes factors output := by
-  rw [henselExtract_index_of_toInt_eq idx tree.rootIndex hroot]
+  rw [henselIndex_of_toInt_eq idx tree.rootIndex hroot]
   exact __hensel_extract_factors_raw_ir_refines tree nodes factors hinvariant
 
 /-- Genuine composition of the actual well-founded lift-loop result with the

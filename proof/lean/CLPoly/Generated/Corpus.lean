@@ -5120,12 +5120,12 @@ partial def __upoly_primitive_upoly_ir (f : SparsePolyZZ) : (ZZ × SparsePolyZZ)
     else
       bb_7 f c_1
 
-partial def _loop___upoly_random_0_ir (rng_1 : Rng) (d_2 : Int64) (result_2 : SparsePolyZp) (dist_1 : UniformIntDist) (p : UInt64) : (Int64 × SparsePolyZp × Rng) :=
+partial def _loop___upoly_random_0_ir (rng_1 : Rng) (d_2 : Int64) (result_2 : SparsePolyZp) (dist_1 : UInt64) (p : UInt64) : (Int64 × SparsePolyZp × Rng) :=
   let bb_7 := fun d_2 rng_2 dist_1 p result_4 =>
     let d_3 : Int64 := (d_2 - (1 : Int64))
     _loop___upoly_random_0_ir rng_2 d_3 result_4 dist_1 p
   if (d_2 >= (0 : Int64)) then
-    let __refret_0_1 : (UInt64 × Rng) := (Rng.next_advance rng_1 dist_1)
+    let __refret_0_1 : (UInt64 × Rng) := (edfDrawBelow rng_1 dist_1)
     let rng_2 : Rng := __refret_0_1.snd
     let c_1 : UInt64 := __refret_0_1.fst
     if (c_1 != (0 : UInt64)) then
@@ -5137,7 +5137,7 @@ partial def _loop___upoly_random_0_ir (rng_1 : Rng) (d_2 : Int64) (result_2 : Sp
     ((0 : Int64), result_2, rng_1)
 
 partial def __upoly_random_ir (max_deg : Int64) (p : UInt64) (rng : Rng) : (SparsePolyZp × Rng) :=
-  let dist_1 : UniformIntDist := (UniformIntDist.mk (0 : Int32) (p - (1 : UInt64)))
+  let dist_1 : UInt64 := p
   let result_1 : SparsePolyZp := (SparsePolyZp.empty)
   let d_1 : Int64 := (max_deg - (1 : Int64))
   let __loop_ret___upoly_random_0_1 : (Int64 × SparsePolyZp × Rng) := (_loop___upoly_random_0_ir rng d_1 result_1 dist_1 p)

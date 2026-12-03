@@ -925,6 +925,12 @@ def next_advance (seed upper : UInt64) : UInt64 × UInt64 :=
 
 end Rng
 
+/-- Executable Pass 8 binding for the EDF coefficient draw, with positive
+exclusive bound. Strict EDF parameterizes this primitive over its RNG engine;
+the corpus binding does not model the `std::mt19937` distribution. -/
+def edfDrawBelow (rng upper : UInt64) : UInt64 × UInt64 :=
+  Rng.next_advance rng upper
+
 -- ============================================================
 -- §5a2. 迭代器压缩模式的函数式等价（设计 §6）—— SparsePolyZZ 操作
 -- 移到 §5c（abbrev SparsePolyZZ）之后；保留 forward declaration 以 import 兼容

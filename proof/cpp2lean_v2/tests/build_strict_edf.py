@@ -10,8 +10,9 @@ from __future__ import annotations
 
 import argparse
 import json
+import re
 from pathlib import Path
-from build_pass8_corpus import AST_CACHE, emit_total_auxiliary_loop, lower_to_mir
+from build_pass8_corpus import AST_CACHE, OUT as CORPUS, emit_total_auxiliary_loop, lower_to_mir
 from pass8_codegen import emit_mirfunc
 from pass9_refine_gen import LoopTermination
 
@@ -20,6 +21,58 @@ OUT = (
     Path(__file__).resolve().parents[2] / "lean" / "CLPoly" / "Generated" /
     "StrictEDF.lean"
 )
+
+
+def checked_edits(source: str, edits: tuple[tuple[str, str], ...]) -> str:
+    for before, after in edits:
+        if source.count(before) != 1:
+            raise ValueError(f"expected one generated EDF fragment: {before!r}")
+        source = source.replace(before, after, 1)
+    return source
+
+
+def expect_in_order(source: str, fragments: tuple[str, ...]) -> None:
+    for fragment in fragments:
+        _, found, source = source.partition(fragment)
+        if not found:
+            raise ValueError(f"unexpected order in generated EDF: {fragment!r}")
+
+
+def expect_statement_count(source: str, count: int) -> None:
+    statements = [line for line in source.splitlines()
+                  if line.strip() and not line.lstrip().startswith("--")]
+    if len(statements) != count:
+        raise ValueError("unexpected number of statements in generated EDF")
+
+
+def lower_edf_source(name: str):
+    return lower_to_mir(json.loads((AST_CACHE / f"{name}.json").read_text()))
+
+
+def generate_random() -> str:
+    root = lower_edf_source("__upoly_random")
+    (loop,) = (aux for aux in root.aux_defs if aux.base_name == "_loop___upoly_random_0")
+    loop_source = checked_edits(emit_mirfunc(loop), (
+        ("partial def _loop___upoly_random_0_ir (rng_1 : Rng)",
+         "def _loop___upoly_random_0_ir {State : Type} (engine : RandomEngine State) (rng_1 : State)"),
+        (": (Int64 × SparsePolyZp × Rng) :=", ": (Int64 × SparsePolyZp × State) :="),
+        ("fun d_2 rng_2 dist_1 p result_4 =>", "fun (_ : d_2 >= (0 : Int64)) rng_2 dist_1 p result_4 =>"),
+        ("_loop___upoly_random_0_ir rng_2 d_3", "_loop___upoly_random_0_ir engine rng_2 d_3"),
+        ("if (d_2 >= (0 : Int64)) then", "if hmore : (d_2 >= (0 : Int64)) then"),
+        ("(UInt64 × Rng) := (edfDrawBelow rng_1 dist_1)",
+         "(UInt64 × State) := (engine.nextAdvance rng_1 dist_1)"),
+        ("let rng_2 : Rng", "let rng_2 : State"),
+        ("bb_7 d_2 rng_2 dist_1 p result_3", "bb_7 hmore rng_2 dist_1 p result_3"),
+        ("bb_7 d_2 rng_2 dist_1 p result_2", "bb_7 hmore rng_2 dist_1 p result_2"),
+    )) + "\ntermination_by (d_2.toInt + 1).toNat\ndecreasing_by exact int64_sub_one_measure_lt _ ‹_›"
+    entry = checked_edits(emit_mirfunc(root), (
+        ("partial def __upoly_random_ir", "def __upoly_random_ir {State : Type} (engine : RandomEngine State)"),
+        ("(rng : Rng) : (SparsePolyZp × Rng)", "(rng : State) : (SparsePolyZp × State)"),
+        ("(Int64 × SparsePolyZp × Rng)", "(Int64 × SparsePolyZp × State)"),
+        ("_loop___upoly_random_0_ir rng d_1", "_loop___upoly_random_0_ir engine rng d_1"),
+        ("let rng_1 : Rng", "let rng_1 : State"),
+    ))
+    return loop_source + "\n\n" + entry
 
 
 def generate_trace_loop() -> str:
@@ -35,7 +88,192 @@ def generate_trace_loop() -> str:
     )
 
 
+def generated_call(source: str, binding: str, callee: str, arity: int) -> list[str]:
+    # These locals and calls come from Pass 8's SSA/CFG listing. Refuse to
+    # strictify a changed layout rather than falling back to an EDF body.
+    pattern = rf"^ +let {re.escape(binding)} : .+? := \({re.escape(callee)} (.+)\)$"
+    matches = re.findall(pattern, source, re.MULTILINE)
+    if len(matches) != 1:
+        raise ValueError(f"expected generated call {binding} := {callee}/{arity}")
+    args = re.findall(r"\([^()]+\)|[^ ()]+", matches[0])
+    if len(args) != arity or " ".join(args) != matches[0]:
+        raise ValueError(f"unexpected arguments for {binding} := {callee}/{arity}")
+    return args
+
+
+def generate_candidate(retry_source: str) -> str:
+    # Separate the candidate CFG from the surrounding sample/continue/break
+    # edges. The arithmetic and call arguments are read from that CFG.
+    char2_test = "      if (p_1 == (2 : UInt64)) then\n"
+    if retry_source.count(char2_test) != 1:
+        raise ValueError("expected the Pass 8 characteristic branch")
+    even, separator, odd = retry_source.split(char2_test)[1].partition("      else\n")
+    if not separator or not even.endswith("        bb_18 f rng_2 d n_1 p_1 g_6\n"):
+        raise ValueError("expected the generated even candidate exit")
+    odd, sep, _ = odd.partition("        bb_18 f rng_2 d n_1 p_1 g_7\n")
+    if not sep:
+        raise ValueError("expected the generated odd candidate exit")
+    even = checked_edits(even.removesuffix("        bb_18 f rng_2 d n_1 p_1 g_6\n"), (
+        ("        let g_6 : SparsePolyZp := (polynomial_GCD g_3 f)\n", "        ops.gcd g_3 f\n"),
+    ))
+    odd = checked_edits(odd, (
+        ("        let g_pow_1 : SparsePolyZp := (__upoly_powmod_ir r_1 exp_1 f)\n",
+         "        match certifyRawExec (ops.powmod r_1 exp_1 f) with\n"
+         "        | .error fault => .error fault\n"
+         "        | .ok hpow =>\n"),
+        ("        let g_pow_minus_1_1 : SparsePolyZp := (__upoly_subtract_one_ir g_pow_1 p_1)\n",
+         "          match certifyRawExec (__upoly_subtract_one_raw_ir hpow.val p_1) with\n"
+         "          | .error fault => .error fault\n"
+         "          | .ok hminus =>\n"),
+        ("        let g_7 : SparsePolyZp := (polynomial_GCD g_pow_minus_1_1 f)\n",
+         "            ops.gcd hminus.val f\n"),
+    ))
+    # Normalize the source casts in the ZZ exponent. The literals are exact
+    # in either width; the uint64 exponent converts to Nat without truncation.
+    odd = checked_edits(odd, (
+        ("HPow.hPow ((p_1).toNat : Int) d", "HPow.hPow ((p_1).toNat : Int) d.toNat"),
+        ("- ((1 : Int32)).toInt) / ((2 : Int32)).toInt)", "- (1 : Int)) / (2 : Int))"),
+    ))
+    body = re.sub(r"\bp_1\b", "f[0]!.2.prime", char2_test + even + "      else\n" + odd)
+    body = re.sub(r"\br_1\b", "r", body)
+    return """def candidateRun {State : Type} (ops : EDFRawOps State) (f : SparsePolyZp) (d : UInt64)
+    (r : SparsePolyZp) (_hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
+    RawExec SparsePolyZp :=
+""" + "\n".join(line[4:] for line in body.splitlines())
+
+
+def generate_retry_attempt(source: str) -> str:
+    # Convert the Pass 8 self-tail calls into a continue decision. Pass 9
+    # follows those edges via RetryTrace, whose finite length is evidence,
+    # not a retry counter. The exit of `while true` is unreachable.
+    expect_statement_count(source, 29)
+    sample = generated_call(source, "__refret_1_1", "__upoly_random_ir", 3)
+    if sample != ["n_1", "p_1", "rng_1"]:
+        raise ValueError("unexpected source sample binding")
+    guards = re.findall(r"^ +if (.+) then$", source, re.MULTILINE)
+    proper, infinite, empty, _ = guards
+    if infinite != "true" or source.count("_loop___edf_Zp_1_ir rng_2 d f n_1 p_1") != 2:
+        raise ValueError("expected both source continue edges with the advanced state")
+    if (source.count("((1 : Int64), g_8, rng_2, rng_2)") != 1
+            or source.count("let rng_2 : Rng := __refret_1_1.snd") != 1
+            or source.count("let r_1 : SparsePolyZp := __refret_1_1.fst") != 1):
+        raise ValueError("unexpected source retry outputs")
+    proper = re.sub(r"\bg_8\b", "candidate", proper)
+    empty = re.sub(r"\br_1\b", "r", empty)
+    return f"""inductive RetryDecision (State : Type) where
+  | empty (sample : SparsePolyZp) (rngNext : State)
+  | failed (sample candidate : SparsePolyZp) (rngNext : State)
+  | success (sample candidate : SparsePolyZp) (rngNext : State)
+
+/-- One iteration of the Pass 8 retry body, without its recursive edge. -/
+def retryAttempt {{State : Type}} (ops : EDFRawOps State) (f : SparsePolyZp)
+    (d : UInt64) (rng : State) (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
+    RawExec (RetryDecision State) := do
+  let (r, rngNext) ← ops.random (get_deg f) f[0]!.2.prime rng
+  if {empty} then
+    return .empty r rngNext
+  let candidate ← candidateRun ops f d r hbudget
+  if {proper} then
+    return .success r candidate rngNext
+  return .failed r candidate rngNext"""
+
+
+def generate_entry(entry_source: str) -> str:
+    # Substitute the values carried by the successful source calls into the
+    # state record. The recursive targets and arguments come from Pass 8.
+    expect_statement_count(entry_source, 35)
+    left = generated_call(entry_source, "__refret_4_1", "__edf_Zp_ir", 4)
+    right = generated_call(entry_source, "__refret_5_1", "__edf_Zp_ir", 4)
+    values = {"result": "state.result", "g_9": "hgMonic.val", "d": "state.d",
+              "rng_2": "split.rng", "result_2": "leftRun.1", "h_part_4": "hhMonic.val",
+              "rng_3": "leftRun.2"}
+    leaf, nonpositive = re.findall(r"^ +if (\(.+\)) then$", entry_source, re.MULTILINE)[:2]
+    fields = {"f_copy_2": "hmonic.val", "result": "state.result"}
+    accumulator, item = generated_call(entry_source, "result_1", "Array.push", 2)
+    copy = re.fullmatch(r"\(id (\w+)\)", item)
+    if copy is None:
+        raise ValueError("expected source accumulator push")
+    push = f"{fields[accumulator]}.push {fields[copy[1]]}"
+    # The proof-bearing adapters below project reference outputs and bind
+    # operations to the checked Strict implementations. Check their source
+    # arguments and order before inserting the corresponding proof contexts.
+    expect_in_order(entry_source, (
+        "    let f_copy_1 : SparsePolyZp := f\n",
+        "let __refret_0_1 : (Zp × SparsePolyZp) := (__upoly_make_monic_ir f_copy_1)\n",
+        "    let f_copy_2 : SparsePolyZp := __refret_0_1.snd\n",
+        "    (result_1, rng)\n",
+        "      (result, rng)\n",
+        "      let p_1 : UInt64 := (SparsePolyZp.front! f).snd.prime\n",
+        "      let n_1 : Int64 := (get_deg f)\n",
+        "(_loop___edf_Zp_1_ir rng d f n_1 p_1)\n",
+        "      let g_8 : SparsePolyZp := __loop_ret___edf_Zp_1_1.2.1\n",
+        "      let rng_2 : Rng := __loop_ret___edf_Zp_1_1.2.2.2\n",
+        "      if (__loop_ret___edf_Zp_1__kind_1 == (0 : Int64)) then\n        (result, rng_1)\n",
+        "        let h_part_1 : SparsePolyZp := (SparsePolyZp.empty)\n",
+        "let h_part_2 : SparsePolyZp := (pair_vec_div h_part_1 f g_8 (SparsePolyZp.comp f))\n",
+        "let h_part_3 : SparsePolyZp := (SparsePolyZp.normalization h_part_2)\n",
+        "let __refret_2_1 : (Zp × SparsePolyZp) := (__upoly_make_monic_ir g_8)\n",
+        "        let g_9 : SparsePolyZp := __refret_2_1.snd\n",
+        "let __refret_3_1 : (Zp × SparsePolyZp) := (__upoly_make_monic_ir h_part_3)\n",
+        "        let h_part_4 : SparsePolyZp := __refret_3_1.snd\n",
+        "let __refret_4_1 :",
+        "        let result_2 : Array SparsePolyZp := __refret_4_1.fst\n",
+        "        let rng_3 : Rng := __refret_4_1.snd\n",
+        "let __refret_5_1 :",
+        "        let result_3 : Array SparsePolyZp := __refret_5_1.fst\n",
+        "        let rng_4 : Rng := __refret_5_1.snd\n",
+        "        (result_3, rng_4)",
+    ))
+    def state_guard(condition: str) -> str:
+        return re.sub(r"\b[fd]\b", lambda m: "state." + m[0], condition)
+
+    return f"""def __edf_Zp_raw_ir_state {{State : Type}} (ops : EDFRawOps State)
+    (splitLaw : EDFSplitLaw ops)
+    (termination : EDFTermination ops)
+    (state : EDFState ops) :
+    RawExec (Array SparsePolyZp × State) :=
+  if {state_guard(leaf)} then
+    match certifyRawExec (ops.makeMonic state.f) with
+    | .error fault => .error fault
+    | .ok hmonic => .ok ({push}, state.rng)
+  else if {state_guard(nonpositive)} then
+    .ok (state.result, state.rng)
+  else
+    match retryLoop ops state.f state.d state.rng
+        (termination.retryTrace state.f state.d state.rng state.valid) with
+    | .error fault => .error fault
+    | .ok split =>
+      match certifyRawExec (ops.exactDiv state.f split.factor) with
+      | .error fault => .error fault
+      | .ok hhRaw =>
+        let normalized := hhRaw.val.normalization
+        match certifyRawExec (ops.makeMonic split.factor) with
+        | .error fault => .error fault
+        | .ok hgMonic =>
+          match certifyRawExec (ops.makeMonic normalized) with
+          | .error fault => .error fault
+          | .ok hhMonic =>
+            have hstep := splitLaw.splitStep state.f state.d split.rngBefore
+              split.rng split.randomPoly split.factor hhRaw.val hgMonic.val
+              hhMonic.val state.valid split.randomRun split.candidateRun split.proper
+              hhRaw.property hgMonic.property hhMonic.property
+            match __edf_Zp_raw_ir_state ops splitLaw termination
+                ⟨{', '.join(values[arg] for arg in left)}, hstep.1⟩ with
+            | .error fault => .error fault
+            | .ok leftRun =>
+              __edf_Zp_raw_ir_state ops splitLaw termination
+                ⟨{', '.join(values[arg] for arg in right)}, hstep.2.1⟩
+termination_by edfMeasure state.f
+decreasing_by
+  · exact hstep.2.2.1
+  · exact hstep.2.2.2"""
+
+
 def generate_strict_edf() -> str:
+    root = lower_edf_source("__edf_Zp")
+    entry_source = emit_mirfunc(root)
+    (retry,) = (aux for aux in root.aux_defs if aux.base_name == "_loop___edf_Zp_1")
+    retry_source = emit_mirfunc(retry)
     subtract_one = lower_to_mir(json.loads((AST_CACHE / "__upoly_subtract_one.json").read_text()))
     subtract_one_entry = emit_mirfunc(subtract_one)
     if not subtract_one_entry.startswith("partial def __upoly_subtract_one_ir "):
@@ -56,10 +294,7 @@ def generate_strict_edf() -> str:
         ("bb_10 __rangefor_idx_0_2 __rangefor_cont_0_1 p result_2", "bb_10 hmore result_2"),
         ("bb_7 __rangefor_idx_0_2 __rangefor_cont_0_1 p found_2 result_5", "bb_7 hmore found_2 result_5"),
     )
-    for before, after in loop_edits:
-        if subtract_one_loop.count(before) != 1:
-            raise ValueError(f"Pass 8 subtract-one loop changed at {before}")
-        subtract_one_loop = subtract_one_loop.replace(before, after)
+    subtract_one_loop = checked_edits(subtract_one_loop, loop_edits)
     subtract_one_loop += "\ndecreasing_by omega"
     prefix = r'''-- Auto-generated strict raw C++ control flow for `__edf_Zp`.
 import CLPoly.Generated.StrictDDF
@@ -104,33 +339,15 @@ def __upoly_subtract_one_raw_ir (h : SparsePolyZp) (p : UInt64) :
     RawExec SparsePolyZp :=
   .ok (__upoly_subtract_one_ir h p)
 
-/-- Well-founded lowering of the descending degree loop in
-`__upoly_random`.  Coefficients are drawn from the requested modulus range;
-zero coefficients are omitted exactly as in the C++ sparse constructor. -/
-def _loop___upoly_random_0_raw_ir {State : Type}
-    (engine : RandomEngine State) (remaining degree : Nat)
-    (result : SparsePolyZp) (p : UInt64) (rng : State) :
-    SparsePolyZp × State :=
-  if hremaining : remaining = 0 then
-    (result, rng)
-  else
-    let draw := engine.nextAdvance rng p
-    let coefficient := draw.1
-    let result' := if coefficient != 0 then
-      result.push (UMonomial.mk degree, Zp.ofInt coefficient.toInt p)
-    else result
-    _loop___upoly_random_0_raw_ir engine (remaining - 1) (degree - 1)
-      result' p draw.2
-termination_by remaining
-decreasing_by omega
+''' + generate_random() + r'''
 
-/-- Exact total entry for the source `__upoly_random` loop. -/
+/-- EDF draws nothing for a nonpositive degree. Positive degrees execute the
+same generated signed loop as Pass 8. -/
 def __upoly_random_raw_ir {State : Type} (engine : RandomEngine State)
     (maxDegree : Int64) (p : UInt64) (rng : State) :
     RawExec (SparsePolyZp × State) :=
-  if hpositive : 0 < maxDegree then
-    let count := maxDegree.toNatClampNeg
-    .ok (_loop___upoly_random_0_raw_ir engine count (count - 1) #[] p rng)
+  if 0 < maxDegree then
+    .ok (__upoly_random_ir engine maxDegree p rng)
   else
     .ok (#[], rng)
 
@@ -151,22 +368,8 @@ theorem traceIndexDecreases {i d : UInt64} (h : i < d) :
   omega
 
 '''
-    return prefix + generate_trace_loop() + r'''
-
-def candidateRun {State : Type} (ops : EDFRawOps State) (f : SparsePolyZp) (d : UInt64)
-    (r : SparsePolyZp) (_hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
-    RawExec SparsePolyZp :=
-  if f[0]!.2.prime == 2 then
-    let g0 := __upoly_mod_ir r f
-    ops.gcd (_loop___edf_Zp_0_ir 1 g0 d f r).2 f
-  else
-    let exponent : Int := (f[0]!.2.prime.toNat ^ d.toNat - 1) / 2
-    match certifyRawExec (ops.powmod r exponent f) with
-    | .error fault => .error fault
-    | .ok hpow =>
-      match certifyRawExec (__upoly_subtract_one_raw_ir hpow.val f[0]!.2.prime) with
-      | .error fault => .error fault
-      | .ok hminus => ops.gcd hminus.val f
+    return (prefix + generate_trace_loop() + "\n\n" + generate_candidate(retry_source)
+            + "\n\n" + generate_retry_attempt(retry_source)) + r'''
 
 /-- Proof layer for a successful concrete candidate execution and the raw
 division/monic calls that create the two recursive inputs. -/
@@ -253,45 +456,7 @@ only payload is an exact finite source execution trace. -/
 structure EDFTermination {State : Type} (ops : EDFRawOps State) where
   retryTrace : ∀ f d rng, ops.EntryInvariant f d → RetryTrace ops f d rng
 
-def __edf_Zp_raw_ir_state {State : Type} (ops : EDFRawOps State)
-    (splitLaw : EDFSplitLaw ops)
-    (termination : EDFTermination ops)
-    (state : EDFState ops) :
-    RawExec (Array SparsePolyZp × State) :=
-  if (get_deg state.f).toUInt64 == state.d then
-    match certifyRawExec (ops.makeMonic state.f) with
-    | .error fault => .error fault
-    | .ok hmonic => .ok (state.result.push hmonic.val, state.rng)
-  else if get_deg state.f ≤ 0 then
-    .ok (state.result, state.rng)
-  else
-    match retryLoop ops state.f state.d state.rng
-        (termination.retryTrace state.f state.d state.rng state.valid) with
-    | .error fault => .error fault
-    | .ok split =>
-      match certifyRawExec (ops.exactDiv state.f split.factor) with
-      | .error fault => .error fault
-      | .ok hhRaw =>
-        match certifyRawExec (ops.makeMonic split.factor) with
-        | .error fault => .error fault
-        | .ok hgMonic =>
-          match certifyRawExec (ops.makeMonic hhRaw.val.normalization) with
-          | .error fault => .error fault
-          | .ok hhMonic =>
-            have hstep := splitLaw.splitStep state.f state.d split.rngBefore
-              split.rng split.randomPoly split.factor hhRaw.val hgMonic.val
-              hhMonic.val state.valid split.randomRun split.candidateRun split.proper
-              hhRaw.property hgMonic.property hhMonic.property
-            match __edf_Zp_raw_ir_state ops splitLaw termination
-                ⟨state.result, hgMonic.val, state.d, split.rng, hstep.1⟩ with
-            | .error fault => .error fault
-            | .ok leftRun =>
-              __edf_Zp_raw_ir_state ops splitLaw termination
-                ⟨leftRun.1, hhMonic.val, state.d, leftRun.2, hstep.2.1⟩
-termination_by edfMeasure state.f
-decreasing_by
-  · exact hstep.2.2.1
-  · exact hstep.2.2.2
+''' + generate_entry(entry_source) + r'''
 
 def __edf_Zp_raw_ir {State : Type} (ops : EDFRawOps State)
     (splitLaw : EDFSplitLaw ops)
@@ -318,7 +483,13 @@ def main() -> int:
     if args.check:
         if not args.output.exists() or args.output.read_text() != source:
             raise RuntimeError(f"{args.output} is not reproducible")
-        print(f"PASS: {args.output} is reproducible and placeholder-free")
+        corpus = CORPUS.read_text()
+        for name in ("__upoly_random", "__edf_Zp"):
+            root = lower_edf_source(name)
+            for func in (*root.aux_defs, root):
+                if emit_mirfunc(func) not in corpus:
+                    raise RuntimeError(f"committed Pass 8 EDF fragment changed: {func.lean_name}")
+        print(f"PASS: {args.output} is reproducible, placeholder-free, and uses the committed Pass 8 EDF fragments")
         return 0
     args.output.parent.mkdir(parents=True, exist_ok=True)
     args.output.write_text(source)

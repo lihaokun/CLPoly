@@ -26,7 +26,7 @@ HIR₄ 不变量：
 
 from __future__ import annotations
 import sys
-from dataclasses import replace, dataclass, field
+from dataclasses import replace, dataclass, field, fields, is_dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -1264,8 +1264,88 @@ def _walk_stmts(stmts: list[StmtIR], typectx: dict, gap: GapLog) -> list[StmtIR]
 # Pass 入口
 # ============================================================
 
+EDFRNG_DRAW = "edfDrawBelow"
+
+
+def _strip_rng_value_cast(expr: ExprIR) -> ExprIR:
+    while isinstance(expr, Cast) and (
+        expr.cast_kind in ("NoOp", "LValueToRValue")
+        or (expr.cast_kind == "IntegralCast" and isinstance(expr.expr, Lit)
+            and expr.expr.value in (0, 1) and expr.target_ty == BaseType.UINT64)
+    ):
+        expr = expr.expr
+    return expr
+
+
+def _count_var(node: object, name: str) -> int:
+    if isinstance(node, Var):
+        return int(node.name == name)
+    if isinstance(node, (list, tuple)):
+        return sum(_count_var(item, name) for item in node)
+    if is_dataclass(node):
+        return sum(_count_var(getattr(node, attr.name), name) for attr in fields(node))
+    return 0
+
+
+def _lower_edf_draw(func: HIRFunc) -> HIRFunc:
+    """Lower the EDF coefficient distribution on its positive-modulus domain.
+
+    The inclusive endpoint p - 1 becomes an exclusive bound p; other STL
+    distributions keep their existing bindings.
+    """
+    def fail():
+        raise TranslationError(pass_name="operator_resolve", func_name=func.base_name,
+                               reason="EDF needs a single uint64 draw from [0, p - 1]")
+
+    constructors = [s for s in func.body if isinstance(s, LetStmt)
+                    and isinstance(s.value, Call) and isinstance(s.value.callee, UnresolvedOp)
+                    and s.value.callee.op_name == "construct_std::uniform_int_distribution<uint64_t>"]
+    if len(constructors) != 1 or len(constructors[0].value.args) != 2:
+        fail()
+    (distribution,) = constructors
+    lo, hi = map(_strip_rng_value_cast, distribution.value.args)
+    if not (isinstance(lo, Lit) and lo.value == 0 and isinstance(hi, BinOp)
+            and hi.op == "-" and hi.ty == BaseType.UINT64):
+        fail()
+    upper, one = map(_strip_rng_value_cast, (hi.lhs, hi.rhs))
+    if not (isinstance(upper, Var) and upper.ty == BaseType.UINT64
+            and isinstance(one, Lit) and one.value == 1
+            and any(p.name == upper.name and p.ty == BaseType.UINT64 for p in func.params)
+            and _count_var(func.body, distribution.var.name) == 2):
+        fail()
+
+    found = 0
+    body = []
+    for stmt in func.body:
+        if stmt is distribution:
+            # Capture the bound at the source constructor, not at each draw.
+            body.append(replace(stmt, ty=BaseType.UINT64, value=upper))
+            continue
+        if isinstance(stmt, ForStmt):
+            loop_body = []
+            for step in stmt.body:
+                draw = step.value if isinstance(step, LetStmt) else None
+                if (isinstance(draw, Call) and isinstance(draw.callee, UnresolvedOp)
+                        and draw.callee.op_name == "operator()" and len(draw.args) == 2
+                        and isinstance(draw.args[0], Var)
+                        and draw.args[0].name == distribution.var.name
+                        and isinstance(draw.args[1], Var) and draw.args[1].ty == NamedType("Rng")
+                        and draw.ty == BaseType.UINT64):
+                    bound = replace(distribution.var, ty=BaseType.UINT64)
+                    step = replace(step, value=Call(EDFRNG_DRAW, [draw.args[1], bound], draw.ty))
+                    found += 1
+                loop_body.append(step)
+            stmt = replace(stmt, body=loop_body)
+        body.append(stmt)
+    if found != 1:
+        fail()
+    return replace(func, body=body)
+
+
 def operator_resolve_pass(func: HIRFunc) -> tuple[HIRFunc, GapLog]:
     """Pass 5：HIR₃ → HIR₄。返回 (新 HIRFunc, gap_log)。"""
+    if func.base_name == "__upoly_random":
+        func = _lower_edf_draw(func)
     typectx: dict[str, TypeIR] = {}
     for p in func.params:
         if not _is_unresolved(p.ty):

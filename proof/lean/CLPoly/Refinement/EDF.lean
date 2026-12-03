@@ -212,6 +212,71 @@ theorem candidateRun_odd_run
   rw [certifyRawExec_ok_eq _ _ hminusRun]
   simp [hgcdRun]
 
+/-- Each trace constructor describes one execution of the lowered Pass 8
+retry body, including the branch taken and its advanced random state. -/
+theorem retryTrace_matchesAttempt
+    {State : Type} (ops : Generated.StrictEDF.EDFRawOps State)
+    (f : SparsePolyZp) (d : UInt64) (rng : State)
+    (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size)
+    (trace : Generated.StrictEDF.RetryTrace ops f d rng) :
+    Generated.StrictEDF.retryAttempt ops f d rng hbudget =
+      match trace with
+      | .empty _ r next _ _ _ => .ok (.empty r next)
+      | .failed _ r next candidate _ _ _ _ _ _ => .ok (.failed r candidate next)
+      | .success _ r next candidate _ _ _ _ _ _ => .ok (.success r candidate next) := by
+  cases trace with
+  | empty rng r next hsample hempty _ =>
+      simp only [Generated.StrictEDF.retryAttempt, hsample, Bind.bind, Except.bind,
+        hempty, ↓reduceIte, Pure.pure, Except.pure]
+  | failed rng r next candidate _ hsample hnotempty hcand hfailed _ =>
+      simp only [Generated.StrictEDF.retryAttempt, hsample, Bind.bind, Except.bind,
+        hnotempty, Bool.false_eq_true, ↓reduceIte, hcand, Bool.and_eq_true,
+        decide_eq_true_eq, hfailed, Pure.pure, Except.pure]
+  | success rng r next candidate _ hsample hnotempty hcand _ hproper =>
+      simp only [Generated.StrictEDF.retryAttempt, hsample, Bind.bind, Except.bind,
+        hnotempty, Bool.false_eq_true, ↓reduceIte, hcand, Bool.and_eq_true,
+        decide_eq_true_eq, hproper, true_and, Pure.pure, Except.pure]
+
+/-- Finite execution of the source's `while (true)` from its one-attempt
+body. Empty and failed attempts continue from the state they returned. -/
+inductive SourceRetryRun {State : Type} (ops : Generated.StrictEDF.EDFRawOps State)
+    (f : SparsePolyZp) (d : UInt64) (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
+    State → SparsePolyZp → State → Prop
+  | empty {before sample next factor after} :
+      Generated.StrictEDF.retryAttempt ops f d before hbudget = .ok (.empty sample next) →
+      SourceRetryRun ops f d hbudget next factor after →
+      SourceRetryRun ops f d hbudget before factor after
+  | failed {before sample candidate next factor after} :
+      Generated.StrictEDF.retryAttempt ops f d before hbudget = .ok (.failed sample candidate next) →
+      SourceRetryRun ops f d hbudget next factor after →
+      SourceRetryRun ops f d hbudget before factor after
+  | success {before sample factor after} :
+      Generated.StrictEDF.retryAttempt ops f d before hbudget = .ok (.success sample factor after) →
+      SourceRetryRun ops f d hbudget before factor after
+
+/-- Strict replay and the generated source retry body reach the same proper
+factor and exactly the same random state. -/
+theorem retryLoop_refines_source
+    {State : Type} (ops : Generated.StrictEDF.EDFRawOps State)
+    (f : SparsePolyZp) (d : UInt64) (rng : State)
+    (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size)
+    (trace : Generated.StrictEDF.RetryTrace ops f d rng)
+    (split : Generated.StrictEDF.SplitState ops f d)
+    (hrun : Generated.StrictEDF.retryLoop ops f d rng trace = .ok split) :
+    SourceRetryRun ops f d hbudget rng split.factor split.rng := by
+  have hstep := retryTrace_matchesAttempt ops f d rng hbudget trace
+  induction trace with
+  | empty rng r next hsample hempty tail ih =>
+      exact .empty hstep (ih (by simpa [Generated.StrictEDF.retryLoop] using hrun)
+        (retryTrace_matchesAttempt ops f d next hbudget tail))
+  | failed rng r next candidate hdb hsample hnz hcand hbad tail ih =>
+      exact .failed hstep (ih (by simpa [Generated.StrictEDF.retryLoop] using hrun)
+        (retryTrace_matchesAttempt ops f d next hbudget tail))
+  | success rng r next candidate hdb hsample hnz hcand hcandidate hproper =>
+      simp only [Generated.StrictEDF.retryLoop, Except.ok.injEq] at hrun
+      subst split
+      exact .success hstep
+
 /-- A finite exact retry trace is the raw-to-safe termination bridge for the
 C++ `while (true)` loop.  The returned split retains the successful random
 and candidate executions; the theorem does not synthesize a factor. -/

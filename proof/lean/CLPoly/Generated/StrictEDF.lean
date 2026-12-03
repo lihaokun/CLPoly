@@ -80,33 +80,40 @@ def __upoly_subtract_one_raw_ir (h : SparsePolyZp) (p : UInt64) :
     RawExec SparsePolyZp :=
   .ok (__upoly_subtract_one_ir h p)
 
-/-- Well-founded lowering of the descending degree loop in
-`__upoly_random`.  Coefficients are drawn from the requested modulus range;
-zero coefficients are omitted exactly as in the C++ sparse constructor. -/
-def _loop___upoly_random_0_raw_ir {State : Type}
-    (engine : RandomEngine State) (remaining degree : Nat)
-    (result : SparsePolyZp) (p : UInt64) (rng : State) :
-    SparsePolyZp × State :=
-  if hremaining : remaining = 0 then
-    (result, rng)
+def _loop___upoly_random_0_ir {State : Type} (engine : RandomEngine State) (rng_1 : State) (d_2 : Int64) (result_2 : SparsePolyZp) (dist_1 : UInt64) (p : UInt64) : (Int64 × SparsePolyZp × State) :=
+  let bb_7 := fun (_ : d_2 >= (0 : Int64)) rng_2 dist_1 p result_4 =>
+    let d_3 : Int64 := (d_2 - (1 : Int64))
+    _loop___upoly_random_0_ir engine rng_2 d_3 result_4 dist_1 p
+  if hmore : (d_2 >= (0 : Int64)) then
+    let __refret_0_1 : (UInt64 × State) := (engine.nextAdvance rng_1 dist_1)
+    let rng_2 : State := __refret_0_1.snd
+    let c_1 : UInt64 := __refret_0_1.fst
+    if (c_1 != (0 : UInt64)) then
+      let result_3 : SparsePolyZp := (Array.push result_2 (Prod.mk (UMonomial.mk d_2) (Zp.ofInt (c_1).toInt p)))
+      bb_7 hmore rng_2 dist_1 p result_3
+    else
+      bb_7 hmore rng_2 dist_1 p result_2
   else
-    let draw := engine.nextAdvance rng p
-    let coefficient := draw.1
-    let result' := if coefficient != 0 then
-      result.push (UMonomial.mk degree, Zp.ofInt coefficient.toInt p)
-    else result
-    _loop___upoly_random_0_raw_ir engine (remaining - 1) (degree - 1)
-      result' p draw.2
-termination_by remaining
-decreasing_by omega
+    ((0 : Int64), result_2, rng_1)
+termination_by (d_2.toInt + 1).toNat
+decreasing_by exact int64_sub_one_measure_lt _ ‹_›
 
-/-- Exact total entry for the source `__upoly_random` loop. -/
+def __upoly_random_ir {State : Type} (engine : RandomEngine State) (max_deg : Int64) (p : UInt64) (rng : State) : (SparsePolyZp × State) :=
+  let dist_1 : UInt64 := p
+  let result_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let d_1 : Int64 := (max_deg - (1 : Int64))
+  let __loop_ret___upoly_random_0_1 : (Int64 × SparsePolyZp × State) := (_loop___upoly_random_0_ir engine rng d_1 result_1 dist_1 p)
+  let result_2 : SparsePolyZp := __loop_ret___upoly_random_0_1.2.1
+  let rng_1 : State := __loop_ret___upoly_random_0_1.2.2
+  (result_2, rng_1)
+
+/-- EDF draws nothing for a nonpositive degree. Positive degrees execute the
+same generated signed loop as Pass 8. -/
 def __upoly_random_raw_ir {State : Type} (engine : RandomEngine State)
     (maxDegree : Int64) (p : UInt64) (rng : State) :
     RawExec (SparsePolyZp × State) :=
-  if hpositive : 0 < maxDegree then
-    let count := maxDegree.toNatClampNeg
-    .ok (_loop___upoly_random_0_raw_ir engine count (count - 1) #[] p rng)
+  if 0 < maxDegree then
+    .ok (__upoly_random_ir engine maxDegree p rng)
   else
     .ok (#[], rng)
 
@@ -140,17 +147,39 @@ decreasing_by exact traceIndexDecreases hmore
 def candidateRun {State : Type} (ops : EDFRawOps State) (f : SparsePolyZp) (d : UInt64)
     (r : SparsePolyZp) (_hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
     RawExec SparsePolyZp :=
-  if f[0]!.2.prime == 2 then
-    let g0 := __upoly_mod_ir r f
-    ops.gcd (_loop___edf_Zp_0_ir 1 g0 d f r).2 f
+  if (f[0]!.2.prime == (2 : UInt64)) then
+    let g_2 : SparsePolyZp := (__upoly_mod_ir r f)
+    let i_1 : UInt64 := (1 : UInt64)
+    let __loop_ret___edf_Zp_0_1 : (Int64 × SparsePolyZp) := (_loop___edf_Zp_0_ir i_1 g_2 d f r)
+    let g_3 : SparsePolyZp := __loop_ret___edf_Zp_0_1.snd
+    ops.gcd g_3 f
   else
-    let exponent : Int := (f[0]!.2.prime.toNat ^ d.toNat - 1) / 2
-    match certifyRawExec (ops.powmod r exponent f) with
+    -- require (h_nonzero): (((2 : Int32)).toInt != (0 : Int64))
+    let exp_1 : ZZ := (((HPow.hPow ((f[0]!.2.prime).toNat : Int) d.toNat) - (1 : Int)) / (2 : Int))
+    match certifyRawExec (ops.powmod r exp_1 f) with
     | .error fault => .error fault
     | .ok hpow =>
       match certifyRawExec (__upoly_subtract_one_raw_ir hpow.val f[0]!.2.prime) with
       | .error fault => .error fault
-      | .ok hminus => ops.gcd hminus.val f
+      | .ok hminus =>
+        ops.gcd hminus.val f
+
+inductive RetryDecision (State : Type) where
+  | empty (sample : SparsePolyZp) (rngNext : State)
+  | failed (sample candidate : SparsePolyZp) (rngNext : State)
+  | success (sample candidate : SparsePolyZp) (rngNext : State)
+
+/-- One iteration of the Pass 8 retry body, without its recursive edge. -/
+def retryAttempt {State : Type} (ops : EDFRawOps State) (f : SparsePolyZp)
+    (d : UInt64) (rng : State) (hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size) :
+    RawExec (RetryDecision State) := do
+  let (r, rngNext) ← ops.random (get_deg f) f[0]!.2.prime rng
+  if (Array.isEmpty r) then
+    return .empty r rngNext
+  let candidate ← candidateRun ops f d r hbudget
+  if (((get_deg candidate) > (0 : Int64)) && ((get_deg candidate) < (get_deg f))) then
+    return .success r candidate rngNext
+  return .failed r candidate rngNext
 
 /-- Proof layer for a successful concrete candidate execution and the raw
 division/monic calls that create the two recursive inputs. -/
@@ -242,11 +271,11 @@ def __edf_Zp_raw_ir_state {State : Type} (ops : EDFRawOps State)
     (termination : EDFTermination ops)
     (state : EDFState ops) :
     RawExec (Array SparsePolyZp × State) :=
-  if (get_deg state.f).toUInt64 == state.d then
+  if ((((get_deg state.f)).toUInt64) == state.d) then
     match certifyRawExec (ops.makeMonic state.f) with
     | .error fault => .error fault
     | .ok hmonic => .ok (state.result.push hmonic.val, state.rng)
-  else if get_deg state.f ≤ 0 then
+  else if ((get_deg state.f) <= (0 : Int64)) then
     .ok (state.result, state.rng)
   else
     match retryLoop ops state.f state.d state.rng
@@ -256,10 +285,11 @@ def __edf_Zp_raw_ir_state {State : Type} (ops : EDFRawOps State)
       match certifyRawExec (ops.exactDiv state.f split.factor) with
       | .error fault => .error fault
       | .ok hhRaw =>
+        let normalized := hhRaw.val.normalization
         match certifyRawExec (ops.makeMonic split.factor) with
         | .error fault => .error fault
         | .ok hgMonic =>
-          match certifyRawExec (ops.makeMonic hhRaw.val.normalization) with
+          match certifyRawExec (ops.makeMonic normalized) with
           | .error fault => .error fault
           | .ok hhMonic =>
             have hstep := splitLaw.splitStep state.f state.d split.rngBefore

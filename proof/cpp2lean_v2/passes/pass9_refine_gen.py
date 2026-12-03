@@ -474,7 +474,7 @@ def main():
     from pass3_lambda_lift import lambda_lift_pass
     from pass3b_lambda_ref_elim import lambda_ref_elim_pass
     from pass4_iter_recognize import iter_recognize_pass
-    from pass5_operator_resolve import operator_resolve_pass
+    from pass5_operator_resolve import EDFRNG_DRAW, operator_resolve_pass
     from pass6_ssa_build import ssa_build_pass
     from pass7_loop_lower import loop_lower_pass
 
@@ -493,7 +493,7 @@ def main():
                 ref_elim_pass(parse_pass(ast)))))
             h3 = iter_recognize_pass(h)
             h4, _ = operator_resolve_pass(h3)
-            h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance"})
+            h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance", EDFRNG_DRAW})
             mir0 = ssa_build_pass(h4)
             mir1 = loop_lower_pass(mir0)
             mirs.append(mir1)

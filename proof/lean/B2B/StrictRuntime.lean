@@ -1,3 +1,4 @@
+import B2B.EDFRuntime
 import CLPoly.Refinement.FactorZZ
 import CLPoly.Refinement.VanHoeijRetryExecution
 import CLPoly.Generated.StrictVanHoeijFactorZZ
@@ -201,42 +202,10 @@ unsafe def mt19937Engine : Generated.StrictEDF.RandomEngine MT19937State where
   nextAdvance := uniformBelow
   nextLt := erasedValue
 
-unsafe def edfOps (this : DenseUPolyZp)
-    [Fact (Nat.Prime this._p.toNat)] :
+unsafe def edfOps (_this : DenseUPolyZp)
+    [Fact (Nat.Prime _this._p.toNat)] :
     Generated.StrictEDF.EDFRawOps MT19937State :=
-  { random := Generated.StrictEDF.__upoly_random_raw_ir mt19937Engine
-    powmod := Refinement.StrictDDF.strictPowmodIR
-    gcd := Refinement.StrictDDF.strictDDFGCDIR
-    exactDiv := Refinement.StrictDDF.strictExactDivIR
-    makeMonic := Refinement.StrictDDF.strictMakeMonicIR
-    EntryInvariant := fun _ _ => True }
-
-/-- Run the literal EDF retry body until it produces a proper factor, and
-record that concrete run as the finite trace consumed by the generated
-well-founded EDF.  There is no retry counter and no candidate oracle. -/
-unsafe def buildRetryTrace
-    (ops : Generated.StrictEDF.EDFRawOps MT19937State)
-    (f : SparsePolyZp) (d : UInt64) (rng : MT19937State) :
-    Generated.StrictEDF.RetryTrace ops f d rng :=
-  match hrandom : ops.random (get_deg f) f[0]!.2.prime rng with
-  | .error _ => buildRetryTrace ops f d rng
-  | .ok (r, rngNext) =>
-    if hempty : r.isEmpty then
-      .empty rng r rngNext hrandom hempty
-        (buildRetryTrace ops f d rngNext)
-    else
-      let hbudget : 0 < d.toNat ∧ d.toNat < UInt64.size := erasedValue
-      have hnonempty : r.isEmpty = false := by
-        cases hvalue : r.isEmpty <;> simp_all
-      match hcandidate : Generated.StrictEDF.candidateRun ops f d r hbudget with
-      | .error _ => buildRetryTrace ops f d rng
-      | .ok candidate =>
-        if hproper : get_deg candidate > 0 ∧ get_deg candidate < get_deg f then
-          .success rng r rngNext candidate hbudget hrandom hnonempty hcandidate
-            erasedValue hproper
-        else
-          .failed rng r rngNext candidate hbudget hrandom hnonempty hcandidate
-            hproper (buildRetryTrace ops f d rngNext)
+  EDFRuntime.ops mt19937Engine
 
 def insertByDegree (item : SparsePolyZp × UInt64)
     (items : List (SparsePolyZp × UInt64)) :
@@ -264,7 +233,7 @@ unsafe def factorZpRuntimeOps (this : DenseUPolyZp)
     edf := fun result f d rng =>
       Generated.StrictEDF.__edf_Zp_raw_ir edf
         { splitStep := erasedValue }
-        { retryTrace := fun f d rng _ => buildRetryTrace edf f d rng }
+        { retryTrace := fun f d rng _ => EDFRuntime.buildRetryTrace edf f d rng }
         result f d rng trivial
     sortByDegree := sortByDegree }
 
@@ -306,7 +275,7 @@ unsafe def selectPrimeCandidateOps (p : UInt64) :
     edf := fun result f d rng =>
       Generated.StrictEDF.__edf_Zp_raw_ir edf
         { splitStep := erasedValue }
-        { retryTrace := fun f d rng _ => buildRetryTrace edf f d rng }
+        { retryTrace := fun f d rng _ => EDFRuntime.buildRetryTrace edf f d rng }
         result f d rng trivial }
 
 unsafe def trySelectPrimeCandidate (f : SparsePolyZZ) (degree : Int64)

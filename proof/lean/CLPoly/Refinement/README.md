@@ -42,8 +42,14 @@ The main implementation files are organized by responsibility:
   Pass 8 reduction used by DDF return the same canonical remainder on that domain.
 - The EDF entry refines the stateful [`EDFRun`](../Algorithm/EDF.lean), which
   follows both characteristic branches, rejected samples and the left-to-right
-  RNG transition. The finite retry evidence is an input to the strict entry;
-  this is not an unconditional claim about the configured random engine.
+  RNG transition. Strict lowering starts from the Pass 8 EDF bodies, binds
+  coefficient draws to the supplied `RandomEngine`, and adds loop and recursive
+  descent evidence. `retryLoop_refines_source` checks that finite retry replay
+  takes the generated attempt's continue/break edges and returns its exact
+  advanced state. Finite retry evidence is an input to the strict entry.
+  Verification of MT19937 and its probability distribution is explicitly out
+  of scope: the verification boundary is the abstract bounded draw and its
+  state transition, not termination for every stream.
 - [`SelectPrime.lean`](SelectPrime.lean): concrete candidate pipeline;
 - [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting;
 - [`Recombine.lean`](Recombine.lean): shared arithmetic, LLL, and legacy recombination contracts;
@@ -58,6 +64,7 @@ The formal boundary is checked by:
 python3 proof/cpp2lean_v2/tests/check_verified_refinements.py
 python3 proof/cpp2lean_v2/tests/check_strict_refinement_boundary.py
 python3 proof/cpp2lean_v2/tests/check_b2b_strict_runtime_isolation.py
+python3 proof/cpp2lean_v2/tests/build_strict_edf.py --check
 cd proof/lean && lake build
 cd proof/lean && lake env lean CLPoly/Refinement/FinalAxiomAudit.lean
 python3 proof/b2b/runner/runner.py proof/b2b/vectors

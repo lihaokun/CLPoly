@@ -264,17 +264,19 @@ theorem __hensel_lift_recursive_raw_ir_refines
 
 /-- Generated public contract for the original C++
 `__hensel_extract_factors` entry.  The executable side performs the exact
-left-before-right traversal of the concrete Hensel tree; its semantic trace
-records precisely which leaf factors are appended to the input array. -/
+left-before-right traversal from the source index and follows the concrete
+node fields. The matching finite tree certifies recursion, and the semantic
+trace records which leaf factors are appended to the input array. -/
 theorem __hensel_extract_factors_raw_ir_refines
     (tree : Generated.StrictHensel.HenselLiftTree)
-    (nodes : Array HenselNode) (factors : Array SparsePolyZZ)
+    (nodes : Array HenselNode) (idx : Int32) (factors : Array SparsePolyZZ)
+    (hroot : idx.toInt = (tree.rootIndex : Int))
     (hinvariant : StrictHensel.HenselExtractInvariant tree nodes) :
     ∃ output,
-      Generated.StrictHensel.__hensel_extract_factors_raw_ir
-          tree nodes factors = .ok output ∧
+      Generated.StrictHensel.extractFactorsAt tree nodes idx.toInt64.toUInt64.toNat
+        factors = .ok output ∧
       StrictHensel.HenselExtractCorrect tree nodes factors output := by
-  exact Refinement.StrictHensel.__hensel_extract_factors_raw_ir_refines tree nodes factors hinvariant
+  exact Refinement.StrictHensel.henselExtractFactorsAt_refines tree nodes idx factors hroot hinvariant
 
 /-- Generated public contract for the original C++
 `__hensel_tree_build` entry. The actual strict raw builder allocates exactly

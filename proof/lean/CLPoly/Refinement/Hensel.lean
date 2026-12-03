@@ -6312,12 +6312,54 @@ theorem HenselExtractCertificate.lower_mono
         (fun child hchild => leftIH child hchild)
         (fun child hchild => rightIH child hchild)
 
+private theorem henselExtract_index_of_toInt_eq (index : Int32) (n : Nat)
+    (hindex : index.toInt = (n : Int)) :
+    index.toInt64.toUInt64.toNat = n := by
+  have hnonneg : 0 ≤ index.toInt64 := Int64.le_iff_toInt_le.mpr (by simp [hindex])
+  rw [Int64.toNat_toUInt64_of_le hnonneg, Int32.toNatClampNeg_toInt64,
+    ← Int32.toNat_toInt, hindex, Int.toNat_natCast]
+
+private theorem henselExtract_branch_of_match
+    (nodes : Array HenselNode) (input : Array SparsePolyZZ) (factor : SparsePolyZZ)
+    (field : Int32) (witness : Option Generated.StrictHensel.HenselLiftTree) :
+    liftChildMatches field witness →
+    (if field == -1 then
+      match witness with
+      | none => (.ok (input.push factor) : RawExec (Array SparsePolyZZ))
+      | some _ => .error .assertionFailure
+    else
+      match witness with
+      | none => .error .assertionFailure
+      | some child => Generated.StrictHensel.extractFactorsAt child nodes
+          field.toInt64.toUInt64.toNat input) =
+    (match witness with
+    | none => .ok (input.push factor)
+    | some child => Generated.StrictHensel.__hensel_extract_factors_raw_ir child nodes
+        input) := by
+  intro hmatch
+  cases witness with
+  | none =>
+      simp [liftChildMatches] at hmatch
+      simp [hmatch]
+  | some child =>
+      change field.toInt = (child.rootIndex : Int) at hmatch
+      have hsentinel : field ≠ -1 := by
+        intro heq
+        rw [heq] at hmatch
+        have h := Int.natCast_nonneg child.rootIndex
+        change (-1 : Int) = (child.rootIndex : Int) at hmatch
+        omega
+      have hindex := henselExtract_index_of_toInt_eq field child.rootIndex hmatch
+      simp [hsentinel, hindex, Generated.StrictHensel.__hensel_extract_factors_raw_ir]
+
 theorem henselExtract_run_of_parts
     (index : Nat)
     (left right : Option Generated.StrictHensel.HenselLiftTree)
     (nodes : Array HenselNode)
     (factors factorsAfterLeft output : Array SparsePolyZZ)
     (node : HenselNode) (hnode : nodes[index]? = some node)
+    (hleftMatch : liftChildMatches node.left left)
+    (hrightMatch : liftChildMatches node.right right)
     (hleft :
       (match left with
         | none => (.ok (factors.push node.g) : RawExec (Array SparsePolyZZ))
@@ -6334,9 +6376,33 @@ theorem henselExtract_run_of_parts
               factorsAfterLeft) = .ok output) :
     Generated.StrictHensel.__hensel_extract_factors_raw_ir
       (.node index left right) nodes factors = .ok output := by
-  cases left <;> cases right <;>
-    simp_all [Generated.StrictHensel.__hensel_extract_factors_raw_ir.eq_1,
-      bind, Except.bind]
+  rw [Generated.StrictHensel.__hensel_extract_factors_raw_ir]
+  change Generated.StrictHensel.extractFactorsAt (.node index left right)
+    nodes index factors = .ok output
+  rw [Generated.StrictHensel.extractFactorsAt.eq_def]
+  simp only [hnode]
+  change ((if node.left == -1 then
+        match (generalizing := false) left with
+        | none => (.ok (factors.push node.g) : RawExec _)
+        | some _ => .error .assertionFailure
+      else
+        match (generalizing := false) left with
+        | none => .error .assertionFailure
+        | some child => Generated.StrictHensel.extractFactorsAt child nodes
+            node.left.toInt64.toUInt64.toNat factors) >>= fun afterLeft =>
+        if node.right == -1 then
+          match (generalizing := false) right with
+          | none => .ok (afterLeft.push node.h)
+          | some _ => .error .assertionFailure
+        else
+          match (generalizing := false) right with
+          | none => .error .assertionFailure
+          | some child => Generated.StrictHensel.extractFactorsAt child nodes
+              node.right.toInt64.toUInt64.toNat afterLeft) = .ok output
+  rw [henselExtract_branch_of_match nodes factors node.g node.left left hleftMatch, hleft]
+  simp only [bind, Except.bind]
+  rw [henselExtract_branch_of_match nodes factorsAfterLeft node.h node.right right
+    hrightMatch, hright]
 
 private theorem henselExtractTerminatesAux
     (tree : Generated.StrictHensel.HenselLiftTree)
@@ -6378,7 +6444,7 @@ private theorem henselExtractTerminatesAux
               hrightReady
       rcases hrightRun with ⟨output, hrightRun⟩
       exact ⟨output, henselExtract_run_of_parts index left right nodes factors
-        factorsAfterLeft output node hnode hleftRun hrightRun⟩
+        factorsAfterLeft output node hnode hleftMatch hrightMatch hleftRun hrightRun⟩
 termination_by Generated.StrictHensel.HenselLiftTree.nodeCount tree
 decreasing_by
   all_goals subst tree
@@ -6954,7 +7020,7 @@ private theorem henselExtractRefinesAux
             exact ⟨output, hrun, hcorrect⟩
       rcases hrightResult with ⟨output, hrightRun, hrightCorrect⟩
       have hfullRun := henselExtract_run_of_parts index left right nodes factors
-        afterLeft output node hnode hleftRun hrightRun
+        afterLeft output node hnode hleftMatch hrightMatch hleftRun hrightRun
       refine ⟨output, hfullRun, ?_⟩
       cases left with
       | none =>
@@ -6992,6 +7058,20 @@ theorem __hensel_extract_factors_raw_ir_refines
           factors = .ok output ∧
       HenselExtractCorrect tree nodes factors output :=
   henselExtractRefinesAux tree nodes factors hinvariant
+
+/-- The source's signed entry index determines the initial lookup, just as
+the concrete child indices determine every subsequent lookup. -/
+theorem henselExtractFactorsAt_refines
+    (tree : Generated.StrictHensel.HenselLiftTree)
+    (nodes : Array HenselNode) (idx : Int32) (factors : Array SparsePolyZZ)
+    (hroot : idx.toInt = (tree.rootIndex : Int))
+    (hinvariant : HenselExtractInvariant tree nodes) :
+    ∃ output,
+      Generated.StrictHensel.extractFactorsAt tree nodes idx.toInt64.toUInt64.toNat
+        factors = .ok output ∧
+      HenselExtractCorrect tree nodes factors output := by
+  rw [henselExtract_index_of_toInt_eq idx tree.rootIndex hroot]
+  exact __hensel_extract_factors_raw_ir_refines tree nodes factors hinvariant
 
 /-- Genuine composition of the actual well-founded lift-loop result with the
 actual generated extraction traversal.  The builder certificate is transported
@@ -14576,9 +14656,9 @@ private theorem henselLiftUpolyRawIR_run_of_stages
     (hlift : Generated.StrictHensel.__hensel_lift_loop_raw_ir stepOps
       (Generated.StrictHensel.henselTreeBuildTopologyRawIR 0 factors.size 0)
       f target.toNat p.toNat hp nodes = .ok (liftedNodes, outputM))
-    (hextract : Generated.StrictHensel.__hensel_extract_factors_raw_ir
+    (hextract : Generated.StrictHensel.extractFactorsAt
       (Generated.StrictHensel.henselTreeBuildTopologyRawIR 0 factors.size 0)
-      liftedNodes #[] = .ok extracted)
+      liftedNodes 0 #[] = .ok extracted)
     (hnormalize : Generated.StrictHensel.__hensel_normalize_result_raw_ir
       extracted outputM = .ok normalized) :
     Generated.StrictHensel.__hensel_lift_upoly_raw_ir stepOps treeOps
@@ -14794,7 +14874,9 @@ theorem __hensel_lift_upoly_raw_ir_refines
     (htargetNonnegative := htargetNonnegative) (hadjust := hadjustRun)
     (hbuild := hnodesRun)
   · simpa [htreeEq] using hliftRun
-  · simpa [htreeEq] using hextractRun
+  · have hroot : tree.rootIndex = 0 := henselTreeBuildTopology_rootIndex _ _ _
+    simpa [htreeEq, Generated.StrictHensel.__hensel_extract_factors_raw_ir, hroot]
+      using hextractRun
   · exact hnormalizeRun
 
 private theorem henselDivmodVHCRefinesAux

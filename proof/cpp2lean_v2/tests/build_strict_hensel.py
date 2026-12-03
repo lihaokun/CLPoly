@@ -1,17 +1,15 @@
-"""Generate strict raw control flow for the C++ ``__hensel_step`` entry.
-
-The legacy corpus is intentionally unsuitable for refinement: it is partial
-and its Hensel aggregate conversion discards every field.  This generator
-keeps the source operation order, all six coefficient loops, and every raw
-division call explicit.  Mathematical operation laws are proved separately.
-"""
+"""Generate strict Hensel step and Pass 8 factor-extraction control flow."""
 
 from __future__ import annotations
 
 import argparse
+import json
+import re
 from pathlib import Path
+from textwrap import indent
 
-from build_pass8_corpus import emit_total_auxiliary_loop
+from build_pass8_corpus import AST_CACHE, emit_total_auxiliary_loop, lower_to_mir
+from pass8_codegen import emit_mirfunc
 from pass9_refine_gen import LoopTermination
 
 
@@ -22,6 +20,8 @@ OUT = (
 ROOT = Path(__file__).resolve().parents[3]
 HENSEL_SOURCE = ROOT / "clpoly" / "polynomial_factorize_univar.hh"
 POLY_SOURCE = ROOT / "clpoly" / "basic.hh"
+EXTRACT_START = "-- BEGIN Pass 8 Hensel factor extraction"
+EXTRACT_END = "-- END Pass 8 Hensel factor extraction"
 
 
 def validate_cpp_source() -> None:
@@ -397,6 +397,76 @@ end Generated.StrictHensel
 '''
 
 
+def generate_extract_factors() -> str:
+    name = "__hensel_extract_factors"
+    root = lower_to_mir(json.loads((AST_CACHE / f"{name}.json").read_text()))
+    if root.aux_defs:
+        raise ValueError("unexpected Pass 8 auxiliaries for Hensel extraction")
+    entry = emit_mirfunc(root, func_instances={name: {root.instance_suffix}})
+    # Inline the two emitted CFG continuations in their execution order.
+    flow = re.fullmatch(
+        rf"partial def {name}_upoly_ir \(nodes : Array HenselNode\) "
+        r"\(idx : Int32\) \(factors : Array SparsePolyZZ\) : Array SparsePolyZZ :=\n"
+        r"  let bb_6 := fun factors_6 =>\n    factors_6\n"
+        r"  let bb_3 := fun node_1 nodes factors_3 =>\n(?P<right>.*?)"
+        r"  -- require \(h_nonneg\): \(idx >= \(0 : Int32\)\)\n"
+        r"  -- require \(h_in_bounds\): \(\(\(idx\).toInt64.toUInt64\) < \(Array.size nodes\)\)\n"
+        r"  let node_1 : ValueType /- ref residual -/ := "
+        r"\(nodes\[(?P<index>\(\(idx\).toInt64.toUInt64\).toNat)\]!\)\n(?P<left>.*)",
+        entry.strip(), re.S,
+    )
+    if flow is None:
+        raise ValueError("unexpected Pass 8 Hensel extraction CFG")
+
+    def lower_branch(source, continuation, witness):
+        branch = re.fullmatch(
+            r" *if (?P<guard>[^\n]+) then\n"
+            r" *let (?P<pushed>\w+) : Array SparsePolyZZ := (?P<push>[^\n]+)\n"
+            rf" *{continuation} (?P=pushed)\n"
+            r" *else\n *let (?P<result>\w+) : Array SparsePolyZZ := "
+            rf"\({name}_upoly_ir nodes (?P<child>\S+) (?P<factors>\w+)\)\n"
+            rf" *{continuation} (?P=result)",
+            source.strip(),
+        )
+        if branch is None:
+            raise ValueError(f"unexpected Pass 8 Hensel extraction {witness} branch")
+        child_index = flow["index"].replace("(idx)", f"({branch['child']})")
+        return f"""if {branch['guard']} then
+  match {witness} with
+  | none => .ok {branch['push']}
+  | some _ => .error .assertionFailure
+else
+  match {witness} with
+  | none => .error .assertionFailure
+  | some child => extractFactorsAt child nodes ({child_index}) {branch['factors']}"""
+
+    left = lower_branch(flow["left"], "bb_3 node_1 nodes", "left")
+    right = lower_branch(flow["right"], "bb_6", "right")
+    return f"""{EXTRACT_START}
+/-- The completed Pass 8 body. The array index and sentinel tests drive the
+walk; the finite tree only provides a smaller witness for a taken self-call. -/
+def extractFactorsAt (tree : HenselLiftTree) (nodes : Array HenselNode)
+    (index : Nat) (factors : Array SparsePolyZZ) : RawExec (Array SparsePolyZZ) :=
+  match tree with
+  | .node _ left right => do
+    let some node_1 := nodes[index]? | .error (.outOfBounds 0 index)
+    let leftResult : RawExec (Array SparsePolyZZ) :=
+{indent(left, "      ")}
+    let factors_3 ← leftResult
+{indent(right, "    ")}
+termination_by tree.nodeCount
+decreasing_by
+  all_goals first
+    | exact HenselLiftTree.left_nodeCount_lt _ _ _
+    | exact HenselLiftTree.right_nodeCount_lt _ _ _
+
+/-- Start extraction at the public topology witness's root index. -/
+def {name}_raw_ir (tree : HenselLiftTree) (nodes : Array HenselNode)
+    (factors : Array SparsePolyZZ) : RawExec (Array SparsePolyZZ) :=
+  extractFactorsAt tree nodes tree.rootIndex factors
+{EXTRACT_END}"""
+
+
 def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
@@ -408,21 +478,20 @@ def main() -> None:
     if not generated_core.endswith(namespace_end):
         raise SystemExit("strict Hensel generator lost its namespace terminator")
 
-    # This generator owns the source-anchored `__hensel_step` prefix. Later
-    # strict source lowerings (tree traversal, extraction, explicit precision,
-    # and EEA) share the same Lean namespace and are appended to the generated
-    # file as an audited extension. Rebuilding the prefix must preserve that
-    # extension instead of silently deleting it.
-    existing = OUT.read_text() if OUT.exists() else ""
-    if extension_marker in existing:
-        extension = existing[existing.index(extension_marker):]
-        if not extension.endswith(namespace_end):
-            raise SystemExit(f"malformed strict Hensel extension: {OUT}")
-        generated = generated_core.removesuffix(namespace_end) + extension
-    else:
-        generated = generated_core
+    # Other Hensel entries still live in a legacy extension. Preserve those
+    # entries, but regenerate the entire extraction section from Pass 8.
+    existing = OUT.read_text()
+    _, marker, extension = existing.partition(extension_marker)
+    before_extract, start, rest = extension.partition(EXTRACT_START)
+    _, end, after_extract = rest.partition(EXTRACT_END)
+    if not (marker and start and end and after_extract.endswith(namespace_end)):
+        raise SystemExit(f"malformed strict Hensel extension: {OUT}")
+    generated = (
+        generated_core.removesuffix(namespace_end) + marker + before_extract
+        + generate_extract_factors() + after_extract
+    )
     if args.check:
-        if not OUT.exists() or existing != generated:
+        if existing != generated:
             raise SystemExit(f"stale generated file: {OUT}")
         return
     OUT.write_text(generated)

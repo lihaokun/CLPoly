@@ -1016,7 +1016,7 @@ REFINEMENT_MAP = {
         },
     },
     "__hensel_extract_factors": {
-        "l1_name": "__hensel_extract_factors_raw_ir",
+        "l1_name": "extractFactorsAt",
         "l2_name": "HenselExtractCorrect",
         "l2_call": "HenselExtractCorrect tree nodes factors output",
         "l2_import": "CLPoly.Algorithm.Hensel",
@@ -1027,10 +1027,7 @@ REFINEMENT_MAP = {
         "verified_contract": {
             "theorem_name": "__hensel_extract_factors_raw_ir_refines",
             "proof_import": "CLPoly.Refinement.Hensel",
-            "proof_theorem": (
-                "Refinement.StrictHensel."
-                "__hensel_extract_factors_raw_ir_refines"
-            ),
+            "proof_theorem": "Refinement.StrictHensel.henselExtractFactorsAt_refines",
             "kind": "strict_hensel_extract_factors",
         },
     },

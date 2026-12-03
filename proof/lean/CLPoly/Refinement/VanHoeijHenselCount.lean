@@ -22,59 +22,76 @@ theorem henselTreeInternalNodeCount_add_one
   next hshort => omega
 termination_by stop - start
 
-theorem extract_factors_success_size (tree : HenselLiftTree)
+/-- On success each witness edge is taken exactly once, although its
+destination index is read from the node array. -/
+theorem extract_factors_success_size (tree : HenselLiftTree) (index : Nat)
     (nodes : Array HenselNode) (input output : Array SparsePolyZZ)
-    (hrun : __hensel_extract_factors_raw_ir tree nodes input = .ok output) :
+    (hrun : extractFactorsAt tree nodes index input = .ok output) :
     output.size = input.size + tree.nodeCount + 1 := by
   induction hmeasure : tree.nodeCount using Nat.strong_induction_on
-      generalizing tree input output with
+      generalizing tree index input output with
   | h measure ih =>
     cases tree with
-    | node index left right =>
-      cases hn : nodes[index]? with
-      | none => simp [__hensel_extract_factors_raw_ir, hn] at hrun
-      | some node =>
-        cases left with
-        | none =>
-          cases right with
+    | node root left right =>
+        rw [extractFactorsAt.eq_def] at hrun
+        cases hnode : nodes[index]? with
+        | none => simp [hnode] at hrun
+        | some node =>
+          cases left with
           | none =>
-            simp only [__hensel_extract_factors_raw_ir, hn, bind, Except.bind] at hrun
-            have he := Except.ok.inj hrun
-            rw [← he]
-            change 1 = measure at hmeasure
-            simp [← hmeasure]
+            cases hleft : node.left == (-1 : Int32) with
+            | false => simp [hnode, hleft, bind, Except.bind] at hrun
+            | true =>
+              cases right with
+              | none =>
+                cases hright : node.right == (-1 : Int32) <;>
+                  simp [hnode, hleft, hright, bind, Except.bind] at hrun
+                subst output
+                change 1 = measure at hmeasure
+                simp [← hmeasure]
+              | some child =>
+                cases hright : node.right == (-1 : Int32) with
+                | true => simp [hnode, hleft, hright, bind, Except.bind] at hrun
+                | false =>
+                  simp [hnode, hleft, hright, bind, Except.bind] at hrun
+                  have hchild := HenselLiftTree.right_nodeCount_lt root none child
+                  rw [hmeasure] at hchild
+                  have hsize := ih child.nodeCount hchild child
+                    node.right.toInt64.toUInt64.toNat (input.push node.g) output hrun rfl
+                  simp only [Array.size_push] at hsize
+                  change 1 + 0 + child.nodeCount = measure at hmeasure
+                  omega
           | some child =>
-            have hc : __hensel_extract_factors_raw_ir child nodes (input.push node.g) = .ok output := by
-              simpa only [__hensel_extract_factors_raw_ir, hn, bind, Except.bind] using hrun
-            have hlt := HenselLiftTree.right_nodeCount_lt index none child
-            rw [hmeasure] at hlt
-            have hs := ih child.nodeCount hlt child (input.push node.g) output hc rfl
-            change 1 + 0 + child.nodeCount = measure at hmeasure
-            simp only [Array.size_push] at hs
-            omega
-        | some child =>
-          cases hl : __hensel_extract_factors_raw_ir child nodes input with
-          | error fault => simp [__hensel_extract_factors_raw_ir, hn, hl, bind, Except.bind] at hrun
-          | ok middle =>
-            have hlt := HenselLiftTree.left_nodeCount_lt index child right
-            rw [hmeasure] at hlt
-            have hs := ih child.nodeCount hlt child input middle hl rfl
-            cases right with
-            | none =>
-              simp only [__hensel_extract_factors_raw_ir, hn, hl, bind, Except.bind] at hrun
-              have he := Except.ok.inj hrun
-              rw [← he]
-              change 1 + child.nodeCount + 0 = measure at hmeasure
-              simp only [Array.size_push]
-              omega
-            | some rightChild =>
-              have hc : __hensel_extract_factors_raw_ir rightChild nodes middle = .ok output := by
-                simpa only [__hensel_extract_factors_raw_ir, hn, hl, bind, Except.bind] using hrun
-              have hrt := HenselLiftTree.right_nodeCount_lt index (some child) rightChild
-              rw [hmeasure] at hrt
-              have hr := ih rightChild.nodeCount hrt rightChild middle output hc rfl
-              change 1 + child.nodeCount + rightChild.nodeCount = measure at hmeasure
-              omega
+            cases hleft : node.left == (-1 : Int32) with
+            | true => simp [hnode, hleft, bind, Except.bind] at hrun
+            | false =>
+              cases hl : extractFactorsAt child nodes node.left.toInt64.toUInt64.toNat input with
+              | error fault => simp [hnode, hleft, hl, bind, Except.bind] at hrun
+              | ok middle =>
+                have hchild := HenselLiftTree.left_nodeCount_lt root child right
+                rw [hmeasure] at hchild
+                have hleftSize := ih child.nodeCount hchild child
+                  node.left.toInt64.toUInt64.toNat input middle hl rfl
+                cases right with
+                | none =>
+                  cases hright : node.right == (-1 : Int32) <;>
+                    simp [hnode, hleft, hright, hl, bind, Except.bind] at hrun
+                  subst output
+                  rw [Array.size_push]
+                  change 1 + child.nodeCount + 0 = measure at hmeasure
+                  omega
+                | some rightChild =>
+                  cases hright : node.right == (-1 : Int32) with
+                  | true => simp [hnode, hleft, hright, hl, bind, Except.bind] at hrun
+                  | false =>
+                    simp [hnode, hleft, hright, hl, bind, Except.bind] at hrun
+                    have hrightChild := HenselLiftTree.right_nodeCount_lt root
+                      (some child) rightChild
+                    rw [hmeasure] at hrightChild
+                    have hrightSize := ih rightChild.nodeCount hrightChild rightChild
+                      node.right.toInt64.toUInt64.toNat middle output hrun rfl
+                    change 1 + child.nodeCount + rightChild.nodeCount = measure at hmeasure
+                    omega
 
 theorem normalize_result_success_size (input output : Array SparsePolyZZ) (modulus : ZZ)
     (hrun : __hensel_normalize_result_raw_ir input modulus = .ok output) :
@@ -139,7 +156,7 @@ theorem hensel_entry_success_count (step : HenselStepRawOps) (treeOps : HenselTr
                 have heq := Except.ok.inj hrun
                 rw [← heq]
                 have hex := extract_factors_success_size
-                  (henselTreeBuildTopologyRawIR 0 factors.size 0) lifted.1 #[] extracted he
+                  (henselTreeBuildTopologyRawIR 0 factors.size 0) 0 lifted.1 #[] extracted he
                 have hns := normalize_result_success_size extracted normalized lifted.2 hnorm
                 simp only [Array.size_empty] at hex
                 dsimp only

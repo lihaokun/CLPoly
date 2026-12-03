@@ -467,24 +467,43 @@ decreasing_by
   have hgrow : m < m * m := by omega
   omega
 
-/-- Exact strict lowering of C++ `__hensel_extract_factors`.  A missing child
-pushes the corresponding concrete `g`/`h`; a present child is traversed before
-the right branch, preserving source order. -/
-def __hensel_extract_factors_raw_ir :
-    HenselLiftTree → Array HenselNode → Array SparsePolyZZ →
-      RawExec (Array SparsePolyZZ)
-  | .node index left right, nodes, factors => do
-      match nodes[index]? with
-      | none => .error (.outOfBounds 0 index)
-      | some node =>
-          let factors ← match left with
-            | none => .ok (factors.push node.g)
-            | some child =>
-                __hensel_extract_factors_raw_ir child nodes factors
-          match right with
-          | none => .ok (factors.push node.h)
-          | some child =>
-              __hensel_extract_factors_raw_ir child nodes factors
+-- BEGIN Pass 8 Hensel factor extraction
+/-- The completed Pass 8 body. The array index and sentinel tests drive the
+walk; the finite tree only provides a smaller witness for a taken self-call. -/
+def extractFactorsAt (tree : HenselLiftTree) (nodes : Array HenselNode)
+    (index : Nat) (factors : Array SparsePolyZZ) : RawExec (Array SparsePolyZZ) :=
+  match tree with
+  | .node _ left right => do
+    let some node_1 := nodes[index]? | .error (.outOfBounds 0 index)
+    let leftResult : RawExec (Array SparsePolyZZ) :=
+      if (node_1.left == (- (1 : Int32))) then
+        match left with
+        | none => .ok (Array.push factors node_1.g)
+        | some _ => .error .assertionFailure
+      else
+        match left with
+        | none => .error .assertionFailure
+        | some child => extractFactorsAt child nodes (((node_1.left).toInt64.toUInt64).toNat) factors
+    let factors_3 ← leftResult
+    if (node_1.right == (- (1 : Int32))) then
+      match right with
+      | none => .ok (Array.push factors_3 node_1.h)
+      | some _ => .error .assertionFailure
+    else
+      match right with
+      | none => .error .assertionFailure
+      | some child => extractFactorsAt child nodes (((node_1.right).toInt64.toUInt64).toNat) factors_3
+termination_by tree.nodeCount
+decreasing_by
+  all_goals first
+    | exact HenselLiftTree.left_nodeCount_lt _ _ _
+    | exact HenselLiftTree.right_nodeCount_lt _ _ _
+
+/-- Start extraction at the public topology witness's root index. -/
+def __hensel_extract_factors_raw_ir (tree : HenselLiftTree) (nodes : Array HenselNode)
+    (factors : Array SparsePolyZZ) : RawExec (Array SparsePolyZZ) :=
+  extractFactorsAt tree nodes tree.rootIndex factors
+-- END Pass 8 Hensel factor extraction
 
 /-- Exact lowering of the final leading-coefficient normalization block in
 C++ `__hensel_lift`.  Empty output takes the short-circuit branch.  A
@@ -843,7 +862,7 @@ def __hensel_lift_upoly_raw_ir (stepOps : HenselStepRawOps)
     let nodes ← __hensel_tree_build_raw_ir treeOps adjusted p
     let lifted ← __hensel_lift_loop_raw_ir stepOps tree f
       targetZZ.toNat p.toNat hp nodes
-    let extracted ← __hensel_extract_factors_raw_ir tree lifted.1 #[]
+    let extracted ← extractFactorsAt tree lifted.1 0 #[]
     let normalized ← __hensel_normalize_result_raw_ir extracted lifted.2
     .ok (normalized, lifted.2)
   else

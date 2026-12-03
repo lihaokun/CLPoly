@@ -9,7 +9,7 @@ import CLPoly.Refinement.HenselPass8Divmod
 import CLPoly.Refinement.HenselPass8Pipeline
 import CLPoly.Refinement.SelectPrime
 import CLPoly.Refinement.SquarefreeZpEntry
-import CLPoly.Refinement.VanHoeijFactorZZ
+import CLPoly.Refinement.VanHoeijPass8Pipeline
 
 set_option autoImplicit false
 set_option linter.style.nameCheck false
@@ -59,8 +59,8 @@ C++ `__factor_squarefree_primitive_ZZ` model: strict prime selection followed
 by certificate-only van Hoeij retries at increasing Hensel precision, with no
 Zassenhaus fallback. This wrapper states partial correctness (a successful run
 is correct); retry success is proved separately in
-`Refinement.StrictRecombine.concrete_lllFactorize_succeeds`. The outer control
-flow comes from an explicit template; this wrapper is not an AST-equivalence proof. -/
+`Refinement.StrictRecombine.concrete_lllFactorize_succeeds`. The Pass 8-derived outer, retry and recombination runs agree with their
+Strict counterparts under the checked primitive bindings. -/
 theorem __factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (provider : StrictSelectPrime.CandidateRuntimeProvider engine)
@@ -81,10 +81,11 @@ theorem __factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
     (hdegree : 2 ≤ (SparsePolyZZ.toPoly f).natDegree)
     (hdegree31 : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 31)
     (output : Array SparsePolyZZ)
-    (hrun : StrictRecombine.concreteFactorSquarefree engine provider initialRng useLargePrime f
+    (hrun : VanHoeijPass8Pipeline.concreteFactorSquarefree engine provider initialRng useLargePrime f
       hinitialPrimeCorrect hcanonical hnonempty hdegree hdegree31 = .ok output) :
     FactorZZCorrect (SparsePolyZZ.toPoly f)
       (output.toList.map SparsePolyZZ.toPoly) := by
+  rw [VanHoeijPass8Pipeline.concreteFactorSquarefree_eq] at hrun
   exact Refinement.StrictRecombine.concreteFactorSquarefree_refines_FactorZZCorrect engine provider initialRng useLargePrime f
     hinitialPrimeCorrect hcanonical hnonempty hdegree hdegree31 hprimitive
       hhenselInvariant output hrun

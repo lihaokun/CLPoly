@@ -690,7 +690,7 @@ theorem strictFactorSquarefreePrimitiveZZStage
     (hdegree : 2 ≤ (SparsePolyZZ.toPoly f).natDegree)
     (hdegree31 : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 31)
     (output : Array SparsePolyZZ)
-    (hrun : Refinement.StrictRecombine.concreteFactorSquarefree
+    (hrun : Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree
       engine provider initialRng useLargePrime f
       hinitialPrimeCorrect hcanonical hnonempty hdegree hdegree31 = .ok output) :
     FactorZZCorrect (SparsePolyZZ.toPoly f)

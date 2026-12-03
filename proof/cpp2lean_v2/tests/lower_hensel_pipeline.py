@@ -50,7 +50,9 @@ def ast_nodes(node: dict):
         yield from ast_nodes(child)
 
 
-def verify_source_assertions(name: str, ast: dict) -> None:
+def verify_source_assertions(
+    name: str, ast: dict, expected: tuple[str, ...] | None = None,
+) -> None:
     # Pass 8 comments are not executable and differ between libc headers.
     # Read the assert macro invocation at each Clang expansion to ensure that
     # the checked raw assertions still correspond to the C++ preconditions.
@@ -69,7 +71,7 @@ def verify_source_assertions(name: str, ast: dict) -> None:
         if invocation is None:
             raise ValueError(f"{name}: unrecognized source assertion at offset {offset}")
         assertions.append("".join(invocation[1].decode().split()))
-    if tuple(assertions) != SOURCE_ASSERTIONS[name]:
+    if tuple(assertions) != (SOURCE_ASSERTIONS[name] if expected is None else expected):
         raise ValueError(f"{name}: changed source assertions: {assertions}")
 
 

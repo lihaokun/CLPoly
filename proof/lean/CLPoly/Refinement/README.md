@@ -72,6 +72,10 @@ The main implementation files are organized by responsibility:
   caller cannot substitute an arbitrary sorter. Equal-degree tie order and
   the concrete RNG implementation are outside the contract;
 - [`VanHoeijFactorZZ.lean`](VanHoeijFactorZZ.lean): integer composition proof.
+  [`VanHoeijPass8Pipeline.lean`](VanHoeijPass8Pipeline.lean) connects the
+  scoped Pass 8 outer, precision, retry, and recombination runs to the
+  existing Strict theorem. The scoped CFG treats the verified arithmetic
+  and LLL operations as explicit primitive call bindings.
 
 ## Trust and acceptance gates
 

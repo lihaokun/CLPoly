@@ -750,6 +750,10 @@ TRANSLATION_SCOPE_OUTPUT_PARAMS = {
     "__hensel_step_linear": [0],         # node
     "__hensel_lift_linear_recursive": [0], # nodes
     "__build_cld_matrix": [0],           # M
+    "__vanhoeij_validate_partition": [4],
+    "__vanhoeij_choose_parameters": [3],
+    "__vanhoeij_truncate_cld": [0],
+    "__lll_reduce_with_norms": [0, 1, 3],
     "__lll_reduce": [0, 1],              # M, U
     "__si_vandermonde_solve": [2],       # coeffs
     "__si_theta_array_eval": [5],        # images（C++ 第 6 参数 = 索引 5；之前误填 6 越界）
@@ -810,6 +814,9 @@ def get_output_params(callee: str, num_args: int) -> list[int]:
 TRANSLATION_SCOPE_NONVOID_REFOUT: set[str] = {
     "__upoly_make_monic",       # Zp
     "__build_cld_matrix",       # int
+    "__vanhoeij_validate_partition",
+    "__vanhoeij_choose_parameters",
+    "__lll_reduce_with_norms",
     "__lll_reduce",             # std::vector<size_t>
     "__si_vandermonde_solve",   # bool
     "__mtshl_zp_univar_mdp",    # bool
@@ -895,7 +902,7 @@ REFINEMENT_MAP = {
                 "__factor_squarefree_primitive_ZZ_raw_ir_refines_"
                 "FactorZZCorrect"
             ),
-            "proof_import": "CLPoly.Refinement.VanHoeijFactorZZ",
+            "proof_import": "CLPoly.Refinement.VanHoeijPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictRecombine."
                 "concreteFactorSquarefree_refines_FactorZZCorrect"

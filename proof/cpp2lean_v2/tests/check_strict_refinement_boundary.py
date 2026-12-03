@@ -9,6 +9,7 @@ FILES = [ROOT / "proof/lean/CLPoly/Pipeline/L1.lean"]
 FILES.extend(sorted((ROOT / "proof/lean/CLPoly/Refinement").glob("*.lean")))
 FILES.extend(sorted((ROOT / "proof/lean/CLPoly/Generated").glob("Strict*.lean")))
 FILES.extend(sorted((ROOT / "proof/lean/CLPoly/Generated").glob("Pass8Hensel*.lean")))
+FILES.extend(sorted((ROOT / "proof/lean/CLPoly/Generated").glob("Pass8VanHoeij*.lean")))
 FILES.extend(sorted((ROOT / "proof/lean/CLPoly/Impl").glob("Strict*.lean")))
 
 FORBIDDEN = (

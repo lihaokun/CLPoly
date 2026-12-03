@@ -20,7 +20,7 @@ namespace Refinement
 /-- Generated public end-to-end contract for the original C++ `__factor_Zp`
 entry.  Its executable side is the source-shaped strict L1 entry, including
 make-monic, SQF, DDF, EDF, multiplicity attachment, RNG threading and the
-`std::sort` permutation boundary. -/
+sorted permutation under the emitted source comparator. -/
 theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -29,20 +29,17 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
     (providers : StrictDDF.DDFRawProviders this)
     (termination : Generated.StrictEDF.EDFTermination
       (StrictEDF.strictEDFRawOps engine this providers))
-    (sort : StrictFactorZp.SortByDegreeProvider) (initialRng : State)
+    (initialRng : State)
     (f : SparsePolyZp)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hnonempty : 0 < f.size)
-    (hdegreePositive :
-      0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree)
     (hdegreeBound :
       (SparsePolyZp.toPoly this._p.toNat f).natDegree < 2 ^ 62) :
     let ops : Generated.StrictFactorZp.FactorZpRawOps State := {
       makeMonic := StrictSquarefreeZp.upolyMakeMonicIR this
       squarefree := StrictFactorZp.strictSQFCall this hcfg sqfPhysical
       ddf := StrictFactorZp.strictDDFCall this providers
-      edf := StrictFactorZp.strictEDFCall engine this providers termination
-      sortByDegree := sort.run }
+      edf := StrictFactorZp.strictEDFCall engine this providers termination }
     ∃ lc output,
       Generated.StrictFactorZp.__factor_Zp_raw_ir ops initialRng f =
         .ok (lc, output) ∧
@@ -50,9 +47,10 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
         (Zp.toZMod this._p.toNat lc)
         (StrictFactorZp.factorResultToL2 this._p.toNat output) ∧
       (∀ item ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat item.1) := by
+        SparsePolyZp.Canonical this._p.toNat item.1) ∧
+      StrictFactorZp.FactorDegreeOrdered output := by
   exact Refinement.StrictFactorZp.__factor_Zp_raw_ir_refines_FactorZpCorrect engine this hcfg sqfPhysical providers termination
-    sort initialRng f hcanonical hnonempty hdegreePositive hdegreeBound
+    initialRng f hcanonical hnonempty hdegreeBound
 
 /-- Public contract for the new source-shaped
 C++ `__factor_squarefree_primitive_ZZ` model: strict prime selection followed

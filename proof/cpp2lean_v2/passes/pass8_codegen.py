@@ -1234,6 +1234,16 @@ def emit_mirfunc(f: MIRFunc,
                      caller_instance=f.instance_suffix,
                      func_instances=func_instances or {},
                      lifted_caps=lifted_caps or {})
+    if f.base_name == "__factor_Zp":
+        # Interpret this std::sort call as a sorted permutation under its
+        # lifted strict comparator. Lean mergeSort takes a non-strict order.
+        old_sort = "(Array.sort result_2 _lambda___factor_Zp_1_ir)"
+        if body.count(old_sort) != 1:
+            raise ValueError("expected the generated __factor_Zp sort call")
+        body = body.replace(old_sort,
+            "(result_2.toList.mergeSort (fun a b => !(_lambda___factor_Zp_1_ir b a))).toArray")
+        # The model constructor takes Int32; the literal 42 fits both widths.
+        body = body.replace("Rng.mk (42 : UInt32)", "Rng.mk (42 : Int32)")
     if f.base_name == "_loop___ddf_Zp_0":
         # The source loop has two recursive edges and terminates by the DDF
         # invariant, not by a syntactic range counter.  Keep the emitted MIR

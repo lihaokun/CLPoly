@@ -420,15 +420,34 @@ noncomputable def factorResultToL2 (p : Nat)
   result.toList.map fun item =>
     (SparsePolyZp.toPoly p item.1, item.2.toNat)
 
-/-- Physical contract of the C++ `std::sort` library call used by
-`__factor_Zp`.  It may choose any concrete sorting implementation, but its
-returned buffer must be a permutation of the input buffer.  No factorization
-result or polynomial property is supplied by this boundary. -/
-structure SortByDegreeProvider where
-  run : Array (SparsePolyZp × UInt64) →
-    RawExec (Array (SparsePolyZp × UInt64))
-  permutation : ∀ input, ∃ output,
-    run input = .ok output ∧ output.toList.Perm input.toList
+/-- The source comparator orders factors by increasing degree. Ties are not
+part of the observable contract. -/
+def FactorDegreeOrdered (output : Array (SparsePolyZp × UInt64)) : Prop :=
+  output.toList.Pairwise fun a b => get_deg a.1 ≤ get_deg b.1
+
+private theorem factorDegreeLE_iff (a b : SparsePolyZp × UInt64) :
+    (!Generated.StrictFactorZp._lambda___factor_Zp_1_ir b a) = true ↔
+      get_deg a.1 ≤ get_deg b.1 := by
+  simp [Generated.StrictFactorZp._lambda___factor_Zp_1_ir,
+    Int64.lt_iff_toInt_lt, Int64.le_iff_toInt_le, not_lt]
+
+private theorem factorSort_spec (input : Array (SparsePolyZp × UInt64)) :
+    let output := (input.toList.mergeSort
+      (fun a b => !(Generated.StrictFactorZp._lambda___factor_Zp_1_ir b a))).toArray
+    output.toList.Perm input.toList ∧ FactorDegreeOrdered output := by
+  simp only [FactorDegreeOrdered, List.toList_toArray]
+  refine ⟨List.mergeSort_perm _ _, ?_⟩
+  apply List.Pairwise.imp (fun {a b} => (factorDegreeLE_iff a b).mp)
+  apply List.pairwise_mergeSort
+  · intro a b c hab hbc
+    apply (factorDegreeLE_iff a c).mpr
+    exact Int64.le_iff_toInt_le.mpr
+      (le_trans (Int64.le_iff_toInt_le.mp ((factorDegreeLE_iff a b).mp hab))
+        (Int64.le_iff_toInt_le.mp ((factorDegreeLE_iff b c).mp hbc)))
+  · intro a b
+    rw [Bool.or_eq_true, factorDegreeLE_iff, factorDegreeLE_iff,
+      Int64.le_iff_toInt_le, Int64.le_iff_toInt_le]
+    exact le_total _ _
 
 theorem factorResultToL2_perm {p : Nat}
     {left right : Array (SparsePolyZp × UInt64)}
@@ -574,7 +593,9 @@ theorem factorLoop1_preserves {State : Type}
       next hindex =>
         rcases hstep index hindex rng result hresult with
           ⟨factors, rng', hedf, hnext⟩
-        simp only [hedf]
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back components index hindex,
+          getElem!_pos components index hindex, hedf]
         exact ih (components.size - (index + 1)) (by omega)
           (index + 1) rng'
           (Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir
@@ -611,7 +632,10 @@ theorem factorLoop2_preserves {State : Type}
       next hindex =>
         rcases hstep index hindex rng result hresult with
           ⟨components, output, rng', hddf, hedf, houtput⟩
-        simp only [hddf, hedf]
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back squarefreeFactors index hindex,
+          getElem!_pos squarefreeFactors index hindex, hddf]
+        simp only [hedf]
         exact ih (squarefreeFactors.size - (index + 1)) (by omega)
           (index + 1) rng' output houtput rfl
       next hindex =>
@@ -662,8 +686,6 @@ theorem factorLoop1_refines {State : Type}
       (StrictEDF.strictEDFRawOps engine this providers))
     (makeMonic : SparsePolyZp → RawExec (Zp × SparsePolyZp))
     (squarefree : SparsePolyZp → RawExec (Array (SparsePolyZp × UInt64)))
-    (sortByDegree : Array (SparsePolyZp × UInt64) →
-      RawExec (Array (SparsePolyZp × UInt64)))
     (components : Array (SparsePolyZp × UInt64))
     (hready : ∀ item ∈ components.toList,
       StrictEDF.EDFEntryInvariant this item.1 item.2)
@@ -675,8 +697,7 @@ theorem factorLoop1_refines {State : Type}
       makeMonic := makeMonic
       squarefree := squarefree
       ddf := strictDDFCall this providers
-      edf := strictEDFCall engine this providers termination
-      sortByDegree := sortByDegree }
+      edf := strictEDFCall engine this providers termination }
     ∃ (output : Array (SparsePolyZp × UInt64)) (rng' : State)
         (factors : List (Polynomial (ZMod this._p.toNat))),
       Generated.StrictFactorZp._loop___factor_Zp_1_raw_ir
@@ -695,6 +716,9 @@ theorem factorLoop1_refines {State : Type}
       rw [Generated.StrictFactorZp._loop___factor_Zp_1_raw_ir]
       split
       next hindex =>
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back components index hindex,
+          getElem!_pos components index hindex]
         let component := components[index]
         have hcomponentMem : component ∈ components.toList := by
           exact List.getElem_mem (by simpa using hindex)
@@ -708,16 +732,15 @@ theorem factorLoop1_refines {State : Type}
           (match strictEDFCall engine this providers termination #[]
               component.1 component.2 rng with
             | Except.error fault => Except.error fault
-            | Except.ok (factors, rng') =>
+            | Except.ok edfRun =>
               Generated.StrictFactorZp._loop___factor_Zp_1_raw_ir
                 { makeMonic := makeMonic
                   squarefree := squarefree
                   ddf := strictDDFCall this providers
-                  edf := strictEDFCall engine this providers termination
-                  sortByDegree := sortByDegree }
-                components multiplicity (index + 1) rng'
+                  edf := strictEDFCall engine this providers termination }
+                components multiplicity (index + 1) edfRun.2
                 (Generated.StrictFactorZp._loop___factor_Zp_0_raw_ir
-                  factors multiplicity 0 result)) = Except.ok (output, rng') ∧
+                  edfRun.1 multiplicity 0 result)) = Except.ok (output, rng') ∧
           factorResultToL2 this._p.toNat output =
             factorResultToL2 this._p.toNat result ++
               (factors.map fun q => (q, multiplicity.toNat)) ∧
@@ -789,8 +812,6 @@ theorem factorLoop2_refines {State : Type}
       (StrictEDF.strictEDFRawOps engine this providers))
     (makeMonic : SparsePolyZp → RawExec (Zp × SparsePolyZp))
     (squarefree : SparsePolyZp → RawExec (Array (SparsePolyZp × UInt64)))
-    (sortByDegree : Array (SparsePolyZp × UInt64) →
-      RawExec (Array (SparsePolyZp × UInt64)))
     (squarefreeFactors : Array (SparsePolyZp × UInt64))
     (hready : ∀ item ∈ squarefreeFactors.toList,
       SQFOutputReady this item)
@@ -802,8 +823,7 @@ theorem factorLoop2_refines {State : Type}
       makeMonic := makeMonic
       squarefree := squarefree
       ddf := strictDDFCall this providers
-      edf := strictEDFCall engine this providers termination
-      sortByDegree := sortByDegree }
+      edf := strictEDFCall engine this providers termination }
     ∃ (output : Array (SparsePolyZp × UInt64))
         (factors : List (Polynomial (ZMod this._p.toNat) × Nat)),
       Generated.StrictFactorZp._loop___factor_Zp_2_raw_ir
@@ -823,6 +843,9 @@ theorem factorLoop2_refines {State : Type}
       rw [Generated.StrictFactorZp._loop___factor_Zp_2_raw_ir]
       split
       next hindex =>
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back squarefreeFactors index hindex,
+          getElem!_pos squarefreeFactors index hindex]
         let sqfItem := squarefreeFactors[index]
         have hsqfMem : sqfItem ∈ squarefreeFactors.toList := by
           exact List.getElem_mem (by simpa using hindex)
@@ -837,18 +860,16 @@ theorem factorLoop2_refines {State : Type}
                   { makeMonic := makeMonic
                     squarefree := squarefree
                     ddf := strictDDFCall this providers
-                    edf := strictEDFCall engine this providers termination
-                    sortByDegree := sortByDegree }
+                    edf := strictEDFCall engine this providers termination }
                   components sqfItem.2 0 rng result with
               | Except.error fault => Except.error fault
-              | Except.ok (result', rng') =>
+              | Except.ok middleRun =>
                 Generated.StrictFactorZp._loop___factor_Zp_2_raw_ir
                   { makeMonic := makeMonic
                     squarefree := squarefree
                     ddf := strictDDFCall this providers
-                    edf := strictEDFCall engine this providers termination
-                    sortByDegree := sortByDegree }
-                  squarefreeFactors (index + 1) rng' result') =
+                    edf := strictEDFCall engine this providers termination }
+                  squarefreeFactors (index + 1) middleRun.2 middleRun.1) =
               Except.ok output ∧
           factorResultToL2 this._p.toNat output =
             factorResultToL2 this._p.toNat result ++ factors ∧
@@ -860,7 +881,7 @@ theorem factorLoop2_refines {State : Type}
             SparsePolyZp.Canonical this._p.toNat item.1
         rw [hddfRun]
         rcases factorLoop1_refines engine this providers termination makeMonic
-            squarefree sortByDegree components hedfReady sqfItem.2 0 rng result
+            squarefree components hedfReady sqfItem.2 0 rng result
             hresultCanonical with
           ⟨middleOutput, rngNext, componentFactors, hmiddleRun,
             hmiddleDecode, hmiddleProduct, hmiddleQuality, hmiddleCanonical⟩
@@ -922,8 +943,7 @@ theorem factorLoop2_refines {State : Type}
         simp [squarefreeSuffixProduct, hdrop]
 
 /-- End-to-end refinement of the exact generated C++ `__factor_Zp` control
-flow.  Every executable component is a strict L1 entry; the only library
-boundary is `std::sort`, whose contract exposes only buffer permutation. -/
+flow, including the sorted-permutation abstraction of the source sort. -/
 theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -932,20 +952,17 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
     (providers : StrictDDF.DDFRawProviders this)
     (termination : Generated.StrictEDF.EDFTermination
       (StrictEDF.strictEDFRawOps engine this providers))
-    (sort : SortByDegreeProvider) (initialRng : State)
+    (initialRng : State)
     (f : SparsePolyZp)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hnonempty : 0 < f.size)
-    (hdegreePositive :
-      0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree)
     (hdegreeBound :
       (SparsePolyZp.toPoly this._p.toNat f).natDegree < 2 ^ 62) :
     let ops : Generated.StrictFactorZp.FactorZpRawOps State := {
       makeMonic := StrictSquarefreeZp.upolyMakeMonicIR this
       squarefree := strictSQFCall this hcfg sqfPhysical
       ddf := strictDDFCall this providers
-      edf := strictEDFCall engine this providers termination
-      sortByDegree := sort.run }
+      edf := strictEDFCall engine this providers termination }
     ∃ lc output,
       Generated.StrictFactorZp.__factor_Zp_raw_ir ops initialRng f =
         .ok (lc, output) ∧
@@ -953,13 +970,38 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
         (Zp.toZMod this._p.toNat lc)
         (factorResultToL2 this._p.toNat output) ∧
       (∀ item ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat item.1) := by
+        SparsePolyZp.Canonical this._p.toNat item.1) ∧
+      FactorDegreeOrdered output := by
   dsimp only
   have hempty : f.isEmpty = false := by
     simpa [Array.isEmpty] using (Nat.ne_of_gt hnonempty)
-  have hgetDeg : get_deg f > 0 :=
-    (StrictDDF.strict_get_deg_pos_iff_natDegree_pos this._p.toNat f
-      hcanonical (lt_trans hdegreeBound (by omega))).2 hdegreePositive
+  have hpositivity := StrictDDF.strict_get_deg_pos_iff_natDegree_pos this._p.toNat f
+    hcanonical (lt_trans hdegreeBound (by omega))
+  by_cases hdegreePositive : 0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree
+  swap
+  · have hzero := Nat.eq_zero_of_not_pos hdegreePositive
+    have hconstant : get_deg f ≤ 0 := by
+      have hnotPositive : ¬ (0 : Int64) < get_deg f := mt hpositivity.mp hdegreePositive
+      exact Int64.le_iff_toInt_le.mpr (by
+        simpa only [Int64.lt_iff_toInt_lt, not_lt] using hnotPositive)
+    have hdegree := StrictSquarefreeZp.sparsePolyZp_toPoly_degree_eq_head
+      this._p.toNat f hcanonical hnonempty
+    have hheadMem : f[0] ∈ f.toList := by
+      exact List.getElem_mem (by simpa using hnonempty)
+    have hlead : (SparsePolyZp.toPoly this._p.toNat f).leadingCoeff =
+        Zp.toZMod this._p.toNat f[0]!.2 := by
+      rw [Polynomial.leadingCoeff, Polynomial.natDegree_eq_of_degree_eq_some hdegree]
+      unfold SparsePolyZp.toPoly
+      rw [StrictSquarefreeZp.listSum_coeff_of_mem_chain this._p.toNat
+        f.toList f[0] hcanonical.2.1 hheadMem, getElem!_pos f 0 hnonempty]
+    have hcoeff : (SparsePolyZp.toPoly this._p.toNat f).coeff 0 =
+        Zp.toZMod this._p.toNat f[0]!.2 := by
+      simpa [Polynomial.leadingCoeff, hzero] using hlead
+    refine ⟨f[0]!.2, #[], ?_, ?_, by simp, by simp [FactorDegreeOrdered]⟩
+    · simp [Generated.StrictFactorZp.__factor_Zp_raw_ir, hempty, hconstant, SparsePolyZp.front!]
+    · simpa [FactorZpCorrect, factorResultToL2, hcoeff] using
+        (Polynomial.eq_C_of_natDegree_eq_zero hzero)
+  have hgetDeg : get_deg f > 0 := hpositivity.mpr hdegreePositive
   rcases upolyMakeMonicIR_refines this f hcanonical hnonempty with
     ⟨lc, monic, hmonicRun, hmonicCanonical, hmonic, hreconstruct,
       hmonicSize, hmonicDegree⟩
@@ -978,11 +1020,13 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
     ⟨sqfOutput, hsqfRun, hsqfDecode, hsqfOutputReady⟩
   rcases factorLoop2_refines engine this providers termination
       (StrictSquarefreeZp.upolyMakeMonicIR this)
-      (strictSQFCall this hcfg sqfPhysical) sort.run sqfOutput
+      (strictSQFCall this hcfg sqfPhysical) sqfOutput
       hsqfOutputReady 0 initialRng #[] (by simp) with
     ⟨unsorted, factors, hloops, hdecode, hproduct, hquality,
       hunsortedCanonical⟩
-  rcases sort.permutation unsorted with ⟨sorted, hsort, hpermRaw⟩
+  let sorted := (unsorted.toList.mergeSort
+    (fun a b => !(Generated.StrictFactorZp._lambda___factor_Zp_1_ir b a))).toArray
+  have ⟨hpermRaw, hsorted⟩ := factorSort_spec unsorted
   have hunsortedDecode :
       factorResultToL2 this._p.toNat unsorted = factors := by
     simpa using hdecode
@@ -1034,7 +1078,7 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
       exact hsqfEq.trans hrawProduct
     · exact hquality
   refine ⟨lc, sorted, ?_,
-    factorZpCorrect_perm hcorrectUnsorted hpermDecoded, hsortedCanonical⟩
+    factorZpCorrect_perm hcorrectUnsorted hpermDecoded, hsortedCanonical, hsorted⟩
   simp only [Generated.StrictFactorZp.__factor_Zp_raw_ir, hempty,
     Bool.false_eq_true, ↓reduceIte]
   have hnotConstant : ¬get_deg f ≤ 0 := by
@@ -1049,7 +1093,6 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
   rw [hsqfRun]
   simp only
   rw [hloops]
-  simp only
-  rw [hsort]
+  rfl
 
 end Refinement.StrictFactorZp

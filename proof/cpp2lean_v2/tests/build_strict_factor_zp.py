@@ -8,9 +8,12 @@ as ``RawExec`` operations, so this artifact cannot dispatch to an L2 model.
 from __future__ import annotations
 
 import argparse
+import json
+import re
 from pathlib import Path
 
-from build_pass8_corpus import emit_total_auxiliary_loop
+from build_pass8_corpus import AST_CACHE, OUT as CORPUS, lower_to_mir
+from pass8_codegen import emit_mirfunc
 
 
 OUT = (
@@ -22,7 +25,100 @@ OUT = (
 )
 
 
-def generate_strict_factor_zp() -> str:
+def edit(source: str, before: str, after: str) -> str:
+    if source.count(before) != 1:
+        raise ValueError(f"expected one Pass 8 FactorZp fragment: {before!r}")
+    return source.replace(before, after, 1)
+
+
+def lift_call(source: str, binding: str, before: str, after: str) -> str:
+    """Run the emitted let RHS through RawExec, preserving its continuation."""
+    lines = source.splitlines()
+    pattern = rf"^( +)let {binding} : .+ := \({re.escape(before)}\)$"
+    [(idx, match)] = [(idx, match) for idx, line in enumerate(lines)
+                      if (match := re.fullmatch(pattern, line))]
+    indent = match[1]
+    end = idx + 1
+    while end < len(lines) and lines[end].startswith(indent) and lines[end] != indent + "else":
+        end += 1
+    return "\n".join(lines[:idx] + [
+        f"{indent}match {after} with",
+        f"{indent}| .error fault => .error fault",
+        f"{indent}| .ok {binding} =>",
+        *("  " + line for line in lines[idx + 1:end]),
+    ] + lines[end:])
+
+
+def lower_middle(source: str) -> str:
+    _, body = source.split("\n", 1)
+    body = edit(body, "((0 : Int64), __rangefor_cont_1_2, result_3, rng_3)", ".ok (result_3, rng_3)")
+    body = edit(body, "let rng_4 : Rng", "let rng_4 : State")
+    body = edit(body, "_loop___factor_Zp_1_ir __rangefor_idx_1_3 __rangefor_cont_1_3 rng_4 result_4 sj_ej_1",
+                "_loop___factor_Zp_1_raw_ir ops __rangefor_cont_1_3 multiplicity __rangefor_idx_1_3 rng_4 result_4")
+    body = edit(body, " result_3 sj_ej_1)", " result_3 (#[], multiplicity))")
+    body = lift_call(body, "__refret_1_1", "__edf_Zp_ir factors_k_1 gk_dk_1.fst gk_dk_1.snd rng_3",
+                     "ops.edf factors_k_1 gk_dk_1.fst gk_dk_1.snd rng_3")
+    return """def _loop___factor_Zp_1_raw_ir {State : Type} (ops : FactorZpRawOps State)
+    (__rangefor_cont_1_2 : Array (SparsePolyZp × UInt64)) (multiplicity : UInt64)
+    (__rangefor_idx_1_2 : Nat) (rng_3 : State) (result_3 : Array (SparsePolyZp × UInt64)) :
+    RawExec (Array (SparsePolyZp × UInt64) × State) :=
+""" + body + "\ndecreasing_by simp only [Array.set!_eq_setIfInBounds, Array.size_setIfInBounds]; omega"
+
+
+def lower_outer(source: str) -> str:
+    _, body = source.split("\n", 1)
+    body = edit(body, "((0 : Int64), __rangefor_cont_0_2, result_2)", ".ok result_2")
+    body = edit(body, "    let __rangefor_cont_1_2 : Array (SparsePolyZp × UInt64) := __loop_ret___factor_Zp_1_1.2.1\n", "")
+    body = edit(body, "    let _ddf_2 : Array (SparsePolyZp × UInt64) := __rangefor_cont_1_2\n", "")
+    body = edit(body, "__loop_ret___factor_Zp_1_1.2.2.1", "__loop_ret___factor_Zp_1_1.1")
+    body = edit(body, "let rng_3 : Rng := __loop_ret___factor_Zp_1_1.2.2.2", "let rng_3 : State := __loop_ret___factor_Zp_1_1.2")
+    body = edit(body, "_loop___factor_Zp_2_ir __rangefor_idx_0_3 __rangefor_cont_0_3 rng_3 result_3",
+                "_loop___factor_Zp_2_raw_ir ops __rangefor_cont_0_3 __rangefor_idx_0_3 rng_3 result_3")
+    body = lift_call(body, "__loop_ret___factor_Zp_1_1",
+                    "_loop___factor_Zp_1_ir __rangefor_idx_1_1 __rangefor_cont_1_1 rng_2 result_2 sj_ej_1",
+                    "_loop___factor_Zp_1_raw_ir ops __rangefor_cont_1_1 sj_ej_1.snd __rangefor_idx_1_1 rng_2 result_2")
+    body = lift_call(body, "ddf_1", "__ddf_Zp_ir sj_ej_1.fst", "ops.ddf sj_ej_1.fst")
+    return """def _loop___factor_Zp_2_raw_ir {State : Type} (ops : FactorZpRawOps State)
+    (__rangefor_cont_0_2 : Array (SparsePolyZp × UInt64)) (__rangefor_idx_0_2 : Nat)
+    (rng_2 : State) (result_2 : Array (SparsePolyZp × UInt64)) :
+    RawExec (Array (SparsePolyZp × UInt64)) :=
+""" + body + "\ndecreasing_by simp only [Array.set!_eq_setIfInBounds, Array.size_setIfInBounds]; omega"
+
+
+def lower_entry(source: str) -> str:
+    _, body = source.split("\n", 1)
+    body = edit(body, "  -- assert side effect represented by RequireStmt\n"
+        "  -- require (h_nonempty): (! (Array.isEmpty f))\n", "")
+    body = edit(body, "(((SparsePolyZp.front! f).snd, (#[])))", ".ok ((SparsePolyZp.front! f).snd, #[])")
+    # The caller supplies the initial state at the approved abstract RNG boundary.
+    body = edit(body, "let rng_1 : Rng := (Rng.mk (42 : Int32))", "let rng_1 : State := initialRng")
+    body = edit(body, "    let __rangefor_cont_0_2 : Array (SparsePolyZp × UInt64) := __loop_ret___factor_Zp_2_1.2.1\n", "")
+    body = edit(body, "    let _sqf_2 : Array (SparsePolyZp × UInt64) := __rangefor_cont_0_2\n", "")
+    body = edit(body, "    let result_2 : Array (SparsePolyZp × UInt64) := __loop_ret___factor_Zp_2_1.2.2\n", "")
+    body = edit(body, "((lc_1, (id result_6)))", ".ok (lc_1, id result_6)")
+    body = lift_call(body, "__loop_ret___factor_Zp_2_1",
+                    "_loop___factor_Zp_2_ir __rangefor_idx_0_1 __rangefor_cont_0_1 rng_1 result_1",
+                    "_loop___factor_Zp_2_raw_ir ops __rangefor_cont_0_1 __rangefor_idx_0_1 rng_1 result_1")
+    body = edit(body, "| .ok __loop_ret___factor_Zp_2_1 =>", "| .ok result_2 =>")
+    body = lift_call(body, "sqf_1", "__squarefree_Zp_ir f_1", "ops.squarefree f_1")
+    body = lift_call(body, "__refret_0_1", "__upoly_make_monic_ir f", "ops.makeMonic f")
+    return """def __factor_Zp_raw_ir {State : Type} (ops : FactorZpRawOps State)
+    (initialRng : State) (f : SparsePolyZp) : RawExec (Zp × Array (SparsePolyZp × UInt64)) :=
+  if f.isEmpty then .error .assertionFailure
+  else
+""" + "\n".join("  " + line for line in body.splitlines())
+
+
+def pass8_parts(ast):
+    root = lower_to_mir(ast)
+    parts = {f.base_name: emit_mirfunc(f) for f in (*root.aux_defs, root)}
+    if set(parts) != {"_lambda___factor_Zp_1", "_loop___factor_Zp_0",
+                      "_loop___factor_Zp_1", "_loop___factor_Zp_2", "__factor_Zp"}:
+        raise ValueError("unexpected Pass 8 FactorZp call closure")
+    return parts
+
+
+def generate_strict_factor_zp(parts: dict[str, str]) -> str:
     prefix = r'''-- Auto-generated strict raw C++ control flow for `__factor_Zp`.
 import CLPoly.Generated.StrictSquarefreeZp
 import CLPoly.Generated.StrictDDF
@@ -40,12 +136,11 @@ structure FactorZpRawOps (State : Type) where
   ddf : SparsePolyZp → RawExec (Array (SparsePolyZp × UInt64))
   edf : Array SparsePolyZp → SparsePolyZp → UInt64 → State →
     RawExec (Array SparsePolyZp × State)
-  sortByDegree : Array (SparsePolyZp × UInt64) →
-    RawExec (Array (SparsePolyZp × UInt64))
-
 '''
-    loop = emit_total_auxiliary_loop("__factor_Zp", "_loop___factor_Zp_0")
-    return prefix + loop + r'''
+
+    comparator = parts["_lambda___factor_Zp_1"].removeprefix("partial ")
+    loop = parts["_loop___factor_Zp_0"]
+    return prefix + '\n' + comparator + '\n\n' + loop + r'''
 
 /-- Project the accumulator. The Pass 8 loop reads only the multiplicity
 from its final pair parameter. -/
@@ -55,67 +150,11 @@ def _loop___factor_Zp_0_raw_ir (factors : Array SparsePolyZp)
     Array (SparsePolyZp × UInt64) :=
   (_loop___factor_Zp_0_ir index factors result (#[], multiplicity)).2.2
 
-/-- Exact lowering of the DDF-component loop. -/
-def _loop___factor_Zp_1_raw_ir {State : Type} (ops : FactorZpRawOps State)
-    (components : Array (SparsePolyZp × UInt64)) (multiplicity : UInt64)
-    (index : Nat) (rng : State)
-    (result : Array (SparsePolyZp × UInt64)) :
-    RawExec (Array (SparsePolyZp × UInt64) × State) :=
-  if hindex : index < components.size then
-    let component := components[index]
-    match ops.edf #[] component.1 component.2 rng with
-    | .error fault => .error fault
-    | .ok (factors, rng') =>
-      _loop___factor_Zp_1_raw_ir ops components multiplicity (index + 1) rng'
-        (_loop___factor_Zp_0_raw_ir factors multiplicity 0 result)
-  else
-    .ok (result, rng)
-termination_by components.size - index
-decreasing_by omega
-
-/-- Exact lowering of the SQF-component loop. -/
-def _loop___factor_Zp_2_raw_ir {State : Type} (ops : FactorZpRawOps State)
-    (squarefreeFactors : Array (SparsePolyZp × UInt64)) (index : Nat)
-    (rng : State) (result : Array (SparsePolyZp × UInt64)) :
-    RawExec (Array (SparsePolyZp × UInt64)) :=
-  if hindex : index < squarefreeFactors.size then
-    let factor := squarefreeFactors[index]
-    match ops.ddf factor.1 with
-    | .error fault => .error fault
-    | .ok components =>
-      match _loop___factor_Zp_1_raw_ir ops components factor.2 0 rng result with
-      | .error fault => .error fault
-      | .ok (result', rng') =>
-        _loop___factor_Zp_2_raw_ir ops squarefreeFactors (index + 1) rng'
-          result'
-  else
-    .ok result
-termination_by squarefreeFactors.size - index
-decreasing_by omega
-
-/-- Strict generated L1 for the original C++ `__factor_Zp` entry.  The
-control flow is source-shaped: constant branch, make-monic, SQF, nested
-DDF/EDF loops, multiplicity attachment, then sorting. -/
-def __factor_Zp_raw_ir {State : Type} (ops : FactorZpRawOps State)
-    (initialRng : State) (f : SparsePolyZp) :
-    RawExec (Zp × Array (SparsePolyZp × UInt64)) :=
-  if f.isEmpty then
-    .error .assertionFailure
-  else if get_deg f ≤ 0 then
-    .ok (f[0]!.2, #[])
-  else
-    match ops.makeMonic f with
-    | .error fault => .error fault
-    | .ok (leadingCoefficient, monic) =>
-      match ops.squarefree monic with
-      | .error fault => .error fault
-      | .ok squarefreeFactors =>
-        match _loop___factor_Zp_2_raw_ir ops squarefreeFactors 0 initialRng #[] with
-        | .error fault => .error fault
-        | .ok result =>
-          match ops.sortByDegree result with
-          | .error fault => .error fault
-          | .ok sorted => .ok (leadingCoefficient, sorted)
+''' + "\n\n".join((
+        lower_middle(parts["_loop___factor_Zp_1"]),
+        lower_outer(parts["_loop___factor_Zp_2"]),
+        lower_entry(parts["__factor_Zp"]),
+    )) + '''
 
 end Generated.StrictFactorZp
 '''
@@ -125,10 +164,16 @@ def main() -> None:
     parser = argparse.ArgumentParser()
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    generated = generate_strict_factor_zp()
+    parts = pass8_parts(json.loads((AST_CACHE / "__factor_Zp.json").read_text()))
+    generated = generate_strict_factor_zp(parts)
     if args.check:
         if not OUT.exists() or OUT.read_text() != generated:
             raise SystemExit(f"generated output is stale: {OUT}")
+        corpus = CORPUS.read_text()
+        for name, fragment in parts.items():
+            if fragment not in corpus:
+                raise SystemExit(f"committed Pass 8 FactorZp fragment changed: {name}")
+        print("PASS: Strict FactorZp is reproducible from the committed Pass 8 fragments")
         return
     OUT.write_text(generated)
 

@@ -54,7 +54,12 @@ The main implementation files are organized by responsibility:
 - [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting;
 - [`Recombine.lean`](Recombine.lean): shared arithmetic, LLL, and legacy recombination contracts;
 - [`VanHoeijEntryTotal.lean`](VanHoeijEntryTotal.lean) and [`VanHoeijRetryTotal.lean`](VanHoeijRetryTotal.lean): actual certified entry and retry success;
-- [`FactorZp.lean`](FactorZp.lean) and [`VanHoeijFactorZZ.lean`](VanHoeijFactorZZ.lean): current final composition proofs.
+- [`FactorZp.lean`](FactorZp.lean): finite-field composition through the Pass 8
+  entry and its three loops, including the constant branch. The source
+  comparison lambda is used for a checked sorted permutation; the runtime
+  caller cannot substitute an arbitrary sorter. Equal-degree tie order and
+  the concrete RNG implementation are outside the contract;
+- [`VanHoeijFactorZZ.lean`](VanHoeijFactorZZ.lean): integer composition proof.
 
 ## Trust and acceptance gates
 
@@ -65,6 +70,7 @@ python3 proof/cpp2lean_v2/tests/check_verified_refinements.py
 python3 proof/cpp2lean_v2/tests/check_strict_refinement_boundary.py
 python3 proof/cpp2lean_v2/tests/check_b2b_strict_runtime_isolation.py
 python3 proof/cpp2lean_v2/tests/build_strict_edf.py --check
+python3 proof/cpp2lean_v2/tests/build_strict_factor_zp.py --check
 cd proof/lean && lake build
 cd proof/lean && lake env lean CLPoly/Refinement/FinalAxiomAudit.lean
 python3 proof/b2b/runner/runner.py proof/b2b/vectors

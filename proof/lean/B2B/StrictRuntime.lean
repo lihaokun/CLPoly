@@ -207,19 +207,6 @@ unsafe def edfOps (_this : DenseUPolyZp)
     Generated.StrictEDF.EDFRawOps MT19937State :=
   EDFRuntime.ops mt19937Engine
 
-def insertByDegree (item : SparsePolyZp × UInt64)
-    (items : List (SparsePolyZp × UInt64)) :
-    List (SparsePolyZp × UInt64) :=
-  match items with
-  | [] => [item]
-  | head :: tail =>
-    if get_deg item.1 < get_deg head.1 then item :: head :: tail
-    else head :: insertByDegree item tail
-
-def sortByDegree (items : Array (SparsePolyZp × UInt64)) :
-    RawExec (Array (SparsePolyZp × UInt64)) :=
-  .ok (items.toList.foldr insertByDegree [] |>.toArray)
-
 unsafe def factorZpRuntimeOps (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] :
     Generated.StrictFactorZp.FactorZpRawOps MT19937State :=
@@ -234,8 +221,7 @@ unsafe def factorZpRuntimeOps (this : DenseUPolyZp)
       Generated.StrictEDF.__edf_Zp_raw_ir edf
         { splitStep := erasedValue }
         { retryTrace := fun f d rng _ => EDFRuntime.buildRetryTrace edf f d rng }
-        result f d rng trivial
-    sortByDegree := sortByDegree }
+        result f d rng trivial }
 
 unsafe def denseContext (p : UInt64) : DenseUPolyZp :=
   let norm := CLPoly.Impl.StrictWordArithmetic.denseNorm p

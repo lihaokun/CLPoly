@@ -807,7 +807,7 @@ partial def __extract_pth_root_ir (f : SparsePolyZp) : SparsePolyZp :=
 partial def _lambda___factor_Zp_1_ir (a : (SparsePolyZp × UInt64)) (b : (SparsePolyZp × UInt64)) : Bool :=
   ((get_deg a.fst) < (get_deg b.fst))
 
-partial def _loop___factor_Zp_0_ir (__rangefor_idx_2_2 : Nat) (__rangefor_cont_2_2 : Array SparsePolyZp) (result_4 : Array (SparsePolyZp × UInt64)) (sj_ej_1 : (SparsePolyZp × UInt64)) : (Int64 × Array SparsePolyZp × Array (SparsePolyZp × UInt64)) :=
+def _loop___factor_Zp_0_ir (__rangefor_idx_2_2 : Nat) (__rangefor_cont_2_2 : Array SparsePolyZp) (result_4 : Array (SparsePolyZp × UInt64)) (sj_ej_1 : (SparsePolyZp × UInt64)) : (Int64 × Array SparsePolyZp × Array (SparsePolyZp × UInt64)) :=
   if (__rangefor_idx_2_2 < (Array.size __rangefor_cont_2_2)) then
     let hi_1 : SparsePolyZp /- ref residual -/ := (__rangefor_cont_2_2[(__rangefor_idx_2_2)]!)
     let result_5 : Array (SparsePolyZp × UInt64) := (Array.push result_4 (((id hi_1), sj_ej_1.snd)))
@@ -816,8 +816,9 @@ partial def _loop___factor_Zp_0_ir (__rangefor_idx_2_2 : Nat) (__rangefor_cont_2
     _loop___factor_Zp_0_ir __rangefor_idx_2_3 __rangefor_cont_2_3 result_5 sj_ej_1
   else
     ((0 : Int64), __rangefor_cont_2_2, result_4)
+termination_by Array.size __rangefor_cont_2_2 - __rangefor_idx_2_2
 
-partial def _loop___factor_Zp_1_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : Array (SparsePolyZp × UInt64)) (rng_3 : Rng) (result_3 : Array (SparsePolyZp × UInt64)) (sj_ej_1 : (SparsePolyZp × UInt64)) : (Int64 × Array (SparsePolyZp × UInt64) × Array (SparsePolyZp × UInt64) × Rng) :=
+def _loop___factor_Zp_1_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : Array (SparsePolyZp × UInt64)) (rng_3 : Rng) (result_3 : Array (SparsePolyZp × UInt64)) (sj_ej_1 : (SparsePolyZp × UInt64)) : (Int64 × Array (SparsePolyZp × UInt64) × Array (SparsePolyZp × UInt64) × Rng) :=
   if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
     let gk_dk_1 : (SparsePolyZp × UInt64) /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
     let factors_k_1 : Array SparsePolyZp := (#[])
@@ -835,8 +836,9 @@ partial def _loop___factor_Zp_1_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1
     _loop___factor_Zp_1_ir __rangefor_idx_1_3 __rangefor_cont_1_3 rng_4 result_4 sj_ej_1
   else
     ((0 : Int64), __rangefor_cont_1_2, result_3, rng_3)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
 
-partial def _loop___factor_Zp_2_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : Array (SparsePolyZp × UInt64)) (rng_2 : Rng) (result_2 : Array (SparsePolyZp × UInt64)) : (Int64 × Array (SparsePolyZp × UInt64) × Array (SparsePolyZp × UInt64)) :=
+def _loop___factor_Zp_2_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : Array (SparsePolyZp × UInt64)) (rng_2 : Rng) (result_2 : Array (SparsePolyZp × UInt64)) : (Int64 × Array (SparsePolyZp × UInt64) × Array (SparsePolyZp × UInt64)) :=
   if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
     let sj_ej_1 : (SparsePolyZp × UInt64) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
     let ddf_1 : Array (SparsePolyZp × UInt64) := (__ddf_Zp_ir sj_ej_1.fst)
@@ -852,9 +854,10 @@ partial def _loop___factor_Zp_2_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0
     _loop___factor_Zp_2_ir __rangefor_idx_0_3 __rangefor_cont_0_3 rng_3 result_3
   else
     ((0 : Int64), __rangefor_cont_0_2, result_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
 
 partial def __factor_Zp_ir (f : SparsePolyZp) : (Zp × Array (SparsePolyZp × UInt64)) :=
-  -- require (h_assert): (! (Array.isEmpty f))
+  -- assert side effect represented by RequireStmt
   -- require (h_nonempty): (! (Array.isEmpty f))
   let _p_1 : UInt64 := (SparsePolyZp.front! f).snd.prime
   if ((get_deg f) <= (0 : Int64)) then
@@ -873,7 +876,7 @@ partial def __factor_Zp_ir (f : SparsePolyZp) : (Zp × Array (SparsePolyZp × UI
     let __rangefor_cont_0_2 : Array (SparsePolyZp × UInt64) := __loop_ret___factor_Zp_2_1.2.1
     let result_2 : Array (SparsePolyZp × UInt64) := __loop_ret___factor_Zp_2_1.2.2
     let _sqf_2 : Array (SparsePolyZp × UInt64) := __rangefor_cont_0_2
-    let result_6 : Array (SparsePolyZp × UInt64) := (Array.sort result_2 _lambda___factor_Zp_1_ir)
+    let result_6 : Array (SparsePolyZp × UInt64) := (result_2.toList.mergeSort (fun a b => !(_lambda___factor_Zp_1_ir b a))).toArray
     ((lc_1, (id result_6)))
 
 partial def _lambda___factor_multivar_lex_1_ir (a : (Poly × UInt64)) (b : (Poly × UInt64)) : Bool :=

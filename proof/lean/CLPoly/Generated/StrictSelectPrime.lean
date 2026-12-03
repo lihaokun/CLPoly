@@ -21,65 +21,99 @@ structure CandidateRawOps (State : Type) where
   edf : Array SparsePolyZp → SparsePolyZp → UInt64 → State →
     RawExec (Array SparsePolyZp × State)
 
-/-- Append one concrete EDF output array, preserving the source range-for. -/
+/-- Bind the source call to the generated make-monic entry. -/
+def makeMonic (input : SparsePolyZp) : RawExec (Zp × SparsePolyZp) :=
+  if input.isEmpty then .error .assertionFailure
+  else .ok (Generated.StrictDDF.__upoly_make_monic_ir input)
+
+def _loop___select_prime_upoly_0_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : Array SparsePolyZp) (irr_factors_3 : Array SparsePolyZp) : (Int64 × Array SparsePolyZp × Array SparsePolyZp) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let hi_1 : SparsePolyZp /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let irr_factors_4 : Array SparsePolyZp := (Array.push irr_factors_3 (id hi_1))
+    let __rangefor_cont_1_3 : Array SparsePolyZp := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 hi_1)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___select_prime_upoly_0_ir __rangefor_idx_1_3 __rangefor_cont_1_3 irr_factors_4
+  else
+    ((0 : Int64), __rangefor_cont_1_2, irr_factors_3)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
+/-- The source range-for returns the buffer and the appended factors. -/
 def appendFactorsLoop (source : Array SparsePolyZp) (index : Nat)
     (result : Array SparsePolyZp) : Array SparsePolyZp :=
-  if h : index < source.size then
-    appendFactorsLoop source (index + 1) (result.push source[index])
-  else result
-termination_by source.size - index
-decreasing_by omega
+  (_loop___select_prime_upoly_0_ir index source result).2.2
 
-/-- Execute EDF for every concrete DDF component. -/
 def factorComponentsLoop {State : Type} (ops : CandidateRawOps State)
-    (components : Array (SparsePolyZp × UInt64)) (index : Nat)
-    (rng : State) (result : Array SparsePolyZp) :
+    (__rangefor_cont_0_2 : Array (SparsePolyZp × UInt64)) (__rangefor_idx_0_2 : Nat)
+    (rng_4 : State) (irr_factors_2 : Array SparsePolyZp) :
     RawExec (Array SparsePolyZp × State) :=
-  if h : index < components.size then
-    let component := components[index]
-    match ops.edf #[] component.1 component.2 rng with
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let __decomp_1 : (SparsePolyZp × UInt64) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let gk_1 : SparsePolyZp := __decomp_1.fst
+    let dk_1 : UInt64 := __decomp_1.snd
+    let edf_out_1 : Array SparsePolyZp := (#[])
+    match ops.edf edf_out_1 gk_1 dk_1 rng_4 with
     | .error fault => .error fault
-    | .ok (edfOutput, rng') =>
-      factorComponentsLoop ops components (index + 1) rng'
-        (appendFactorsLoop edfOutput 0 result)
-  else .ok (result, rng)
-termination_by components.size - index
-decreasing_by omega
+    | .ok __refret_1_1 =>
+      let edf_out_2 : Array SparsePolyZp := __refret_1_1.fst
+      let rng_5 : State := __refret_1_1.snd
+      let __rangefor_cont_1_1 : Array SparsePolyZp := edf_out_2
+      let __rangefor_idx_1_1 : Nat := (0 : Nat)
+      let __loop_ret___select_prime_upoly_0_1 : (Int64 × Array SparsePolyZp × Array SparsePolyZp) := (_loop___select_prime_upoly_0_ir __rangefor_idx_1_1 __rangefor_cont_1_1 irr_factors_2)
+      let __rangefor_cont_1_2 : Array SparsePolyZp := __loop_ret___select_prime_upoly_0_1.2.1
+      let irr_factors_3 : Array SparsePolyZp := __loop_ret___select_prime_upoly_0_1.2.2
+      let _edf_out_3 : Array SparsePolyZp := __rangefor_cont_1_2
+      let __decomp_2 := (gk_1, dk_1)
+      let __rangefor_cont_0_3 : Array (SparsePolyZp × UInt64) := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 __decomp_2)
+      let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+      factorComponentsLoop ops __rangefor_cont_0_3 __rangefor_idx_0_3 rng_5 irr_factors_3
+  else
+    .ok (irr_factors_2, rng_4)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+decreasing_by simp only [Array.set!_eq_setIfInBounds, Array.size_setIfInBounds]; omega
 
-/-- Exact candidate body: coefficient reduction, polynomial reduction,
-degree preservation, derivative/GCD squarefree test, make-monic, DDF and EDF. -/
 def tryCandidateRaw {State : Type} (ops : CandidateRawOps State)
-    (f : SparsePolyZZ) (degF : Int64) (lcF : ZZ) (p : UInt64)
-    (rng : State) : RawExec (CandidateResult State) :=
-  match ops.lcMod lcF p with
+    (f : SparsePolyZZ) (deg_f_1 : Int64) (lc_f_1 : ZZ) (p_2 : UInt64)
+    (rng_2 : State) : RawExec (CandidateResult State) :=
+  match ops.lcMod lc_f_1 p_2 with
   | .error fault => .error fault
-  | .ok lcMod =>
-    if !ZZ.toBool lcMod then .ok (.skip rng)
+  | .ok lc_mod_2 =>
+    if (! (ZZ.toBool lc_mod_2)) then
+      .ok (.skip rng_2)
+  else
+    match ops.polynomialMod f p_2 with
+    | .error fault => .error fault
+    | .ok fp_1 =>
+      if ((Array.isEmpty fp_1) || ((get_deg fp_1) != deg_f_1)) then
+        .ok (.skip rng_2)
     else
-      match ops.polynomialMod f p with
+      match ops.derivative fp_1 with
       | .error fault => .error fault
-      | .ok fp =>
-        if fp.isEmpty || get_deg fp != degF then .ok (.skip rng)
+      | .ok fp_deriv_1 =>
+        if (Array.isEmpty fp_deriv_1) then
+          .ok (.skip rng_2)
+      else
+        match ops.gcd fp_1 fp_deriv_1 with
+        | .error fault => .error fault
+        | .ok g_1 =>
+          if ((get_deg g_1) > (0 : Int64)) then
+            .ok (.skip rng_2)
         else
-          match ops.derivative fp with
+          match ops.makeMonic fp_1 with
           | .error fault => .error fault
-          | .ok fpDerivative =>
-            if fpDerivative.isEmpty then .ok (.skip rng)
-            else
-              match ops.gcd fp fpDerivative with
+          | .ok __refret_0_1 =>
+            let fp_2 : SparsePolyZp := __refret_0_1.snd
+            match ops.ddf fp_2 with
+            | .error fault => .error fault
+            | .ok ddf_1 =>
+              let irr_factors_1 : Array SparsePolyZp := (#[])
+              let __rangefor_cont_0_1 : Array (SparsePolyZp × UInt64) := ddf_1
+              let __rangefor_idx_0_1 : Nat := (0 : Nat)
+              match factorComponentsLoop ops __rangefor_cont_0_1 __rangefor_idx_0_1 rng_2 irr_factors_1 with
               | .error fault => .error fault
-              | .ok gcd =>
-                if get_deg gcd > 0 then .ok (.skip rng)
-                else
-                  match ops.makeMonic fp with
-                  | .error fault => .error fault
-                  | .ok (_, monic) =>
-                    match ops.ddf monic with
-                    | .error fault => .error fault
-                    | .ok components =>
-                      match factorComponentsLoop ops components 0 rng #[] with
-                      | .error fault => .error fault
-                      | .ok (factors, rng') => .ok (.factored monic factors rng')
+              | .ok __loop_ret___select_prime_upoly_1_1 =>
+                let irr_factors_2 : Array SparsePolyZp := __loop_ret___select_prime_upoly_1_1.1
+                let rng_4 : State := __loop_ret___select_prime_upoly_1_1.2
+                .ok (.factored fp_2 irr_factors_2 rng_4)
 
 /-- Raw C++ boundaries used by prime enumeration.  `tryCandidate` is refined
 separately through modular reduction, GCD, make-monic, strict DDF and strict
@@ -126,14 +160,15 @@ def selectPrimeLoop {State : Type} (ops : SelectPrimeRawOps State)
       | .ok p' => selectPrimeLoop ops termination f degF lcF useLargePrime maxTries
           { state with p := p', rng := rng' }
     | .ok (.factored fp factors rng') =>
-      if factors.size ≤ 1 then
+      if factors.size <= (1 : Nat) then
         let factors' := if factors.isEmpty then factors.push fp else factors
-        .ok { prime := state.p, factors := factors', irreducible := true }
+        .ok { state.best with prime := state.p, factors := factors', irreducible := true }
       else
         let best := if factors.size < state.bestCount then
-          { state.best with prime := state.p, factors := factors }
+          let best_11 := { state.best with prime := state.p }
+          { best_11 with factors := (id factors) }
         else state.best
-        let bestCount := Nat.min state.bestCount factors.size
+        let bestCount := if factors.size < state.bestCount then factors.size else state.bestCount
         match hnext : ops.nextPrime useLargePrime state.p with
         | .error fault => .error fault
         | .ok p' => selectPrimeLoop ops termination f degF lcF useLargePrime maxTries
@@ -148,20 +183,24 @@ decreasing_by
   · exact Prod.Lex.right _ (termination.next_decreases _ _ _ hnext)
   · exact Prod.Lex.left _ _ (by omega)
 
-/-- Strict generated entry for original C++ `__select_prime`. -/
 def __select_prime_raw_ir {State : Type} (ops : SelectPrimeRawOps State)
     (termination : PrimeEnumerationTermination ops) (initialRng : State)
-    (useLargePrime : Bool) (f : SparsePolyZZ) : RawExec PrimeSelectionResult :=
+    (use_large_prime : Bool) (f : SparsePolyZZ) : RawExec PrimeSelectionResult :=
   if f.isEmpty || get_deg f < 2 then .error .assertionFailure
   else
-    let initialPrime : UInt64 :=
-      if useLargePrime then (18446744073709551615 : UInt64) - 58 else 2
-    selectPrimeLoop ops termination f (get_deg f) (SparsePolyZZ.front! f).2
-      useLargePrime 3
-      { tried := 0
-        p := initialPrime
-        rng := initialRng
-        bestCount := 18446744073709551615
-        best := default }
+    -- require (h_nonempty): (! (Array.isEmpty f))
+    let lc_f_1 : ZZ := (SparsePolyZZ.front! f).snd
+    let best_1 : PrimeSelectionResult := ((default : PrimeSelectionResult))
+    let best_2 : PrimeSelectionResult := { best_1 with prime := (0 : UInt64) }
+    let best_3 : PrimeSelectionResult := { best_2 with irreducible := false }
+    let best_count_1 : Nat := (18446744073709551615 : Nat)
+    let deg_f_1 : Int64 := (get_deg f)
+    let max_tries_1 : Nat := (3 : Nat)
+    let rng_1 : State := initialRng
+    -- require (h_nonneg): ((- (1 : Int32)) >= (0 : Int32))
+    let p_1 : UInt64 := (if use_large_prime then ((18446744073709551615 : UInt64) - 58) else (2 : UInt64))
+    let tried_1 : Nat := (0 : Nat)
+    selectPrimeLoop ops termination f deg_f_1 lc_f_1 use_large_prime max_tries_1
+      { tried := tried_1, p := p_1, rng := rng_1, bestCount := best_count_1, best := best_3 }
 
 end Generated.StrictSelectPrime

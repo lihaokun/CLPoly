@@ -251,12 +251,9 @@ unsafe def selectPrimeCandidateOps (p : UInt64) :
   { lcMod := fun coefficient modulus =>
       .ok (ZZ.fdiv_r 0 coefficient modulus.toNat)
     polynomialMod := Generated.StrictPolynomialMod.polynomial_mod_raw_ir
-    derivative := fun source =>
-      .ok (Refinement.StrictSquarefreeZp.derivativeIR ctx source)
-    gcd := fun left right =>
-      Refinement.StrictDDF.strictGCDIR ctx left right
-        (rawGCDWorkspace ctx left right)
-    makeMonic := Refinement.StrictSquarefreeZp.upolyMakeMonicIR ctx
+    derivative := fun source => .ok (derivative source)
+    gcd := Refinement.StrictDDF.strictDDFGCDIR
+    makeMonic := Generated.StrictSelectPrime.makeMonic
     ddf := Generated.StrictDDF.__ddf_Zp_raw_ir
     edf := fun result f d rng =>
       Generated.StrictEDF.__edf_Zp_raw_ir edf

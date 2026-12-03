@@ -236,7 +236,9 @@ decreasing_by
   rw [← Int.natAbs_of_nonneg (Int.emod_nonneg old_r hr)] at hlt
   exact_mod_cast hlt
 
-private theorem inv_val_toZMod_mul (p : UInt64) [Fact (Nat.Prime p.toNat)] (c : Zp)
+/-- The inverse used by the Pass 8 coefficient binding is reduced and
+multiplies a nonzero reduced coefficient to one. -/
+theorem inv_val_toZMod_mul (p : UInt64) [Fact (Nat.Prime p.toNat)] (c : Zp)
     (hprime : c.prime = p) (hval : c.val.toNat < p.toNat) (hnz : c.val ≠ 0) :
     Zp.Reduced p.toNat c.inv ∧ Zp.toZMod p.toNat c.inv * Zp.toZMod p.toNat c = 1 := by
   let a : ZMod p.toNat := Zp.toZMod p.toNat c

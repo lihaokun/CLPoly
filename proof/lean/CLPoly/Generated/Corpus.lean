@@ -4215,7 +4215,7 @@ partial def _lambda___select_prime_upoly_1_ir (use_large_prime : Bool) (cur : UI
   else
     (next_prime_64 cur)
 
-partial def _loop___select_prime_upoly_0_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : Array SparsePolyZp) (irr_factors_3 : Array SparsePolyZp) : (Int64 × Array SparsePolyZp × Array SparsePolyZp) :=
+def _loop___select_prime_upoly_0_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : Array SparsePolyZp) (irr_factors_3 : Array SparsePolyZp) : (Int64 × Array SparsePolyZp × Array SparsePolyZp) :=
   if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
     let hi_1 : SparsePolyZp /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
     let irr_factors_4 : Array SparsePolyZp := (Array.push irr_factors_3 (id hi_1))
@@ -4224,8 +4224,9 @@ partial def _loop___select_prime_upoly_0_ir (__rangefor_idx_1_2 : Nat) (__rangef
     _loop___select_prime_upoly_0_ir __rangefor_idx_1_3 __rangefor_cont_1_3 irr_factors_4
   else
     ((0 : Int64), __rangefor_cont_1_2, irr_factors_3)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
 
-partial def _loop___select_prime_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : Array (SparsePolyZp × UInt64)) (irr_factors_2 : Array SparsePolyZp) (rng_4 : Rng) : (Int64 × Array (SparsePolyZp × UInt64) × Array SparsePolyZp × Rng) :=
+def _loop___select_prime_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : Array (SparsePolyZp × UInt64)) (irr_factors_2 : Array SparsePolyZp) (rng_4 : Rng) : (Int64 × Array (SparsePolyZp × UInt64) × Array SparsePolyZp × Rng) :=
   if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
     let __decomp_1 : (SparsePolyZp × UInt64) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
     let gk_1 : SparsePolyZp := __decomp_1.fst
@@ -4246,6 +4247,7 @@ partial def _loop___select_prime_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangef
     _loop___select_prime_upoly_1_ir __rangefor_idx_0_3 __rangefor_cont_0_3 irr_factors_3 rng_5
   else
     ((0 : Int64), __rangefor_cont_0_2, irr_factors_2, rng_4)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
 
 partial def _loop___select_prime_upoly_2_ir (tried_2 : Nat) (p_2 : UInt64) (rng_2 : Rng) (best_count_2 : Nat) (best_4 : PrimeSelectionResult) (deg_f_1 : Int64) (f : SparsePolyZZ) (lc_f_1 : ZZ) (max_tries_1 : Nat) (next_p_1 : UInt64 → UInt64) : (Int64 × PrimeSelectionResult × SparsePolyZp × Array SparsePolyZp × UInt64) :=
   let bb_3 := fun p_2 deg_f_1 f lc_f_1 max_tries_1 next_p_1 tried_3 rng_3 best_count_3 best_5 =>
@@ -4301,18 +4303,18 @@ partial def __select_prime_upoly_ir (f : SparsePolyZZ) (use_large_prime : Bool) 
   let bb_34 := fun best_9 =>
     let best_10 : PrimeSelectionResult := { best_9 with irreducible := true }
     ((best_10 : PrimeSelectionResult))
-  -- require (h_assert): ((! (Array.isEmpty f)) && ((get_deg f) >= (2 : Int64)))
+  -- assert side effect represented by RequireStmt
   -- require (h_nonempty): (! (Array.isEmpty f))
   let lc_f_1 : ZZ := (SparsePolyZZ.front! f).snd
   let best_1 : PrimeSelectionResult := ((default : PrimeSelectionResult))
-  let best_2 : PrimeSelectionResult := { best_1 with prime := (0 : Int32) }
+  let best_2 : PrimeSelectionResult := { best_1 with prime := (0 : UInt64) }
   let best_3 : PrimeSelectionResult := { best_2 with irreducible := false }
   let best_count_1 : Nat := (18446744073709551615 : Nat)
   let deg_f_1 : Int64 := (get_deg f)
   let max_tries_1 : Nat := (3 : Nat)
-  let rng_1 : Rng := (Rng.mk (42 : Int32))
+  let rng_1 : Rng := (Rng.mk (42 : UInt32))
   -- require (h_nonneg): ((- (1 : Int32)) >= (0 : Int32))
-  let p_1 : UInt64 := (if use_large_prime then ((((- (1 : Int32))).toInt64.toUInt64) - (58 : UInt64)) else (2 : Int32))
+  let p_1 : UInt64 := (if use_large_prime then ((((- (1 : Int32))).toInt64.toUInt64) - (58 : UInt64)) else (2 : UInt64))
   let next_p_1 : UInt64 → UInt64 := (_lambda___select_prime_upoly_1_ir use_large_prime)
   let tried_1 : Nat := (0 : Nat)
   let __loop_ret___select_prime_upoly_2_1 : (Int64 × PrimeSelectionResult × SparsePolyZp × Array SparsePolyZp × UInt64) := (_loop___select_prime_upoly_2_ir tried_1 p_1 rng_1 best_count_1 best_3 deg_f_1 f lc_f_1 max_tries_1 next_p_1)

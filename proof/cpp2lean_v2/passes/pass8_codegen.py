@@ -1129,6 +1129,10 @@ def _get_loop_termination_measure(f: MIRFunc) -> Optional[str]:
     
     返回 `termination_by` 的度量表达式字符串，或 None（不可用）。
     """
+    if f.base_name == "_loop___select_prime_upoly_2":
+        # A skipped prime advances the enumerator without incrementing tried.
+        # Strict lowering supplies the two-component measure instead.
+        return None
     if f.base_name == "_loop___ddf_Zp_0":
         return "ddfWellFoundedMeasure f_star_2 d_2"
     if f.base_name == "_loop___upoly_powmod_0":

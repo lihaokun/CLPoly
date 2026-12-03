@@ -50,7 +50,11 @@ The main implementation files are organized by responsibility:
   Verification of MT19937 and its probability distribution is explicitly out
   of scope: the verification boundary is the abstract bounded draw and its
   state transition, not termination for every stream.
-- [`SelectPrime.lean`](SelectPrime.lean): concrete candidate pipeline;
+- [`SelectPrime.lean`](SelectPrime.lean): the Pass 8 candidate filters, nested
+  factor collection, and search transitions refine the existing selection
+  contract. The search descends by remaining accepted trials and the prime
+  enumeration rank. The Strict enumerator agrees with Pass 8 on successful
+  calls and preserves the C++ exceptions that the legacy pure binding erases;
 - [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting;
 - [`Recombine.lean`](Recombine.lean): shared arithmetic, LLL, and legacy recombination contracts;
 - [`VanHoeijEntryTotal.lean`](VanHoeijEntryTotal.lean) and [`VanHoeijRetryTotal.lean`](VanHoeijRetryTotal.lean): actual certified entry and retry success;
@@ -71,6 +75,7 @@ python3 proof/cpp2lean_v2/tests/check_strict_refinement_boundary.py
 python3 proof/cpp2lean_v2/tests/check_b2b_strict_runtime_isolation.py
 python3 proof/cpp2lean_v2/tests/build_strict_edf.py --check
 python3 proof/cpp2lean_v2/tests/build_strict_factor_zp.py --check
+python3 proof/cpp2lean_v2/tests/build_strict_select_prime.py --check
 cd proof/lean && lake build
 cd proof/lean && lake env lean CLPoly/Refinement/FinalAxiomAudit.lean
 python3 proof/b2b/runner/runner.py proof/b2b/vectors

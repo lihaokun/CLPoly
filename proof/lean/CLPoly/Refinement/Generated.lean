@@ -5,6 +5,7 @@ import CLPoly.Refinement.DDF
 import CLPoly.Refinement.EDF
 import CLPoly.Refinement.FactorZp
 import CLPoly.Refinement.Hensel
+import CLPoly.Refinement.HenselPass8Arithmetic
 import CLPoly.Refinement.SelectPrime
 import CLPoly.Refinement.SquarefreeZpEntry
 import CLPoly.Refinement.VanHoeijFactorZZ

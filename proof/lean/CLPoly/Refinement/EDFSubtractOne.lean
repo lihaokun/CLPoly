@@ -13,6 +13,41 @@ namespace Refinement.StrictEDF
 open Polynomial
 open CLPoly.Math
 
+open Generated.StrictEDF (_loop___upoly_subtract_one_0_raw_ir _loop___upoly_subtract_one_0_ir)
+
+private theorem subtractOneLoop_eq (idx : Nat) (found : Bool)
+    (result input : SparsePolyZp) (p : UInt64) :
+    _loop___upoly_subtract_one_0_raw_ir idx found result input p =
+      if hi : idx < input.size then
+        let term := input[idx]
+        let next :=
+          if term.fst.deg == (0 : Int64) then
+            let coefficient := term.snd - Generated.StrictEDF.__make_zp_ir 1 p
+            if coefficient.val != 0 then
+              (true, result.push (UMonomial.mk 0, coefficient))
+            else (true, result)
+          else (found, result.push term)
+        _loop___upoly_subtract_one_0_raw_ir (idx + 1) next.1 next.2 input p
+      else (found, result) := by
+  conv_lhs => rw [_loop___upoly_subtract_one_0_raw_ir, _loop___upoly_subtract_one_0_ir]
+  by_cases hi : idx < input.size
+  · simp only [dif_pos hi, getElem!_pos input idx hi]
+    by_cases hdegree : (input[idx].1.deg == (0 : Int64)) = true
+    · simp only [hdegree, ↓reduceIte]
+      split <;> simp_all only [_loop___upoly_subtract_one_0_raw_ir, ↓reduceIte] <;> rfl
+    · simp only [hdegree, Bool.false_eq_true, ↓reduceIte, _loop___upoly_subtract_one_0_raw_ir]
+  · simp only [dif_neg hi]
+
+private theorem subtractOneRaw_eq (h : SparsePolyZp) (p : UInt64) :
+    Generated.StrictEDF.__upoly_subtract_one_raw_ir h p =
+      let out := _loop___upoly_subtract_one_0_raw_ir 0 false #[] h p
+      if !out.1 then
+        .ok (SparsePolyZp.normalization (out.2.push (UMonomial.mk 0, Zp.ofInt (p - 1).toInt p)))
+      else .ok out.2 := by
+  unfold Generated.StrictEDF.__upoly_subtract_one_raw_ir Generated.StrictEDF.__upoly_subtract_one_ir
+  simp only [_loop___upoly_subtract_one_0_raw_ir, SparsePolyZp.empty]
+  split <;> first | rfl | (simp only [*] <;> rfl)
+
 private lemma drop_eq_getElem_cons (input : SparsePolyZp) (i : Nat)
     (hi : i < input.size) :
     input.toList.drop i = input[i] :: input.toList.drop (i + 1) := by
@@ -57,8 +92,7 @@ private def subtractOneTerms (p : UInt64) :
 
 /-- Polynomial meaning of the structural trace.  The induction follows the
 same coefficient tests as the generated loop. -/
-theorem subtractOneTerms_toPoly (q : UInt64) [Fact (Nat.Prime q.toNat)]
-    (h2q : 2 * q.toNat ≤ UInt64.size) :
+theorem subtractOneTerms_toPoly (q : UInt64) [Fact (Nat.Prime q.toNat)] :
     ∀ terms : List (UMonomial × Zp),
       SparsePolyZp.AllReduced q.toNat terms →
       listSum q.toNat (subtractOneTerms q terms) =
@@ -81,7 +115,7 @@ theorem subtractOneTerms_toPoly (q : UInt64) [Fact (Nat.Prime q.toNat)]
             Zp.toZMod q.toNat term.2 - 1 := by
           simpa [coefficient, Generated.StrictEDF.__make_zp_ir,
             Generated.StrictDDF.__make_zp_ir] using
-            strict_sub_one_toZMod h2q term.2 q hterm.1 hterm.2 rfl
+            strict_sub_one_toZMod term.2 q hterm.1 hterm.2 rfl
         by_cases hc : coefficient.val = 0
         · have hczero : Zp.toZMod q.toNat coefficient = 0 := by
             simp [Zp.toZMod, hc]
@@ -251,7 +285,7 @@ theorem subtractOneLoop_after_found
   intro i result input hno
   induction hn : input.size - i using Nat.strongRecOn generalizing i result with
   | ind n ih =>
-      rw [Generated.StrictEDF._loop___upoly_subtract_one_0_raw_ir.eq_1]
+      rw [subtractOneLoop_eq]
       by_cases hi : i < input.size
       · simp only [hi, ↓reduceDIte]
         let term := input[i]
@@ -298,7 +332,7 @@ theorem subtractOneLoop_no_constant
   intro i result input hno
   induction hn : input.size - i using Nat.strongRecOn generalizing i result with
   | ind n ih =>
-      rw [Generated.StrictEDF._loop___upoly_subtract_one_0_raw_ir.eq_1]
+      rw [subtractOneLoop_eq]
       by_cases hi : i < input.size
       · simp only [hi, ↓reduceDIte]
         let term := input[i]
@@ -345,7 +379,7 @@ theorem subtractOneLoop_trace
   intro i result input hs
   induction hn : input.size - i using Nat.strongRecOn generalizing i result with
   | ind n ih =>
-      rw [Generated.StrictEDF._loop___upoly_subtract_one_0_raw_ir.eq_1]
+      rw [subtractOneLoop_eq]
       by_cases hi : i < input.size
       · simp only [hi, ↓reduceDIte]
         let term := input[i]
@@ -421,7 +455,7 @@ theorem subtractOneRaw_no_constant (h : SparsePolyZp) (p : UInt64)
   have hloop := subtractOneLoop_no_constant p 0 #[] h (by simpa using hno)
   change out.1 = false ∧ out.2.toList = h.toList at hloop
   have hout : out.2 = h := Array.toList_inj.mp hloop.2
-  simp [Generated.StrictEDF.__upoly_subtract_one_raw_ir, out,
+  simp [subtractOneRaw_eq, out,
     hloop.1, hout]
 
 /-- Semantic refinement of the same concrete no-constant execution branch. -/
@@ -446,7 +480,6 @@ covered: normalization is used only when the generated loop found no constant
 term, exactly as in `__upoly_subtract_one_raw_ir`. -/
 theorem __upoly_subtract_one_raw_ir_refines
     (h : SparsePolyZp) (p : UInt64) [Fact (Nat.Prime p.toNat)]
-    (h2p : 2 * p.toNat ≤ UInt64.size)
     (hcanonical : SparsePolyZp.Canonical p.toNat h) :
     ∃ output,
       Generated.StrictEDF.__upoly_subtract_one_raw_ir h p = .ok output ∧
@@ -462,18 +495,18 @@ theorem __upoly_subtract_one_raw_ir_refines
     else out.2.toList) = subtractOneTerms p h.toList at htrace
   by_cases hfound : out.1 = true
   · refine ⟨out.2, ?_, ?_⟩
-    · simp [Generated.StrictEDF.__upoly_subtract_one_raw_ir, out,
+    · simp [subtractOneRaw_eq, out,
         hfound]
     · simp [hfound] at htrace
       change listSum p.toNat out.2.toList =
         listSum p.toNat h.toList - 1
       rw [htrace]
-      exact subtractOneTerms_toPoly p h2p h.toList hcanonical.1
+      exact subtractOneTerms_toPoly p h.toList hcanonical.1
   · have hnotFound : out.1 = false := Bool.eq_false_of_not_eq_true hfound
     let output := SparsePolyZp.normalization
       (out.2.push (UMonomial.mk 0, Zp.ofInt (p - 1).toInt p))
     refine ⟨output, ?_, ?_⟩
-    · simp [Generated.StrictEDF.__upoly_subtract_one_raw_ir, out,
+    · simp [subtractOneRaw_eq, out,
         hnotFound, output]
     · rw [show SparsePolyZp.toPoly p.toNat output =
           SparsePolyZp.toPoly p.toNat
@@ -487,7 +520,7 @@ theorem __upoly_subtract_one_raw_ir_refines
         listSum p.toNat h.toList - 1
       rw [Array.toList_push]
       rw [htrace]
-      exact subtractOneTerms_toPoly p h2p h.toList hcanonical.1
+      exact subtractOneTerms_toPoly p h.toList hcanonical.1
 
 /-- Every successful result of the exact generated entry is a canonical sparse
 representation.  This is a representation theorem, not a consequence of the
@@ -513,7 +546,7 @@ theorem __upoly_subtract_one_raw_ir_canonical
   have hnonzero := subtractOneTerms_nonzero p h.toList hcanonical.2.2
   by_cases hfound : out.1 = true
   · have hout : output = out.2 := by
-      simpa [Generated.StrictEDF.__upoly_subtract_one_raw_ir, out,
+      simpa [subtractOneRaw_eq, out,
         hfound] using hrun.symm
     subst output
     simp [hfound] at htrace
@@ -529,7 +562,7 @@ theorem __upoly_subtract_one_raw_ir_canonical
     let pending := out.2.push
       (UMonomial.mk 0, Zp.ofInt (p - 1).toInt p)
     have hout : output = SparsePolyZp.normalization pending := by
-      simpa [Generated.StrictEDF.__upoly_subtract_one_raw_ir, out,
+      simpa [subtractOneRaw_eq, out,
         hnotFound, pending] using hrun.symm
     subst output
     simp [hnotFound] at htrace
@@ -545,14 +578,13 @@ theorem __upoly_subtract_one_raw_ir_canonical
 instance. -/
 theorem __upoly_subtract_one_raw_ir_certified
     (h : SparsePolyZp) (p : UInt64) [Fact (Nat.Prime p.toNat)]
-    (h2p : 2 * p.toNat ≤ UInt64.size)
     (hcanonical : SparsePolyZp.Canonical p.toNat h) :
     ∃ output,
       Generated.StrictEDF.__upoly_subtract_one_raw_ir h p = .ok output ∧
       SparsePolyZp.toPoly p.toNat output =
         SparsePolyZp.toPoly p.toNat h - 1 ∧
       SparsePolyZp.Canonical p.toNat output := by
-  rcases __upoly_subtract_one_raw_ir_refines h p h2p hcanonical with
+  rcases __upoly_subtract_one_raw_ir_refines h p hcanonical with
     ⟨output, hrun, hsem⟩
   exact ⟨output, hrun, hsem,
     __upoly_subtract_one_raw_ir_canonical h p hcanonical output hrun⟩

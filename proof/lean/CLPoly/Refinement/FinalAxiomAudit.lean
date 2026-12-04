@@ -1,14 +1,41 @@
 -- Kernel-axiom report for the public strict C++ L1 → Lean L2 contracts.
 import CLPoly.Refinement.Generated
+import CLPoly.Refinement.DDFMod
 import CLPoly.Refinement.FactorZZ
 import CLPoly.Refinement.Recombine
 import CLPoly.Refinement.VanHoeijRetryTotal
 
 #print axioms Refinement.__squarefree_Zp_raw_ir_refines_sqfZp
+#print axioms Refinement.StrictSquarefreeEntry.pass8Derivative_eq_derivativeIR
 #print axioms Refinement.__ddf_Zp_raw_ir_refines_ddf
+#print axioms Refinement.Pass8SparseDivision.divmod_eq_div_modByMonic
+#print axioms Refinement.Pass8SparseDivision.quotient_canonical
+#print axioms Refinement.Pass8SparseDivision.gcd_refines
+#print axioms Refinement.StrictDDF.strictPowmodIR_refines
+#print axioms Refinement.StrictEDF.strictCandidateRun_charTwo_factor
+#print axioms Refinement.StrictEDF.strictCandidateRun_factor
+#print axioms Refinement.StrictEDF.strictRetryLoop_refines
+#print axioms Refinement.StrictDDF.sparseMod_refines_modByMonic
+#print axioms Refinement.StrictDDF.strictModIR_matches_sparseMod
 #print axioms Refinement.__edf_Zp_raw_ir_refines_edf
+#print axioms Refinement.__polynomial_GCD_eea_raw_ir_refines_gcd
+#print axioms Refinement.__hensel_tree_build_raw_ir_refines
 #print axioms Refinement.__hensel_lift_upoly_raw_ir_refines
+#print axioms Refinement.HenselPass8Pipeline.eeaInverse_eq_source
+#print axioms Refinement.HenselPass8Pipeline.treeMidpoint_toInt
+#print axioms Refinement.HenselPass8Pipeline.treeMul_eq_source
+#print axioms Refinement.HenselPass8Pipeline.strictTree_unfolds_source
+#print axioms Refinement.HenselPass8Helpers.leftProductLoop_unfolds_word
+#print axioms Refinement.HenselPass8Helpers.rightProductLoop_unfolds_word
+#print axioms Refinement.HenselPass8Helpers.sqrtEstimate_word_eq
+#print axioms Refinement.HenselPass8Helpers.bound_eq
+#print axioms Refinement.HenselPass8Pipeline.treeRun_eq
+#print axioms Refinement.HenselPass8Pipeline.strictPrecision_unfolds_source
 #print axioms Refinement.__factor_Zp_raw_ir_refines_FactorZpCorrect
+#print axioms Refinement.VanHoeijPass8Pipeline.recombine_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.retry_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.sourceStarting_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_eq
 #print axioms Refinement.__factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
 #print axioms Refinement.StrictRecombine.zassenhausAttempt_extracted_factor_mod_eq_selected
 #print axioms Refinement.StrictRecombine.polynomialMap_eq_of_modulus_dvd

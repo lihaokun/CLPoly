@@ -201,10 +201,12 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
     # 模板化 CLPoly 类型
     if qt.startswith("upolynomial_<"):
         inner = _extract_template_arg(qt, "upolynomial_<")
-        # upolynomial_<Zp> → SparsePolyZp
-        if inner == "Zp":
+        # Clang can spell the same coefficient type with a namespace qualifier,
+        # e.g. the return type of the instantiated derivative in SQF.
+        coefficient = parse_type(inner)
+        if coefficient == NamedType("Zp"):
             return NamedType("SparsePolyZp")
-        if inner == "ZZ":
+        if coefficient == NamedType("ZZ"):
             return NamedType("SparsePolyZZ")
         return NamedType(f"SparsePoly_{inner}")
 
@@ -294,6 +296,8 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
         "UPZp": NamedType("SparsePolyZp"),  # upolynomial_<Zp>
         "UPZZ": NamedType("SparsePolyZZ"),
         "LLLMatrix": NamedType("LLLMatrix"),
+        "__vanhoeij_result": NamedType("VanHoeijResult"),
+        "__vanhoeij_parameters": NamedType("VanHoeijParameters"),
         "Matrix": NamedType("Matrix"),
     }
     if qt in _TYPEDEF_ALIASES:
@@ -537,6 +541,12 @@ def parse_expr(node: Any) -> ExprIR:
         callee_node = inner[0]
         callee_name = _extract_callee_name(callee_node)
         args = [parse_expr(a) for a in inner[1:]]
+        if (callee_name == "__lll_reduce" and len(args) == 4
+                and isinstance(args[3], UnaryOp) and args[3].op == "&"
+                and isinstance(args[3].operand, Var)):
+            # The non-null output form writes the named norms vector.
+            callee_name = "__lll_reduce_with_norms"
+            args[3] = args[3].operand
         # 阶段 G-A：局部变量 lambda 调用（`auto f = [...]; f(args)`）的 callee
         # 节点是 DeclRefExpr → VarDecl。emit Call(callee=Var(name)) 让下游
         # SSA 自动重命名版本（lifted lambda 在 LetStmt 中已是 versioned var）。
@@ -612,7 +622,49 @@ def parse_expr(node: Any) -> ExprIR:
 
     if kind in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
         # T(args...) 形式（临时对象用 CXXTemporaryObjectExpr）
-        args = [parse_expr(c) for c in node.get("inner", [])]
+        children = node.get("inner", [])
+        ctor_type = node.get("ctorType", {}).get("qualType", "")
+        if isinstance(ty, ArrayType) and children and children[0].get("kind") == "CXXStdInitializerListExpr":
+            return parse_expr(children[0])
+        if (ty == NamedType("LLLMatrix") and len(children) == 2
+                and "size_type, const value_type &" in ctor_type):
+            count, row = (parse_expr(child) for child in children)
+            count_ty = children[0].get("type", {})
+            count = Cast(expr=count, source_ty=parse_type(count_ty.get("qualType", ""),
+                                                         count_ty.get("desugaredQualType")),
+                         target_ty=BaseType.NAT, cast_kind="IntegralCast")
+            return Call(callee="Array.replicate", args=[count, row], ty=ty)
+        if ty in (NamedType("VanHoeijResult"), NamedType("VanHoeijParameters")):
+            if not children:
+                return Call(callee=f"{ty.name}.empty", args=[], ty=ty)
+            if len(children) == 1 and (" &&" in ctor_type or " &" in ctor_type):
+                return parse_expr(children[0])
+        # Clang may spell a vector initializer-list element as `const value_type`.
+        # A basic_polynomial copy preserves both its terms and its comparator.
+        if len(children) == 1 and ctor_type.startswith("void (const "):
+            target_type = (t_node.get("desugaredQualType") or qt).removeprefix("const ")
+            if target_type.removeprefix("clpoly::").startswith("basic_polynomial<"):
+                operand = children[0].get("type", {})
+                operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+                copy_parameter = ctor_type.removeprefix("void (const ").split(")", 1)[0]
+                qualified_copy = f"{target_type} &"
+                unqualified_copy = qualified_copy.removeprefix("clpoly::")
+                if (operand_type.removeprefix("const ") == target_type
+                        and copy_parameter in (qualified_copy, unqualified_copy)):
+                    return parse_expr(children[0])
+        # A const-reference vector copy preserves the contents in the value
+        # model. Clang's constructor signature separates it from vector(n).
+        if isinstance(ty, ArrayType) and len(children) == 1:
+            ctor_type = node.get("ctorType", {}).get("qualType", "")
+            operand = children[0].get("type", {})
+            operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+            vector_type = t_node.get("desugaredQualType") or qt
+            if (vector_type.startswith("std::vector<")
+                    and operand_type.removeprefix("const ") == vector_type
+                    and ctor_type.startswith(("void (const vector<", "void (const std::vector<"))
+                    and ctor_type.split(")", 1)[0].rstrip().endswith(" &")):
+                return parse_expr(children[0])
+        args = [parse_expr(c) for c in children]
         return Call(
             callee=UnresolvedOp(op_name=f"construct_{qt}", receiver_ty=ty),
             args=args,
@@ -700,6 +752,15 @@ def parse_expr(node: Any) -> ExprIR:
         elems = [parse_expr(c) for c in node.get("inner", [])]
         if isinstance(ty, NamedType) and ty.name == "Word3" and len(elems) == 3:
             return Call(callee="Word3.mk", args=elems, ty=ty)
+        hensel_node = NamedType("HenselNode")
+        if len(elems) == 8 and (
+            ty == hensel_node or t_node.get("desugaredQualType") == "clpoly::__hensel_node"
+        ):
+            # C++ declares g/h/s/t before the links; Lean's constructor takes
+            # the two links first. Preserve Clang's explicit and zero initializers.
+            return Call(
+                callee="HenselNode.mk", args=elems[4:6] + elems[:4] + elems[6:], ty=hensel_node,
+            )
         elem_ty = elems[0].ty if elems and hasattr(elems[0], "ty") else UnknownType("")
         return ArrayLit(elems=elems, elem_ty=elem_ty)
 
@@ -1101,8 +1162,24 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
 
     if kind == "ReturnStmt":
         inner = node.get("inner", [])
-        value = parse_expr(inner[0]) if inner else None
-        return ReturnStmt(value=value)
+        if not inner:
+            return ReturnStmt(value=None)
+        returned = inner[0]
+        # On a terminal return, moving a vector returns the operand's elements.
+        # Clang identifies the move overload; arity alone also matches resize.
+        args = returned.get("inner", [])
+        if returned.get("kind") == "CXXConstructExpr" and len(args) == 1:
+            target = returned.get("type", {})
+            operand = args[0].get("type", {})
+            target_type = target.get("desugaredQualType") or target.get("qualType", "")
+            operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+            ctor_type = returned.get("ctorType", {}).get("qualType", "")
+            if (target_type.startswith("std::vector<") and target_type == operand_type
+                    and ctor_type.startswith(("void (vector<", "void (std::vector<"))
+                    and ctor_type.split(")", 1)[0].rstrip().endswith("&&")
+                    and args[0].get("valueCategory") == "xvalue"):
+                returned = args[0]
+        return ReturnStmt(value=parse_expr(returned))
 
     if kind == "NullStmt":
         return BlockStmt(stmts=[])

@@ -21,6 +21,13 @@
         {"type": "SparsePolyZp", "val": [[5, ["1", "5"]], [1, ["2", "5"]]]}
       ],
       "expected": {"type": "SparsePolyZp", "val": [[0, ["2", "5"]]]}
+    },
+    {
+      "name": "deriv_product_exceeds_uint64",
+      "args": [
+        {"type": "SparsePolyZp", "val": [[2, ["-1", "18446744073709551557"]]]}
+      ],
+      "expected": {"type": "SparsePolyZp", "val": [[1, ["18446744073709551555", "18446744073709551557"]]]}
     }
   ]
 }

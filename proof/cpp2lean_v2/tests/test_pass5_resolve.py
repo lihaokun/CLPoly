@@ -15,6 +15,7 @@ Pass 5 operator_resolve 单元测试。
 from __future__ import annotations
 import sys
 import json
+from dataclasses import replace
 from pathlib import Path
 
 V2_ROOT = Path(__file__).resolve().parent.parent
@@ -37,13 +38,16 @@ from constructor_map import resolve_constructor
 AST = V2_ROOT / "tests" / "ast_cache"
 
 
-def _run(func_name):
+def _hir_before_resolve(func_name):
     with open(AST / f"{func_name}.json") as f:
         ast = json.load(f)
     from pass2b_callsite_ref_elim import callsite_ref_elim_pass
     from pass3b_lambda_ref_elim import lambda_ref_elim_pass
-    hir3 = iter_recognize_pass(lambda_ref_elim_pass(lambda_lift_pass(callsite_ref_elim_pass(ref_elim_pass(parse_pass(ast))))))
-    return operator_resolve_pass(hir3)
+    return iter_recognize_pass(lambda_ref_elim_pass(lambda_lift_pass(callsite_ref_elim_pass(ref_elim_pass(parse_pass(ast))))))
+
+
+def _run(func_name):
+    return operator_resolve_pass(_hir_before_resolve(func_name))
 
 
 def _count_compound(stmts):
@@ -112,6 +116,20 @@ def test_default_init_size_t_resolved():
     assert resolution.template == "(0 : UInt64)"
 
 
+def test_edf_draw_rejects_changed_lower_bound():
+    hir = _hir_before_resolve("__upoly_random")
+    distribution, *rest = hir.body
+    lo, hi = distribution.value.args
+    changed = replace(distribution.value, args=[replace(lo, expr=Lit(1, BaseType.INT32)), hi])
+    hir = replace(hir, body=[replace(distribution, value=changed), *rest])
+    try:
+        operator_resolve_pass(hir)
+    except TranslationError as error:
+        assert "single uint64 draw" in error.reason
+    else:
+        raise AssertionError("nonzero lower bound must not be silently discarded")
+
+
 def test_smoke_all_65():
     """T-smoke: 65 函数全跑 Pass 1+2+3+4+5。"""
     from class_map import TRANSLATION_SCOPE
@@ -139,6 +157,7 @@ if __name__ == "__main__":
         test_factor_zp_constructors_resolved,
         test_invariant_rejects_compound,
         test_default_init_size_t_resolved,
+        test_edf_draw_rejects_changed_lower_bound,
         test_smoke_all_65,
     ]
     passed = 0; failed = 0

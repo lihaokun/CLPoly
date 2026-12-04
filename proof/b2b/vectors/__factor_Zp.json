@@ -94,6 +94,28 @@
       }
     },
     {
+      "name": "edf_char2_trace_x_squared_plus_x",
+      "args": [
+        {"type": "SparsePolyZp", "val": [[2, ["1", "2"]], [1, ["1", "2"]]]}
+      ],
+      "expected": {
+        "type": "FactorZpResult",
+        "val": [
+          {"type": "Zp", "val": ["1", "2"]},
+          [
+            [
+              {"type": "SparsePolyZp", "val": [[1, ["1", "2"]], [0, ["1", "2"]]]},
+              {"type": "UInt64", "val": "1"}
+            ],
+            [
+              {"type": "SparsePolyZp", "val": [[1, ["1", "2"]]]},
+              {"type": "UInt64", "val": "1"}
+            ]
+          ]
+        ]
+      }
+    },
+    {
       "name": "large_prime_x_cubed_minus_x",
       "args": [
         {"type": "SparsePolyZp", "val": [[3, ["1", "18446744073709551557"]], [1, ["-1", "18446744073709551557"]]]}

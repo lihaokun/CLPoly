@@ -35,6 +35,87 @@ def selectPrimeTermination {State : Type}
     exact Generated.StrictPrimeEnumeration.nextPrimeRaw_decreases
       useLargePrime p p' hrun }
 
+private theorem nextSearch_eq_corpus (fallback : UInt64) (candidate : Nat) :
+    (Generated.StrictPrimeEnumeration.nextPrimeSearch candidate).toOption.getD fallback =
+      next_prime_64_scan fallback candidate := by
+  rw [Generated.StrictPrimeEnumeration.nextPrimeSearch, next_prime_64_scan]
+  by_cases hbound : candidate < UInt64.size
+  · by_cases hp : Nat.Prime candidate
+    · simp [hbound, hp, Except.toOption]
+    · simpa [hbound, hp] using nextSearch_eq_corpus fallback (candidate + 1)
+  · simp [hbound, Except.toOption]
+termination_by UInt64.size - candidate
+decreasing_by omega
+
+private theorem prevSearch_eq_corpus (fallback : UInt64) (candidate : Nat) :
+    (Generated.StrictPrimeEnumeration.prevPrimeSearch candidate).toOption.getD fallback =
+      prev_prime_64_scan fallback candidate := by
+  rw [Generated.StrictPrimeEnumeration.prevPrimeSearch, prev_prime_64_scan]
+  by_cases hp : Nat.Prime candidate
+  · simp [hp, Except.toOption]
+  · by_cases hz : candidate = 0
+    · simp [hz, Nat.not_prime_zero, Except.toOption]
+    · simpa [hp, hz] using prevSearch_eq_corpus fallback (candidate - 1)
+termination_by candidate
+decreasing_by omega
+
+/-- The Pass 8 and Strict enumerators select the same successful word. The
+legacy pure binding erases the source exception by returning its input; the
+Strict binding propagates it instead of following a non-decreasing edge. -/
+theorem nextPrimeRaw_eq_corpus (large : Bool) (p : UInt64) :
+    (Generated.StrictPrimeEnumeration.nextPrimeRaw large p).toOption.getD p =
+      if large then prev_prime_64 p else next_prime_64 p := by
+  cases large with
+  | false => simpa [Generated.StrictPrimeEnumeration.nextPrimeRaw,
+      Generated.StrictPrimeEnumeration.next_prime_64_raw, next_prime_64] using
+        nextSearch_eq_corpus p (p.toNat + 1)
+  | true =>
+    by_cases hs : p.toNat ≤ 2
+    · simp [Generated.StrictPrimeEnumeration.nextPrimeRaw,
+        Generated.StrictPrimeEnumeration.prev_prime_64_raw, prev_prime_64, hs, Except.toOption]
+    · simpa [Generated.StrictPrimeEnumeration.nextPrimeRaw,
+        Generated.StrictPrimeEnumeration.prev_prime_64_raw, prev_prime_64, hs] using
+          prevSearch_eq_corpus p (p.toNat - 1)
+
+private theorem pass8_monic_loop_eq (index : Nat) (source : SparsePolyZp) (inverse : Zp) :
+    (Generated.StrictDDF._loop___upoly_make_monic_0_ir index source inverse).2 =
+      CLPoly.Impl.StrictPolynomialGCDRefinement.sparseMonicLoop index source inverse := by
+  rw [Generated.StrictDDF._loop___upoly_make_monic_0_ir,
+    CLPoly.Impl.StrictPolynomialGCDRefinement.sparseMonicLoop]
+  by_cases hindex : index < source.size
+  · simp only [hindex, ↓reduceIte, ↓reduceDIte, getElem!_pos source index hindex,
+      Array.set!_eq_setIfInBounds, Array.setIfInBounds]
+    exact pass8_monic_loop_eq (index + 1) _ inverse
+  · simp [hindex]
+termination_by source.size - index
+decreasing_by simp only [Array.size_set]; omega
+
+private theorem pass8_makeMonic_eq (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
+    (source : SparsePolyZp) (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
+    (hsize : 0 < source.size) :
+    Generated.StrictSelectPrime.makeMonic source = StrictSquarefreeZp.upolyMakeMonicIR this source := by
+  let lc := source[0].2
+  have hmem : source[0] ∈ source.toList := Array.getElem_mem_toList hsize
+  have hred : Zp.Reduced this._p.toNat lc := hcanonical.1 _ hmem
+  have hnz : lc.val ≠ 0 := hcanonical.2.2 _ hmem
+  have hnonempty : source ≠ #[] := fun he => by simp [he] at hsize
+  by_cases hone : lc.val = 1
+  · simp [Generated.StrictSelectPrime.makeMonic, Generated.StrictDDF.__upoly_make_monic_ir,
+      StrictSquarefreeZp.upolyMakeMonicIR, SparsePolyZp.front!, getElem!_pos source 0 hsize,
+      hsize, hnonempty, ← show lc = source[0].2 from rfl, hone]
+  · obtain ⟨hmodelRed, hmodelInv⟩ := Pass8SparseDivision.inv_val_toZMod_mul this._p lc
+      (UInt64.toNat_inj.mp hred.1) hred.2 hnz
+    let inv := CLPoly.Impl.StrictPolynomialGCDRefinement.generatedZpInvIR this lc
+    have hpos : 0 < lc.val.toNat := Nat.pos_of_ne_zero (fun h => hnz (UInt64.toNat_inj.mp h))
+    obtain ⟨hinvBound, hinv⟩ := CLPoly.Impl.StrictWordArithmetic.dense_upoly_zp_nmod_inv_ir_correct
+      this lc.val (Fact.out : Nat.Prime this._p.toNat) hpos hred.2
+    have hinvRed : Zp.Reduced this._p.toNat inv := ⟨hred.1, hinvBound⟩
+    have hsame : lc.inv = inv := Zp.toZMod_inj_of_reduced _ _ _ hmodelRed hinvRed (by
+      exact (eq_inv_of_mul_eq_one_left hmodelInv).trans (eq_inv_of_mul_eq_one_left hinv).symm)
+    simp [Generated.StrictSelectPrime.makeMonic, Generated.StrictDDF.__upoly_make_monic_ir,
+      StrictSquarefreeZp.upolyMakeMonicIR, SparsePolyZp.front!, getElem!_pos source 0 hsize,
+      hsize, hnonempty, ← show lc = source[0].2 from rfl, hone, pass8_monic_loop_eq, hsame, inv]
+
 /-- Raw storage of the C++ dense arithmetic object, indexed by its modulus.
 The reconstructed object's `_p` field is definitionally `p`; refinement
 proofs therefore never transport polynomials between propositionally equal
@@ -100,12 +181,9 @@ noncomputable def strictCandidateRawOps {State : Type}
   lcMod := fun coefficient modulus =>
     .ok (ZZ.fdiv_r 0 coefficient modulus.toNat)
   polynomialMod := Generated.StrictPolynomialMod.polynomial_mod_raw_ir
-  derivative := fun source => .ok
-    (StrictSquarefreeZp.derivativeIR physical.dense source)
-  gcd := fun left right =>
-    StrictDDF.strictGCDIR physical.dense left right
-      (physical.providers.gcd left right)
-  makeMonic := StrictSquarefreeZp.upolyMakeMonicIR physical.dense
+  derivative := fun source => .ok (derivative source)
+  gcd := StrictDDF.strictDDFGCDIR
+  makeMonic := Generated.StrictSelectPrime.makeMonic
   ddf := StrictFactorZp.strictDDFCall physical.dense physical.providers
   edf := StrictFactorZp.strictEDFCall engine physical.dense
     physical.providers edfTermination }
@@ -139,9 +217,13 @@ theorem appendFactorsLoop_refines (p : Nat) (source : Array SparsePolyZp)
   induction hmeasure : source.size - index using Nat.strong_induction_on
       generalizing index result with
   | h measure ih =>
-      rw [Generated.StrictSelectPrime.appendFactorsLoop]
+      rw [Generated.StrictSelectPrime.appendFactorsLoop, Generated.StrictSelectPrime._loop___select_prime_upoly_0_ir]
       split
       next hindex =>
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back source index hindex, getElem!_pos source index hindex]
+        change factorArrayToL2 p (Generated.StrictSelectPrime.appendFactorsLoop source
+          (index + 1) (result.push source[index])) = _
         rw [ih (source.size - (index + 1)) (by omega)
           (index + 1) (result.push source[index]) rfl]
         have hsuffix : source.toList.drop index =
@@ -167,9 +249,11 @@ theorem appendFactorsLoop_preserves_canonical (p : Nat)
   induction hmeasure : source.size - index using Nat.strong_induction_on
       generalizing index result with
   | h measure ih =>
-      rw [Generated.StrictSelectPrime.appendFactorsLoop]
+      rw [Generated.StrictSelectPrime.appendFactorsLoop, Generated.StrictSelectPrime._loop___select_prime_upoly_0_ir]
       split
       next hindex =>
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back source index hindex, getElem!_pos source index hindex]
         apply ih (source.size - (index + 1)) (by omega)
           (index + 1) (result.push source[index])
         · intro factor hfactor
@@ -223,9 +307,9 @@ theorem factorComponentsLoop_refines {State : Type}
             termination component.1 component.2 rng hinvariant
         have hedfCorrect := hedfPayload.1
         have hedfOutputCanonical := hedfPayload.2
-        simp only
-        rw [hedf]
-        rw [hedfRun]
+        dsimp only
+        rw [StrictSquarefreeEntry.set_read_back components index hindex,
+          getElem!_pos components index hindex, hedf, hedfRun]
         rcases ih (components.size - (index + 1)) (by omega)
             (index + 1) rngNext
             (Generated.StrictSelectPrime.appendFactorsLoop edfOutput 0 result)
@@ -492,15 +576,13 @@ theorem selectPrimeLoop_refines {State : Type}
           refine ⟨by omega, hchosen.1, hchosen.2, ?_⟩
           dsimp [best, bestCount]
           split
-          next hbetter => simp [Nat.min_eq_right (Nat.le_of_lt hbetter)]
+          next hbetter => simp [hbetter]
           next hnotBetter =>
             rcases hinvariant with hinitial | hbest
             · exact False.elim (hnotBetter (by
                 rw [hinitial.2]
                 simpa [factorArrayToL2] using hcorrect.1.sizeFits))
-            · rw [hbest.2.2.2]
-              exact Nat.min_eq_left (Nat.le_of_not_gt
-                (hbest.2.2.2 ▸ hnotBetter))
+            · simpa [hnotBetter] using hbest.2.2.2
         · exact hrun
   exact hall state hprime hinvariant result hrun
 
@@ -650,7 +732,8 @@ theorem tryCandidateRaw_factored_refines {State : Type}
   · simp_all
   next hlcNonzero =>
     rw [hmodRun] at hrun
-    simp only at hrun
+    simp only [StrictSquarefreeEntry.pass8Derivative_eq_derivativeIR
+      physical.dense rawMod physical.configured hrawCanonical] at hrun
     split at hrun
     · simp_all
     next hvalidRaw =>
@@ -658,7 +741,6 @@ theorem tryCandidateRaw_factored_refines {State : Type}
       split at hrun
       · simp_all
       next hderivativeNonempty =>
-        let workspace := physical.providers.gcd rawMod derivative
         have hrawNonempty : 0 < rawMod.size := by
           apply Nat.pos_of_ne_zero
           have hguard : (rawMod.isEmpty || get_deg rawMod != degF) = false := by
@@ -675,34 +757,8 @@ theorem tryCandidateRaw_factored_refines {State : Type}
         have hderivativeCanonicalDense :
             SparsePolyZp.Canonical physical.dense._p.toNat derivative := by
           exact hderivativeCanonical
-        have hderivativeNonzero : SparsePolyZp.toPoly p.toNat derivative ≠ 0 := by
-          intro hzero
-          have hempty := StrictSquarefreeZp.sparsePolyZp_size_pos_of_toPoly_ne_zero
-            p.toNat derivative
-          have : derivative.isEmpty = false :=
-            Bool.eq_false_of_not_eq_true hderivativeNonempty
-          have hpos : 0 < derivative.size := by
-            apply Nat.pos_of_ne_zero
-            simpa [Array.isEmpty] using this
-          exact (Nat.ne_of_gt hpos) (by
-            have := hderivativeCanonical
-            simpa [hzero, SparsePolyZp.toPoly] using
-              (show derivative.size = 0 from by
-                by_contra hne
-                have hd := StrictSquarefreeZp.sparsePolyZp_toPoly_degree_eq_head
-                  p.toNat derivative hderivativeCanonical (Nat.pos_of_ne_zero hne)
-                rw [hzero] at hd
-                simp at hd))
-        rcases StrictDDF.strictGCDIR_refines physical.dense rawMod derivative
-            workspace hrawCanonicalDense hderivativeCanonicalDense
-            (by
-              simpa using (show SparsePolyZp.toPoly p.toNat rawMod ≠ 0 from by
-                intro hzero
-                have hd := StrictSquarefreeZp.sparsePolyZp_toPoly_degree_eq_head
-                  p.toNat rawMod hrawCanonical hrawNonempty
-                rw [hzero] at hd
-                simp at hd))
-            hderivativeNonzero with
+        rcases StrictDDF.strictDDFGCDIR_refines physical.dense._p rawMod derivative
+            hrawCanonicalDense hderivativeCanonicalDense with
           ⟨gcd, hgcdRun, hgcdCanonical, hgcdSemantic⟩
         rw [hgcdRun] at hrun
         simp only at hrun
@@ -713,7 +769,8 @@ theorem tryCandidateRaw_factored_refines {State : Type}
               hrawCanonical hrawNonempty with
             ⟨lc, monic, hmonicRun, hmonicCanonical, hmonic,
               hreconstruct, hmonicSize, hmonicDegree⟩
-          rw [hmonicRun] at hrun
+          rw [pass8_makeMonic_eq physical.dense rawMod hrawCanonicalDense hrawNonempty,
+            hmonicRun] at hrun
           simp only at hrun
           have hrawDegree : (SparsePolyZp.toPoly p.toNat rawMod).natDegree <
               2 ^ 62 := by

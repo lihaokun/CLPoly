@@ -750,6 +750,10 @@ TRANSLATION_SCOPE_OUTPUT_PARAMS = {
     "__hensel_step_linear": [0],         # node
     "__hensel_lift_linear_recursive": [0], # nodes
     "__build_cld_matrix": [0],           # M
+    "__vanhoeij_validate_partition": [4],
+    "__vanhoeij_choose_parameters": [3],
+    "__vanhoeij_truncate_cld": [0],
+    "__lll_reduce_with_norms": [0, 1, 3],
     "__lll_reduce": [0, 1],              # M, U
     "__si_vandermonde_solve": [2],       # coeffs
     "__si_theta_array_eval": [5],        # images（C++ 第 6 参数 = 索引 5；之前误填 6 越界）
@@ -785,6 +789,7 @@ TRANSLATION_SCOPE_OUTPUT_PARAMS = {
     # Pass 5 把 `dist(rng)` translate 为 Rng.next_advance(rng, dist)
     # Pass 2b（在 Pass 5 之后重跑）按 idx=0 把 rng 当 ref-out destructure
     "Rng.next_advance": [0],             # rng&
+    "edfDrawBelow": [0],                # rng& (abstract EDF translation)
 }
 
 
@@ -809,6 +814,9 @@ def get_output_params(callee: str, num_args: int) -> list[int]:
 TRANSLATION_SCOPE_NONVOID_REFOUT: set[str] = {
     "__upoly_make_monic",       # Zp
     "__build_cld_matrix",       # int
+    "__vanhoeij_validate_partition",
+    "__vanhoeij_choose_parameters",
+    "__lll_reduce_with_norms",
     "__lll_reduce",             # std::vector<size_t>
     "__si_vandermonde_solve",   # bool
     "__mtshl_zp_univar_mdp",    # bool
@@ -894,7 +902,7 @@ REFINEMENT_MAP = {
                 "__factor_squarefree_primitive_ZZ_raw_ir_refines_"
                 "FactorZZCorrect"
             ),
-            "proof_import": "CLPoly.Refinement.VanHoeijFactorZZ",
+            "proof_import": "CLPoly.Refinement.VanHoeijPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictRecombine."
                 "concreteFactorSquarefree_refines_FactorZZCorrect"
@@ -963,11 +971,11 @@ REFINEMENT_MAP = {
         "l2_import": "CLPoly.Algorithm.Hensel",
         "refinement_file": "Hensel",
         "result_kind": "predicate",
-        "cpp_source": "clpoly/polynomial.hh",
+        "cpp_source": "clpoly/polynomial_gcd.hh",
         "doc": "extended Euclidean polynomial GCD used by Hensel tree construction",
         "verified_contract": {
             "theorem_name": "__polynomial_GCD_eea_raw_ir_refines_gcd",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictHensel."
                 "strictHenselEEAEntryIR_refines_gcd"
@@ -986,7 +994,7 @@ REFINEMENT_MAP = {
         "doc": "二次 Hensel 提升步骤",
         "verified_contract": {
             "theorem_name": "__hensel_step_raw_ir_refines",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Divmod",
             "proof_theorem": (
                 "Refinement.StrictHensel.__hensel_step_raw_ir_refines"
             ),
@@ -994,7 +1002,7 @@ REFINEMENT_MAP = {
         },
     },
     "__hensel_lift_recursive": {
-        "l1_name": "__hensel_lift_recursive_raw_ir",
+        "l1_name": "liftRecursiveAt",
         "l2_name": "HenselLiftRecursiveCorrect",
         "l2_call": (
             "HenselLiftRecursiveCorrect termination m tree nodes target output"
@@ -1007,15 +1015,12 @@ REFINEMENT_MAP = {
         "verified_contract": {
             "theorem_name": "__hensel_lift_recursive_raw_ir_refines",
             "proof_import": "CLPoly.Refinement.Hensel",
-            "proof_theorem": (
-                "Refinement.StrictHensel."
-                "__hensel_lift_recursive_raw_ir_refines"
-            ),
+            "proof_theorem": "Refinement.StrictHensel.henselLiftRecursiveAt_refines",
             "kind": "strict_hensel_lift_recursive",
         },
     },
     "__hensel_extract_factors": {
-        "l1_name": "__hensel_extract_factors_raw_ir",
+        "l1_name": "extractFactorsAt",
         "l2_name": "HenselExtractCorrect",
         "l2_call": "HenselExtractCorrect tree nodes factors output",
         "l2_import": "CLPoly.Algorithm.Hensel",
@@ -1026,10 +1031,7 @@ REFINEMENT_MAP = {
         "verified_contract": {
             "theorem_name": "__hensel_extract_factors_raw_ir_refines",
             "proof_import": "CLPoly.Refinement.Hensel",
-            "proof_theorem": (
-                "Refinement.StrictHensel."
-                "__hensel_extract_factors_raw_ir_refines"
-            ),
+            "proof_theorem": "Refinement.StrictHensel.henselExtractFactorsAt_refines",
             "kind": "strict_hensel_extract_factors",
         },
     },
@@ -1043,7 +1045,7 @@ REFINEMENT_MAP = {
         "doc": "construct the concrete Hensel tree in preorder",
         "verified_contract": {
             "theorem_name": "__hensel_tree_build_raw_ir_refines",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictHensel."
                 "strictHenselTreeBuildRawIR_refines_topology_root"
@@ -1061,7 +1063,7 @@ REFINEMENT_MAP = {
         "doc": "complete quadratic Hensel lift over integer polynomials",
         "verified_contract": {
             "theorem_name": "__hensel_lift_upoly_raw_ir_refines",
-            "proof_import": "CLPoly.Refinement.Hensel",
+            "proof_import": "CLPoly.Refinement.HenselPass8Pipeline",
             "proof_theorem": (
                 "Refinement.StrictHensel."
                 "__hensel_lift_upoly_raw_ir_refines"

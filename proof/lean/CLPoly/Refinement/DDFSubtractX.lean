@@ -641,12 +641,12 @@ theorem __upoly_subtract_x_ir_eq_normalization_trace
     norm_num at hpre' ⊢
     exact congrArg SparsePolyZp.normalization hpre'
 
-private theorem zp_toZMod_sub (h2p : 2 * p ≤ UInt64.size) (a b : Zp)
+private theorem zp_toZMod_sub (a b : Zp)
     (ha_prime : a.prime.toNat = p) (hb_prime : b.prime.toNat = p)
     (ha_red : a.val.toNat < p) (hb_red : b.val.toNat < p) :
     Zp.toZMod p (a - b) = Zp.toZMod p a - Zp.toZMod p b := by
   have hp_pos : 0 < p := by omega
-  have hp_lt_size : p < UInt64.size := by omega
+  have hp_lt_size : p < UInt64.size := ha_prime ▸ a.prime.toNat_lt
   have hsub_le : b.val.toNat ≤ a.val.toNat + p := by omega
   have hmod_lt : (a.val.toNat + p - b.val.toNat) % p < UInt64.size :=
     lt_trans (Nat.mod_lt _ hp_pos) hp_lt_size
@@ -693,7 +693,7 @@ private lemma strict_make_zp_one_reduced (q : UInt64) (hq : q.toNat = p) :
     (UMonomial.mk (0 : Int64), Zp.ofInt (1 : Int) q) (by simp)
   simpa [Generated.StrictDDF.__make_zp_ir] using h
 
-lemma strict_sub_one_toZMod (h2p : 2 * p ≤ UInt64.size)
+lemma strict_sub_one_toZMod
     (c : Zp) (q : UInt64) (hc_prime : c.prime.toNat = p)
     (hc_red : c.val.toNat < p) (hq : q.toNat = p) :
     Zp.toZMod p
@@ -711,7 +711,7 @@ lemma strict_sub_one_toZMod (h2p : 2 * p ≤ UInt64.size)
   have hone_red :
       (Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val.toNat < p :=
     hone_rep.2
-  rw [zp_toZMod_sub h2p c _ hc_prime hone_prime hc_red hone_red,
+  rw [zp_toZMod_sub c _ hc_prime hone_prime hc_red hone_red,
     strict_make_zp_one_toZMod q hq]
 
 lemma strict_minus_one_toZMod (q : UInt64) (hq : q.toNat = p) :
@@ -874,7 +874,7 @@ theorem strict_subtract_x_empty (q : UInt64) (hq : q.toNat = p) :
 
 /-- Direct execution semantics for the generated singleton linear-term case,
 including both coefficient-cancellation and coefficient-retention branches. -/
-theorem strict_subtract_x_singleton_linear (h2p : 2 * p ≤ UInt64.size)
+theorem strict_subtract_x_singleton_linear
     (c : Zp) (q : UInt64) (hc_prime : c.prime.toNat = p)
     (hc_red : c.val.toNat < p) (hq : q.toNat = p) :
     SparsePolyZp.toPoly p
@@ -884,7 +884,7 @@ theorem strict_subtract_x_singleton_linear (h2p : 2 * p ≤ UInt64.size)
   let one := Generated.StrictDDF.__make_zp_ir (1 : Int64) q
   let c' := c - one
   have hc' : Zp.toZMod p c' = Zp.toZMod p c - 1 := by
-    simpa [c', one] using strict_sub_one_toZMod h2p c q hc_prime hc_red hq
+    simpa [c', one] using strict_sub_one_toZMod c q hc_prime hc_red hq
   have hdeg : (Int64.toUInt64 1).toUInt64.toInt64 = (1 : Int64) := by decide
   have hzero64 : Int64.toUInt64 0 = (0 : UInt64) := by decide
   by_cases hz : c'.val = 0
@@ -1031,7 +1031,7 @@ private lemma subtract_x_insert_transition (result : SparsePolyZp)
 
 /-- Updating the unique linear coefficient (and dropping it when it becomes
 zero) has exactly the semantic effect of subtracting `X` once. -/
-private lemma subtract_x_linear_transition (h2p : 2 * p ≤ UInt64.size)
+private lemma subtract_x_linear_transition
     (result : SparsePolyZp) (c : Zp) (rest : List (UMonomial × Zp))
     (q : UInt64) (hc_prime : c.prime.toNat = p)
     (hc_red : c.val.toNat < p) (hq : q.toNat = p) :
@@ -1046,7 +1046,7 @@ private lemma subtract_x_linear_transition (h2p : 2 * p ≤ UInt64.size)
   unfold pendingX
   let c' := c - Generated.StrictDDF.__make_zp_ir (1 : Int64) q
   have hc' : Zp.toZMod p c' = Zp.toZMod p c - 1 := by
-    simpa [c'] using strict_sub_one_toZMod h2p c q hc_prime hc_red hq
+    simpa [c'] using strict_sub_one_toZMod c q hc_prime hc_red hq
   have hdegNat : (1 : Int64).toNatClampNeg = 1 := by rfl
   by_cases hz : c'.val = 0
   · have hzraw :
@@ -1317,7 +1317,7 @@ exactly one subtraction of `X`.  The proof follows all three C++ branches:
 insert before a constant term, update the unique linear coefficient, or copy a
 higher-degree term and recurse. -/
 private theorem strict_subtract_x_loop_before_insert
-    (h2p : 2 * p ≤ UInt64.size) (q : UInt64) (hq : q.toNat = p) :
+    (q : UInt64) (hq : q.toNat = p) :
     ∀ (i : Nat) (result input : SparsePolyZp),
     (input.toList.drop i).Pairwise
       (fun a b => b.1.deg < a.1.deg) →
@@ -1500,7 +1500,7 @@ private theorem strict_subtract_x_loop_before_insert
             (i + 1) true nextResult input q).2.2 -
           pendingX (Generated.StrictDDF._loop___upoly_subtract_x_0_ir
             (i + 1) true nextResult input q).2.1 = _
-      have htransition := subtract_x_linear_transition (p := p) h2p result
+      have htransition := subtract_x_linear_transition (p := p) result
         term.2 (input.toList.drop (i + 1)) q hred_term.1 hred_term.2 hq
       rw [hpost'.1, hpost'.2, hdrop]
       simpa [result', c', term, hcur, listSum, pendingX,
@@ -1543,7 +1543,7 @@ from its real empty accumulator and then proves both generated epilogue
 branches (already inserted, or append the missing `-X` term) before applying
 the generated normalization. -/
 theorem strict_upoly_subtract_x_refines
-    (h2p : 2 * p ≤ UInt64.size) (h : SparsePolyZp) (q : UInt64)
+    (h : SparsePolyZp) (q : UInt64)
     (hq : q.toNat = p) (hh : CanonicalRep p h)
     (hdeg : ∀ x ∈ h.toList, x.1.deg < 2 ^ 63) :
     SparsePolyZp.toPoly p
@@ -1551,7 +1551,7 @@ theorem strict_upoly_subtract_x_refines
       SparsePolyZp.toPoly p h - X := by
   have hs : h.toList.Pairwise (fun a b => b.1.deg < a.1.deg) :=
     pairwise_degrees_of_sortedListB h.toList hh.1
-  have hloop := strict_subtract_x_loop_before_insert (p := p) h2p q hq
+  have hloop := strict_subtract_x_loop_before_insert (p := p) q hq
     0 SparsePolyZp.empty h (by simpa using hs) (by simpa using hdeg)
     (by simpa using hh.2.2)
   let out := Generated.StrictDDF._loop___upoly_subtract_x_0_ir

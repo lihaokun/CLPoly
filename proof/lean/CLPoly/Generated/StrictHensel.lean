@@ -6,6 +6,50 @@ set_option maxHeartbeats 1600000
 
 namespace Generated.StrictHensel
 
+theorem explicitTargetIndexStep (index limit : Int32) (hlt : index < limit) :
+    (index + 1).toInt = index.toInt + 1 := by
+  rw [Int32.toInt_add]
+  change (index.toInt + 1).bmod (2 ^ 32) = index.toInt + 1
+  have hi := Int32.le_toInt index
+  have hl := Int32.lt_iff_toInt_lt.mp hlt
+  have hlimit := Int32.toInt_lt limit
+  apply Int.bmod_eq_of_le <;> omega
+
+def _loop___hensel_lift_upoly_0_ir (i_2 : Int32) (target_4 : ZZ) (a_target : Int32) (p : UInt64) : (Int64 × ZZ) :=
+  if hmore : (i_2 < a_target) then
+    let target_5 : ZZ := (target_4 * ((p).toNat : Int))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___hensel_lift_upoly_0_ir i_3 target_5 a_target p
+  else
+    ((0 : Int64), target_4)
+termination_by (a_target.toInt - i_2.toInt).toNat
+decreasing_by
+  simp only [i_3, explicitTargetIndexStep i_2 a_target hmore]
+  have hlt := Int32.lt_iff_toInt_lt.mp hmore
+  omega
+
+def _loop___hensel_lift_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : SparsePolyZp) (lc_mod_p_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let term_1 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let term_2 : (UMonomial × Zp) := { term_1 with snd := (term_1.snd * lc_mod_p_1) }
+    let __rangefor_cont_0_3 : SparsePolyZp := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 term_2)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___hensel_lift_upoly_1_ir __rangefor_idx_0_3 __rangefor_cont_0_3 lc_mod_p_1
+  else
+    ((0 : Int64), __rangefor_cont_0_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+
+def _loop___hensel_lift_upoly_3_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : SparsePolyZZ) (lc_inv_2 : ZZ) : (Int64 × SparsePolyZZ) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let term_3 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let term_4 : (UMonomial × ZZ) := { term_3 with snd := (term_3.snd * lc_inv_2) }
+    let __rangefor_cont_1_3 : SparsePolyZZ := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 term_4)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___hensel_lift_upoly_3_ir __rangefor_idx_1_3 __rangefor_cont_1_3 lc_inv_2
+  else
+    ((0 : Int64), __rangefor_cont_1_2)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
 def certifyRawExec {α : Type} (run : RawExec α) :
     RawExec { output : α // run = .ok output } :=
   match hrun : run with
@@ -370,35 +414,48 @@ termination_by start stop root => stop - start
 decreasing_by
   all_goals omega
 
-/-- Exact strict lowering of C++ `__hensel_lift_recursive` on a certified
-finite tree.  The program executes and stores the concrete Hensel step before
-visiting the left child.  After the left traversal it re-reads the parent
-node before selecting the right target, matching the two source `nodes[idx]`
-reads rather than retaining a proof-side copy.
+-- BEGIN Pass 8 recursive Hensel lifting
+/-- Pass 8 recursive lifting with checked lookups and a finite termination
+witness. The updated array determines both recursive calls. -/
+def liftRecursiveAt (ops : HenselStepRawOps) (tree : HenselLiftTree)
+    (nodes : Array HenselNode) (index : Nat) (target : SparsePolyZZ) (m : ZZ) :
+    RawExec (Array HenselNode) :=
+  match tree with
+  | .node _ left right => do
+    let some node := nodes[index]? | .error (.outOfBounds 0 index)
+    let liftedNode ← __hensel_step_raw_ir ops node target m
+    let nodes_1 := nodes.set! index liftedNode
+    let some lifted := nodes_1[index]? | .error (.outOfBounds 0 index)
+    let leftResult : RawExec (Array HenselNode) :=
+      if lifted.left != (- (1 : Int32)) then
+        match left with
+        | none => .error .assertionFailure
+        | some child => liftRecursiveAt ops child nodes_1 (((lifted.left).toInt64.toUInt64).toNat) lifted.g m
+      else
+        match left with
+        | none => .ok nodes_1
+        | some _ => .error .assertionFailure
+    let nodes_3 ← leftResult
+    let some parent := nodes_3[index]? | .error (.outOfBounds 0 index)
+    if parent.right != (- (1 : Int32)) then
+      match right with
+      | none => .error .assertionFailure
+      | some child => liftRecursiveAt ops child nodes_3 (((parent.right).toInt64.toUInt64).toNat) parent.h m
+    else
+      match right with
+      | none => .ok nodes_3
+      | some _ => .error .assertionFailure
+termination_by tree.nodeCount
+decreasing_by
+  all_goals first
+    | exact HenselLiftTree.left_nodeCount_lt _ _ _
+    | exact HenselLiftTree.right_nodeCount_lt _ _ _
 
-Out-of-bounds accesses remain explicit raw faults.  Agreement between the
-certificate and the source `left/right == -1` branches is a refinement
-precondition proved outside this generated program. -/
-def __hensel_lift_recursive_raw_ir (ops : HenselStepRawOps) :
-    HenselLiftTree → Array HenselNode → SparsePolyZZ → ZZ →
-      RawExec (Array HenselNode)
-  | .node index left right, nodes, target, m => do
-      match nodes[index]? with
-      | none => .error (.outOfBounds 0 index)
-      | some node =>
-          let lifted ← __hensel_step_raw_ir ops node target m
-          let nodes := nodes.set! index lifted
-          let nodes ← match left with
-            | none => .ok nodes
-            | some child =>
-                __hensel_lift_recursive_raw_ir ops child nodes lifted.g m
-          match nodes[index]? with
-          | none => .error (.outOfBounds 0 index)
-          | some parent =>
-              match right with
-              | none => .ok nodes
-              | some child =>
-                  __hensel_lift_recursive_raw_ir ops child nodes parent.h m
+def __hensel_lift_recursive_raw_ir (ops : HenselStepRawOps) (tree : HenselLiftTree)
+    (nodes : Array HenselNode) (target : SparsePolyZZ) (m : ZZ) :
+    RawExec (Array HenselNode) :=
+  liftRecursiveAt ops tree nodes tree.rootIndex target m
+-- END Pass 8 recursive Hensel lifting
 
 /-- Exact lowering of the quadratic-precision `while (m <= target)` loop in
 C++ `__hensel_lift`.  The natural-number parameters are the nonnegative view
@@ -423,24 +480,43 @@ decreasing_by
   have hgrow : m < m * m := by omega
   omega
 
-/-- Exact strict lowering of C++ `__hensel_extract_factors`.  A missing child
-pushes the corresponding concrete `g`/`h`; a present child is traversed before
-the right branch, preserving source order. -/
-def __hensel_extract_factors_raw_ir :
-    HenselLiftTree → Array HenselNode → Array SparsePolyZZ →
-      RawExec (Array SparsePolyZZ)
-  | .node index left right, nodes, factors => do
-      match nodes[index]? with
-      | none => .error (.outOfBounds 0 index)
-      | some node =>
-          let factors ← match left with
-            | none => .ok (factors.push node.g)
-            | some child =>
-                __hensel_extract_factors_raw_ir child nodes factors
-          match right with
-          | none => .ok (factors.push node.h)
-          | some child =>
-              __hensel_extract_factors_raw_ir child nodes factors
+-- BEGIN Pass 8 Hensel factor extraction
+/-- The completed Pass 8 body. The array index and sentinel tests drive the
+walk; the finite tree only provides a smaller witness for a taken self-call. -/
+def extractFactorsAt (tree : HenselLiftTree) (nodes : Array HenselNode)
+    (index : Nat) (factors : Array SparsePolyZZ) : RawExec (Array SparsePolyZZ) :=
+  match tree with
+  | .node _ left right => do
+    let some node_1 := nodes[index]? | .error (.outOfBounds 0 index)
+    let leftResult : RawExec (Array SparsePolyZZ) :=
+      if (node_1.left == (- (1 : Int32))) then
+        match left with
+        | none => .ok (Array.push factors node_1.g)
+        | some _ => .error .assertionFailure
+      else
+        match left with
+        | none => .error .assertionFailure
+        | some child => extractFactorsAt child nodes (((node_1.left).toInt64.toUInt64).toNat) factors
+    let factors_3 ← leftResult
+    if (node_1.right == (- (1 : Int32))) then
+      match right with
+      | none => .ok (Array.push factors_3 node_1.h)
+      | some _ => .error .assertionFailure
+    else
+      match right with
+      | none => .error .assertionFailure
+      | some child => extractFactorsAt child nodes (((node_1.right).toInt64.toUInt64).toNat) factors_3
+termination_by tree.nodeCount
+decreasing_by
+  all_goals first
+    | exact HenselLiftTree.left_nodeCount_lt _ _ _
+    | exact HenselLiftTree.right_nodeCount_lt _ _ _
+
+/-- Start extraction at the public topology witness's root index. -/
+def __hensel_extract_factors_raw_ir (tree : HenselLiftTree) (nodes : Array HenselNode)
+    (factors : Array SparsePolyZZ) : RawExec (Array SparsePolyZZ) :=
+  extractFactorsAt tree nodes tree.rootIndex factors
+-- END Pass 8 Hensel factor extraction
 
 /-- Exact lowering of the final leading-coefficient normalization block in
 C++ `__hensel_lift`.  Empty output takes the short-circuit branch.  A
@@ -459,7 +535,7 @@ def __hensel_normalize_result_raw_ir
           if leading.2 != 1 then
             let inverseRun := ZZ.invert 0 leading.2 m
             if inverseRun.1 then do
-              let scaled := scaleCoeffs first inverseRun.2
+              let scaled := (_loop___hensel_lift_upoly_3_ir 0 first inverseRun.2).2
               let normalized ← __upoly_mod_coeff_raw_ir scaled m
               .ok (result.set! 0 normalized)
             else
@@ -467,12 +543,11 @@ def __hensel_normalize_result_raw_ir
           else
             .ok result
 
-/-- Exact lowering of the leading-coefficient baking block at the start of
-C++ `__hensel_lift`: read `lc(f)`, multiply every coefficient of factor zero
-by its residue modulo `p`, normalize that factor, and write it back. -/
 def scaleZpCoeffs (f : SparsePolyZp) (coefficient : Zp) : SparsePolyZp :=
   f.map fun term => (term.1, term.2 * coefficient)
 
+/-- The leading-coefficient baking block executes the Pass 8 range-for on
+factor zero before normalizing it and writing it back. -/
 def __hensel_adjust_first_factor_raw_ir
     (f : SparsePolyZZ) (factors : Array SparsePolyZp) (p : UInt64) :
     RawExec (Array SparsePolyZp) :=
@@ -483,23 +558,16 @@ def __hensel_adjust_first_factor_raw_ir
       | none => .error (.outOfBounds 1 0)
       | some first =>
           let lcModP := Zp.ofInt leading.2 p
-          let adjusted := SparsePolyZp.normalization (scaleZpCoeffs first lcModP)
+          let scaled := (_loop___hensel_lift_upoly_1_ir 0 first lcModP).2
+          let adjusted := SparsePolyZp.normalization scaled
           .ok (factors.set! 0 adjusted)
-
-/-- Exact finite lowering of the positive-`a_target` source loop.  `remaining`
-is the number of source iterations still required, not an execution fuel:
-each constructor corresponds to one `target *= p; ++i` iteration. -/
-def henselExplicitTargetLoop (p : UInt64) : Nat → ZZ → ZZ
-  | 0, target => target
-  | remaining + 1, target =>
-      henselExplicitTargetLoop p remaining (target * (p.toNat : ZZ))
 
 /-- The `a_target > 0` target branch of C++ `__hensel_lift`, including the
 final subtraction which turns `m < p^a` into `m ≤ target`. -/
 def __hensel_explicit_target_raw_ir (p : UInt64) (aTarget : Int32) :
     RawExec ZZ :=
   if aTarget > 0 then
-    .ok (henselExplicitTargetLoop p aTarget.toNatClampNeg 1 - 1)
+    .ok ((_loop___hensel_lift_upoly_0_ir 0 1 aTarget p).2 - 1)
   else
     .error .assertionFailure
 
@@ -648,6 +716,10 @@ structure HenselTreeBuildRawOps where
   eea : SparsePolyZp → SparsePolyZp →
     RawExec (SparsePolyZp × SparsePolyZp × SparsePolyZp)
 
+/-- C++ aggregate initialization with `{}`, before the tree stores either child. -/
+def henselTreeZeroNode : HenselNode :=
+  HenselNode.mk (0) (0) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (0) (0)
+
 /-- Exact coefficient representation conversion used by `poly_convert` in
 the C++ tree builder. -/
 def henselTreeZpToZZIR (f : SparsePolyZp) : SparsePolyZZ :=
@@ -729,7 +801,7 @@ def __hensel_tree_build_recursive_raw_ir (ops : HenselTreeBuildRawOps)
         let nodes ←
           if hleft : 2 ≤ mid - start then do
             let child := nodes.size
-            let nodes := nodes.push default
+            let nodes := nodes.push henselTreeZeroNode
             let nodes ← henselTreeSetNodeRawIR nodes parent fun node =>
               { node with left := child.toUInt32.toInt32 }
             __hensel_tree_build_recursive_raw_ir ops factors nodes start mid
@@ -739,7 +811,7 @@ def __hensel_tree_build_recursive_raw_ir (ops : HenselTreeBuildRawOps)
               { node with left := -1 }
         if hright : 2 ≤ stop - mid then do
           let child := nodes.size
-          let nodes := nodes.push default
+          let nodes := nodes.push henselTreeZeroNode
           let nodes ← henselTreeSetNodeRawIR nodes parent fun node =>
             { node with right := child.toUInt32.toInt32 }
           __hensel_tree_build_recursive_raw_ir ops factors nodes mid stop child
@@ -767,7 +839,7 @@ def __hensel_tree_build_raw_ir (ops : HenselTreeBuildRawOps)
     RawExec (Array HenselNode) :=
   if 2 ≤ factors.size then
     if __hensel_factor_count_fits_ir factors.size then
-      __hensel_tree_build_recursive_raw_ir ops factors #[default] 0
+      __hensel_tree_build_recursive_raw_ir ops factors #[henselTreeZeroNode] 0
         factors.size 0
     else .error .arithmeticOverflow
   else .error .assertionFailure
@@ -807,7 +879,7 @@ def __hensel_lift_upoly_raw_ir (stepOps : HenselStepRawOps)
     let nodes ← __hensel_tree_build_raw_ir treeOps adjusted p
     let lifted ← __hensel_lift_loop_raw_ir stepOps tree f
       targetZZ.toNat p.toNat hp nodes
-    let extracted ← __hensel_extract_factors_raw_ir tree lifted.1 #[]
+    let extracted ← extractFactorsAt tree lifted.1 0 #[]
     let normalized ← __hensel_normalize_result_raw_ir extracted lifted.2
     .ok (normalized, lifted.2)
   else

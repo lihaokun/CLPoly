@@ -20,6 +20,7 @@
 #include <limits>
 #include <stdexcept>
 #include <cassert>
+#include <climits>
 #ifdef CLPOLY_PROFILE
 #include <chrono>
 #include <cstdio>
@@ -333,8 +334,7 @@ namespace clpoly{
 
     inline bool __hensel_factor_count_fits(size_t factor_count)
     {
-        return factor_count <= static_cast<size_t>(
-            std::numeric_limits<int>::max());
+        return factor_count <= static_cast<size_t>(INT_MAX);
     }
 
     // ZZ 多项式乘法并 mod m
@@ -356,7 +356,7 @@ namespace clpoly{
         int start, int end,   // factors[start..end)
         int parent_idx)       // 在 nodes 中的索引
     {
-        int mid = (start + end) / 2;
+        int mid = start + (end - start) / 2;
 
         // 计算 g = product of factors[start..mid)
         upolynomial_<Zp> g_zp = factors[start];
@@ -628,8 +628,8 @@ namespace clpoly{
     // 返回 {实际使用的精度, Mignotte 完整精度}
     inline int __vanhoeij_clamp_precision(double value)
     {
-        if (std::isnan(value) || value >= static_cast<double>(std::numeric_limits<int>::max()))
-            return std::numeric_limits<int>::max();
+        if (std::isnan(value) || value >= static_cast<double>(INT_MAX))
+            return INT_MAX;
         if (value <= 1.0) return 1;
         return std::max(1, static_cast<int>(value));
     }
@@ -641,7 +641,7 @@ namespace clpoly{
         ZZ pa(1);
         while (pa <= target)
         {
-            if (exponent == std::numeric_limits<int>::max())
+            if (exponent == INT_MAX)
                 throw std::overflow_error("Hensel precision exceeds int range");
             pa *= ZZ(p);
             ++exponent;
@@ -1628,10 +1628,10 @@ namespace clpoly{
 
     inline int __vanhoeij_next_precision(int precision, int full_precision)
     {
-        if (precision == std::numeric_limits<int>::max())
+        if (precision == INT_MAX)
             throw std::overflow_error("van Hoeij precision exceeds int range");
-        if (precision > std::numeric_limits<int>::max() / 2)
-            return std::numeric_limits<int>::max();
+        if (precision > INT_MAX / 2)
+            return INT_MAX;
         return std::max(full_precision, std::max(1, 2 * precision));
     }
 

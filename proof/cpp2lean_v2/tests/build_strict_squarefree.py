@@ -1,16 +1,19 @@
 """Generate the strict raw control flow for the C++ ``__squarefree_Zp``.
 
-The generated shell preserves the source branches and recursion while making
-allocation-owning algebraic calls explicit ``RawExec`` operations.  Its two
-dependent state packages carry only representation/termination invariants;
-they cannot select an algebraic result or invoke the L2 SQF model.
+The Yun controller executes the body emitted by Pass 8 with an independently
+proved termination measure. Its entry wrapper carries representation evidence
+for the recursive pth-root calls.
 """
 
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
+
+from build_pass8_corpus import AST_CACHE, emit_total_auxiliary_loop, lower_to_mir
+from pass8_codegen import emit_mirfunc
 
 
 OUT = (
@@ -19,9 +22,56 @@ OUT = (
 )
 
 
+def add_entry_evidence(source: str) -> str:
+    # These insertions name the existing branch tests and transfer evidence
+    # at the two recursive edges. All source-level lets and results stay put.
+    edits = (
+        ("partial def __squarefree_Zp_ir (f : SparsePolyZp) : Array (SparsePolyZp × UInt64) :=",
+         "def pass8SQFStep (ops : SQFRawOps) (state : SQFRawState ops) :\n"
+         "    SQFStep ops state :=\n  let f := state.f"),
+        ("let bb_17 := fun result_9 =>", "let bb_17 := fun (result_9 : Array (SparsePolyZp × UInt64)) =>"),
+        ("if (Array.isEmpty f_deriv_1) then", "if hderivative : (Array.isEmpty f_deriv_1) then"),
+        ("(__upoly_make_monic_ir g_1)", "(Generated.StrictDDF.__upoly_make_monic_ir g_1)"),
+        ("(__upoly_make_monic_ir g_3)", "(Generated.StrictDDF.__upoly_make_monic_ir g_3)"),
+        ("    let sub_1 : Array (SparsePolyZp × UInt64) := (__squarefree_Zp_ir g_2)",
+         "    have hstep := ops.derivativeZeroStep f state.valid hderivative\n"
+         "    .descend ⟨g_2, hstep.1⟩ hstep.2 fun sub_1 =>"),
+        ("    let __loop_ret___squarefree_Zp_1_1 : (Int64 × SparsePolyZp × Array (SparsePolyZp × UInt64)) := "
+         "(_loop___squarefree_Zp_1_ir i_1 w_3 c_1 result_1)",
+         "    have hnonzero := false_of_not_true f_deriv_1.isEmpty hderivative\n"
+         "    let yun := pass8YunLoop ops (source := f)\n"
+         "      ⟨i_1, w_3, c_1, result_1, ops.yunInitial f state.valid hnonzero⟩\n"
+         "    let __loop_ret___squarefree_Zp_1_1 : (Int64 × SparsePolyZp × Array (SparsePolyZp × UInt64)) :=\n"
+         "      (0, yun.state.c, yun.state.result)"),
+        ("if ((! (Array.isEmpty c_2)) && ((get_deg c_2) > (0 : Int64))) then",
+         "if hpositive : ((! (Array.isEmpty c_2)) && ((get_deg c_2) > (0 : Int64))) then"),
+        ("      let sub_3 : Array (SparsePolyZp × UInt64) := (__squarefree_Zp_ir g_4)",
+         "      have hstep := ops.remainderRootStep f yun.state.multiplicity yun.state.w c_2\n"
+         "        result_4 state.valid hnonzero yun.state.valid yun.done hpositive\n"
+         "      .descend ⟨g_4, hstep.1⟩ hstep.2 fun sub_3 =>"),
+        ("      bb_17 result_4", "      .done (bb_17 result_4)"),
+    )
+    for before, after in edits:
+        if source.count(before) != 1:
+            raise ValueError(f"Pass 8 SQF entry changed at {before}")
+        source = source.replace(before, after)
+    lines = source.splitlines()
+    for start, end in (("fun sub_1 =>", "    result_2"), ("fun sub_3 =>", "      bb_17 result_7")):
+        begin = next(i for i, line in enumerate(lines) if line.endswith(start)) + 1
+        stop = lines.index(end, begin) + 1
+        lines[begin:stop] = ["  " + line for line in lines[begin:stop]]
+    start = next(i for i, line in enumerate(lines) if "let __loop_ret___squarefree_Zp_1_1" in line)
+    # Keep the completed Yun state abstract while elaborating the dependent
+    # remainder proof; otherwise Lean tries to reduce the entire recursion.
+    lines[start:] = ["    let finishYun (yun : YunRawFinalState ops f) : SQFStep ops state :="] + [
+        "  " + line for line in lines[start:]
+    ] + ["    finishYun yun"]
+    return "\n".join(lines)
+
+
 def generate_strict_squarefree() -> str:
-    return r'''-- Auto-generated strict raw C++ control flow for `__squarefree_Zp`.
-import CLPoly.Model
+    prefix = r'''-- Auto-generated strict raw C++ control flow for `__squarefree_Zp`.
+import CLPoly.Generated.StrictDDF
 
 set_option autoImplicit false
 set_option maxErrors 2000
@@ -31,91 +81,100 @@ namespace Generated.StrictSquarefreeZp
 def squarefreeMeasure (f : SparsePolyZp) : Nat :=
   if f.isEmpty then 0 else f[0]!.fst.deg + 1
 
+structure YunIteration where
+  multiplicity : UInt64
+  w : SparsePolyZp
+  c : SparsePolyZp
+  result : Array (SparsePolyZp × UInt64)
+
+'''
+    loops = "\n\n".join(
+        emit_total_auxiliary_loop("__squarefree_Zp", f"_loop___squarefree_Zp_{index}")
+        for index in (0, 2)
+    )
+    root = lower_to_mir(json.loads((AST_CACHE / "__extract_pth_root.json").read_text()))
+    root_entry = emit_mirfunc(root)
+    if not root_entry.startswith("partial def __extract_pth_root_ir "):
+        raise ValueError("expected the Pass 8 pth-root entry")
+    root_loop = emit_total_auxiliary_loop("__extract_pth_root", "_loop___extract_pth_root_0")
+    sqf = lower_to_mir(json.loads((AST_CACHE / "__squarefree_Zp.json").read_text()))
+    (yun,) = (aux for aux in sqf.aux_defs if aux.base_name == "_loop___squarefree_Zp_1")
+    iteration = emit_mirfunc(yun)
+    header, body = iteration.split(" :=\n", 1)
+    params, result = header.rsplit(" : ", 1)
+    if not params.startswith("partial def _loop___squarefree_Zp_1_ir ") or result != (
+        "(Int64 × SparsePolyZp × Array (SparsePolyZp × UInt64))"
+    ):
+        raise ValueError("Pass 8 Yun loop signature changed")
+    params = params.replace("partial def _loop___squarefree_Zp_1_ir", "def pass8YunIteration", 1)
+    for before, after in (
+        ("_loop___squarefree_Zp_1_ir i_3 w_5 c_4 result_6", "some ⟨i_3, w_5, c_4, result_6⟩"),
+        ("((0 : Int64), c_2, result_4)", "none"),
+        ("__upoly_make_monic_ir z_3", "Generated.StrictDDF.__upoly_make_monic_ir z_3"),
+    ):
+        if body.count(before) != 1:
+            raise ValueError(f"Pass 8 Yun loop edge or binding changed: {before}")
+        body = body.replace(before, after)
+    iteration = f"{params} : Option YunIteration :=\n{body}"
+    return prefix + "\n\n".join((loops, root_loop, root_entry.removeprefix("partial "), iteration)) + r'''
+
+/-- Discard the Pass 8 loop's control tag and unchanged source array. -/
 def scaleMultiplicityLoop (index : Nat)
     (source output : Array (SparsePolyZp × UInt64)) (prime : UInt64) :
     Array (SparsePolyZp × UInt64) :=
-  if hmore : index < source.size then
-    let item := source[index]
-    scaleMultiplicityLoop (index + 1) source
-      (output.push (item.1, item.2 * prime)) prime
-  else
-    output
-termination_by source.size - index
-decreasing_by omega
+  (_loop___squarefree_Zp_0_ir index source output prime).2.2
 
-def certifyRawExec {α : Type} (run : RawExec α) :
-    RawExec { output : α // run = .ok output } :=
-  match hrun : run with
-  | .error fault => .error fault
-  | .ok output => .ok ⟨output, by simpa using hrun⟩
+/-- Result projection for the distinct post-Yun Pass 8 loop. -/
+def scaleRemainderMultiplicityLoop (index : Nat)
+    (source output : Array (SparsePolyZp × UInt64)) (prime : UInt64) :
+    Array (SparsePolyZp × UInt64) :=
+  (_loop___squarefree_Zp_2_ir index source output prime).2.2
 
-def certifyBool (value : Bool) : { result : Bool // value = result } :=
-  ⟨value, rfl⟩
+theorem pass8YunIteration_done (multiplicity : UInt64) (w c : SparsePolyZp)
+    (result : Array (SparsePolyZp × UInt64))
+    (h : pass8YunIteration multiplicity w c result = none) :
+    (!w.isEmpty && get_deg w > 0) = false := by
+  by_cases active : (!w.isEmpty && get_deg w > 0) = true
+  · unfold pass8YunIteration at h
+    simp only [active, ↓reduceIte] at h
+    split at h <;> contradiction
+  · cases hguard : (!w.isEmpty && get_deg w > 0) <;> simp_all
+
+def pass8RootMonic (f : SparsePolyZp) : SparsePolyZp :=
+  (Generated.StrictDDF.__upoly_make_monic_ir (__extract_pth_root_ir f)).2
 
 structure SQFRawOps where
-  derivative : SparsePolyZp → SparsePolyZp
-  extractPthRoot : SparsePolyZp → RawExec SparsePolyZp
-  makeMonic : SparsePolyZp → RawExec SparsePolyZp
-  gcd : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
-  exactDiv : SparsePolyZp → SparsePolyZp → RawExec SparsePolyZp
   EntryInvariant : SparsePolyZp → Prop
   YunInvariant : SparsePolyZp → UInt64 → SparsePolyZp → SparsePolyZp →
     Array (SparsePolyZp × UInt64) → Prop
-  derivativeZeroStep : ∀ (f root rootMonic : SparsePolyZp),
+  derivativeZeroStep : ∀ (f : SparsePolyZp),
     EntryInvariant f →
     (derivative f).isEmpty = true →
-    extractPthRoot f = .ok root →
-    makeMonic root = .ok rootMonic →
-    EntryInvariant rootMonic ∧
-      squarefreeMeasure rootMonic < squarefreeMeasure f
-  yunInitial : ∀ (f derivativeOut c wRaw : SparsePolyZp),
+    EntryInvariant (pass8RootMonic f) ∧
+      squarefreeMeasure (pass8RootMonic f) < squarefreeMeasure f
+  yunInitial : ∀ (f : SparsePolyZp),
     EntryInvariant f →
     (derivative f).isEmpty = false →
-    derivativeOut = derivative f →
-    gcd f derivativeOut = .ok c →
-    exactDiv f c = .ok wRaw →
-    YunInvariant f 1 (SparsePolyZp.normalization wRaw) c #[]
-  yunFactorStep : ∀ (source : SparsePolyZp) (multiplicity : UInt64) (w c : SparsePolyZp)
-      (result : Array (SparsePolyZp × UInt64))
-      (y zRaw zMonic cRaw : SparsePolyZp),
+    let c := polynomial_GCD f (derivative f)
+    let w := pair_vec_div SparsePolyZp.empty f c (SparsePolyZp.comp f)
+    YunInvariant f 1 w.normalization c #[]
+  yunStep : ∀ (source : SparsePolyZp) (multiplicity : UInt64) (w c : SparsePolyZp)
+      (result : Array (SparsePolyZp × UInt64)) (next : YunIteration),
     YunInvariant source multiplicity w c result →
-    (!w.isEmpty && get_deg w > 0) = true →
-    gcd w c = .ok y →
-    exactDiv w y = .ok zRaw →
-    (!zRaw.normalization.isEmpty &&
-      get_deg zRaw.normalization > 0) = true →
-    makeMonic zRaw.normalization = .ok zMonic →
-    exactDiv c y = .ok cRaw →
-    YunInvariant source (multiplicity + 1) y cRaw.normalization
-      (result.push (zMonic, multiplicity)) ∧
-    squarefreeMeasure y + squarefreeMeasure cRaw.normalization <
+    pass8YunIteration multiplicity w c result = some next →
+    YunInvariant source next.multiplicity next.w next.c next.result ∧
+    squarefreeMeasure next.w + squarefreeMeasure next.c <
       squarefreeMeasure w + squarefreeMeasure c
-  yunNoFactorStep : ∀ (source : SparsePolyZp) (multiplicity : UInt64) (w c : SparsePolyZp)
-      (result : Array (SparsePolyZp × UInt64))
-      (y zRaw cRaw : SparsePolyZp),
-    YunInvariant source multiplicity w c result →
-    (!w.isEmpty && get_deg w > 0) = true →
-    gcd w c = .ok y →
-    exactDiv w y = .ok zRaw →
-    (!zRaw.normalization.isEmpty &&
-      get_deg zRaw.normalization > 0) = false →
-    exactDiv c y = .ok cRaw →
-    YunInvariant source (multiplicity + 1) y cRaw.normalization result ∧
-    squarefreeMeasure y + squarefreeMeasure cRaw.normalization <
-      squarefreeMeasure w + squarefreeMeasure c
-  remainderRootStep : ∀ (f derivativeOut : SparsePolyZp)
+  remainderRootStep : ∀ (f : SparsePolyZp)
       (multiplicity : UInt64) (w c : SparsePolyZp)
-      (result : Array (SparsePolyZp × UInt64))
-      (root rootMonic : SparsePolyZp),
+      (result : Array (SparsePolyZp × UInt64)),
     EntryInvariant f →
     (derivative f).isEmpty = false →
     YunInvariant f multiplicity w c result →
     (!w.isEmpty && get_deg w > 0) = false →
     (!c.isEmpty && get_deg c > 0) = true →
-    extractPthRoot c = .ok root →
-    makeMonic root = .ok rootMonic →
-    EntryInvariant rootMonic ∧
-      squarefreeMeasure rootMonic < squarefreeMeasure f
+    EntryInvariant (pass8RootMonic c) ∧
+      squarefreeMeasure (pass8RootMonic c) < squarefreeMeasure f
 
 structure YunRawState (ops : SQFRawOps) (source : SparsePolyZp) where
   multiplicity : UInt64
@@ -132,57 +191,22 @@ structure YunRawFinalState (ops : SQFRawOps) (source : SparsePolyZp) where
   state : YunRawState ops source
   done : (!state.w.isEmpty && get_deg state.w > 0) = false
 
+def pass8YunLoop (ops : SQFRawOps)
+    {source : SparsePolyZp} (state : YunRawState ops source) :
+    YunRawFinalState ops source :=
+  match hstep : pass8YunIteration state.multiplicity state.w state.c state.result with
+  | none => ⟨state, pass8YunIteration_done _ _ _ _ hstep⟩
+  | some next =>
+    have hnext := ops.yunStep source state.multiplicity state.w state.c state.result
+      next state.valid hstep
+    pass8YunLoop ops ⟨next.multiplicity, next.w, next.c, next.result, hnext.1⟩
+termination_by yunStateMeasure state
+decreasing_by exact hnext.2
+
 def _loop___squarefree_Zp_1_raw_ir_state (ops : SQFRawOps)
     {source : SparsePolyZp} (state : YunRawState ops source) :
     RawExec (YunRawFinalState ops source) :=
-  match certifyBool (!state.w.isEmpty && get_deg state.w > 0) with
-  | ⟨true, hguard⟩ =>
-    match certifyRawExec (ops.gcd state.w state.c) with
-    | .error fault => .error fault
-    | .ok hyRun =>
-      let y := hyRun.val
-      have hy := hyRun.property
-      match certifyRawExec (ops.exactDiv state.w y) with
-      | .error fault => .error fault
-      | .ok hzRun =>
-        let zRaw := hzRun.val
-        have hz := hzRun.property
-        let z := zRaw.normalization
-        match certifyBool (!z.isEmpty && get_deg z > 0) with
-        | ⟨true, hzGuard⟩ =>
-          match certifyRawExec (ops.makeMonic z) with
-          | .error fault => .error fault
-          | .ok hmonicRun =>
-            let zMonic := hmonicRun.val
-            have hmonic := hmonicRun.property
-            match certifyRawExec (ops.exactDiv state.c y) with
-            | .error fault => .error fault
-            | .ok hcRun =>
-              let cRaw := hcRun.val
-              have hc := hcRun.property
-              have hstep := ops.yunFactorStep source state.multiplicity state.w
-                state.c state.result y zRaw zMonic cRaw state.valid hguard
-                hy hz hzGuard hmonic hc
-              _loop___squarefree_Zp_1_raw_ir_state ops
-                ⟨state.multiplicity + 1, y, cRaw.normalization,
-                  state.result.push (zMonic, state.multiplicity), hstep.1⟩
-        | ⟨false, hzGuardFalse⟩ =>
-          match certifyRawExec (ops.exactDiv state.c y) with
-          | .error fault => .error fault
-          | .ok hcRun =>
-            let cRaw := hcRun.val
-            have hc := hcRun.property
-            have hstep := ops.yunNoFactorStep source state.multiplicity state.w
-              state.c state.result y zRaw cRaw state.valid hguard hy hz
-              hzGuardFalse hc
-            _loop___squarefree_Zp_1_raw_ir_state ops
-              ⟨state.multiplicity + 1, y, cRaw.normalization,
-                state.result, hstep.1⟩
-  | ⟨false, hguardFalse⟩ =>
-    .ok ⟨state, hguardFalse⟩
-termination_by yunStateMeasure state
-decreasing_by
-  all_goals exact hstep.2
+  .ok (pass8YunLoop ops state)
 
 def _loop___squarefree_Zp_1_raw_ir (ops : SQFRawOps)
     (source : SparsePolyZp) (multiplicity : UInt64) (w c : SparsePolyZp)
@@ -201,76 +225,26 @@ structure SQFRawState (ops : SQFRawOps) where
 def sqfStateMeasure {ops : SQFRawOps} (state : SQFRawState ops) : Nat :=
   squarefreeMeasure state.f
 
-def __squarefree_Zp_raw_ir_state (ops : SQFRawOps)
-    (state : SQFRawState ops) :
-    RawExec (Array (SparsePolyZp × UInt64)) :=
-  let f := state.f
-  let prime := f[0]!.2.prime
-  let derivativeOut := ops.derivative f
-  match certifyBool derivativeOut.isEmpty with
-  | ⟨true, hderivative⟩ =>
-    match certifyRawExec (ops.extractPthRoot f) with
-    | .error fault => .error fault
-    | .ok hrootRun =>
-      let root := hrootRun.val
-      have hroot := hrootRun.property
-      match certifyRawExec (ops.makeMonic root) with
-      | .error fault => .error fault
-      | .ok hmonicRun =>
-        let rootMonic := hmonicRun.val
-        have hmonic := hmonicRun.property
-        have hstep := ops.derivativeZeroStep f root rootMonic state.valid
-          hderivative hroot hmonic
-        match __squarefree_Zp_raw_ir_state ops ⟨rootMonic, hstep.1⟩ with
-        | .error fault => .error fault
-        | .ok factors => .ok (scaleMultiplicityLoop 0 factors #[] prime)
-  | ⟨false, hderivativeFalse⟩ =>
-    match certifyRawExec (ops.gcd f derivativeOut) with
-    | .error fault => .error fault
-    | .ok hcRun =>
-      let c := hcRun.val
-      have hc := hcRun.property
-      match certifyRawExec (ops.exactDiv f c) with
-      | .error fault => .error fault
-      | .ok hwRun =>
-        let wRaw := hwRun.val
-        have hw := hwRun.property
-        let w := wRaw.normalization
-        have hyunInitial := ops.yunInitial f derivativeOut c wRaw state.valid
-          hderivativeFalse rfl hc hw
-        match _loop___squarefree_Zp_1_raw_ir_state ops
-            ⟨1, w, c, #[], hyunInitial⟩ with
-        | .error fault => .error fault
-        | .ok finalState =>
-          match certifyBool (!finalState.state.c.isEmpty &&
-              get_deg finalState.state.c > 0) with
-          | ⟨true, hguard⟩ =>
-            match certifyRawExec (ops.extractPthRoot finalState.state.c) with
-            | .error fault => .error fault
-            | .ok hrootRun =>
-              let root := hrootRun.val
-              have hroot := hrootRun.property
-              match certifyRawExec (ops.makeMonic root) with
-              | .error fault => .error fault
-              | .ok hmonicRun =>
-                let rootMonic := hmonicRun.val
-                have hmonic := hmonicRun.property
-                have hstep := ops.remainderRootStep f derivativeOut
-                  finalState.state.multiplicity finalState.state.w
-                  finalState.state.c finalState.state.result root rootMonic
-                  state.valid hderivativeFalse finalState.state.valid
-                  finalState.done hguard hroot hmonic
-                match __squarefree_Zp_raw_ir_state ops
-                    ⟨rootMonic, hstep.1⟩ with
-                | .error fault => .error fault
-                | .ok factors =>
-                  .ok (scaleMultiplicityLoop 0 factors
-                    finalState.state.result prime)
-          | ⟨false, _⟩ =>
-            .ok finalState.state.result
+private theorem false_of_not_true (value : Bool) (h : ¬value = true) : value = false := by
+  cases value <;> simp_all
+
+inductive SQFStep (ops : SQFRawOps) (state : SQFRawState ops) where
+  | done (factors : Array (SparsePolyZp × UInt64))
+  | descend (child : SQFRawState ops) (decreases : sqfStateMeasure child < sqfStateMeasure state)
+      (finish : Array (SparsePolyZp × UInt64) → Array (SparsePolyZp × UInt64))
+
+''' + add_entry_evidence(emit_mirfunc(sqf)) + r'''
+
+def pass8SQFRun (ops : SQFRawOps) (state : SQFRawState ops) : Array (SparsePolyZp × UInt64) :=
+  match pass8SQFStep ops state with
+  | .done factors => factors
+  | .descend child decreases finish => finish (pass8SQFRun ops child)
 termination_by sqfStateMeasure state
-decreasing_by
-  all_goals exact hstep.2
+decreasing_by exact decreases
+
+def __squarefree_Zp_raw_ir_state (ops : SQFRawOps) (state : SQFRawState ops) :
+    RawExec (Array (SparsePolyZp × UInt64)) :=
+  .ok (pass8SQFRun ops state)
 
 def __squarefree_Zp_raw_ir (ops : SQFRawOps) (f : SparsePolyZp)
     (hinitial : ¬f.isEmpty → ops.EntryInvariant f) :

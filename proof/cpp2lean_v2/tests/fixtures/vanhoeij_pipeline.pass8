@@ -1,0 +1,177 @@
+=== __factor_squarefree_primitive_ZZ ===
+partial def __factor_squarefree_primitive_ZZ_upoly_ir (f : SparsePolyZZ) : Array SparsePolyZZ :=
+  let sel_1 : PrimeSelectionResult := (__select_prime_upoly_ir f __g_use_large_prime)
+  if (sel_1.irreducible || ((Array.size sel_1.factors) <= (1 : UInt64))) then
+    #[f]
+  else
+    (__lll_factorize_upoly_ir f sel_1.factors sel_1.prime)
+
+=== __lll_factorize ===
+partial def _loop___lll_factorize_upoly_0_ir (precision_2 : Int32) (f : SparsePolyZZ) (factors : Array SparsePolyZp) (full_precision_1 : Int32) (p : UInt64) : (Int64 × VanHoeijResult) :=
+  let current_1 : (Array SparsePolyZZ × ZZ) := (__hensel_lift_upoly_ir f factors p precision_2)
+  let lifted_2 : Array SparsePolyZZ := (id current_1.fst)
+  let modulus_2 : ZZ := (id current_1.snd)
+  let result_1 : VanHoeijResult := (__vanhoeij_try_recombine f lifted_2 modulus_2)
+  if result_1.complete then
+    ((0 : Int64), result_1)
+  else
+    let precision_3 : Int32 := (__vanhoeij_next_precision precision_2 full_precision_1)
+    _loop___lll_factorize_upoly_0_ir precision_3 f factors full_precision_1 p
+
+partial def __lll_factorize_upoly_ir (f : SparsePolyZZ) (factors : Array SparsePolyZp) (p : UInt64) : Array SparsePolyZZ :=
+  let r_1 : Int32 := (((Array.size factors)).toUInt32.toInt32)
+  let __decomp_1_1 : (Int32 × Int32) := (__heuristic_starting_precision_upoly_ir f r_1 p)
+  let precision_1 : Int32 := __decomp_1_1.fst
+  let full_precision_1 : Int32 := __decomp_1_1.snd
+  let _lifted_1 : Array SparsePolyZZ := (#[])
+  let _modulus_1 : ZZ := ((0 : Int))
+  let __loop_ret___lll_factorize_upoly_0_1 : (Int64 × VanHoeijResult) := (_loop___lll_factorize_upoly_0_ir precision_1 f factors full_precision_1 p)
+  let result_1 : VanHoeijResult := __loop_ret___lll_factorize_upoly_0_1.snd
+  (id result_1.factors)
+
+=== __vanhoeij_next_precision ===
+partial def __vanhoeij_next_precision_ir (precision : Int32) (full_precision : Int32) : Int32 :=
+  let bb_3 := fun precision full_precision =>
+    if (precision > ((2147483647 : Int32) / (2 : Int32))) then
+      (2147483647 : Int32)
+    else
+      (max full_precision (max (1 : Int32) ((2 : Int32) * precision)))
+  if (precision == (2147483647 : Int32)) then
+    let __sideeff_1_0_1 := sorry /- unknown expr: CXXThrowExpr -/
+    bb_3 precision full_precision
+  else
+    bb_3 precision full_precision
+
+=== __vanhoeij_try_recombine ===
+partial def _loop___vanhoeij_try_recombine_upoly_0_ir (i_2 : Int32) (matrix_2 : LLLMatrix) (r_1 : Int32) (scale_1 : ZZ) : (Int64 × LLLMatrix) :=
+  if (i_2 < r_1) then
+    let matrix_3 : LLLMatrix := (Array.set! matrix_2 (((i_2).toInt64.toUInt64)).toNat (Array.set! (matrix_2[((i_2).toInt64.toUInt64).toNat]!) (((i_2).toInt64.toUInt64)).toNat scale_1))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___vanhoeij_try_recombine_upoly_0_ir i_3 matrix_3 r_1 scale_1
+  else
+    ((0 : Int64), matrix_2)
+
+partial def _loop___vanhoeij_try_recombine_upoly_1_ir (target_2 : Int32) (answer_3 : VanHoeijResult) (cld_2 : Array SparsePolyZZ) (f : SparsePolyZZ) (lifted : Array SparsePolyZZ) (m : ZZ) (modulus_1 : ZZ) (r_1 : Int32) (residual_bound_1 : ZZ) (scale_1 : ZZ) (width_1 : Int32) : (Int64 × VanHoeijResult × VanHoeijResult) :=
+  if (target_2 > (0 : Int32)) then
+    let matrix_1 : LLLMatrix := (Array.replicate (((r_1).toInt64.toUInt64)).toNat (Array.replicate ((((r_1).toInt64.toUInt64)).toNat) ((0 : Int32)).toInt))
+    let i_1 : Int32 := (0 : Int32)
+    let __loop_ret___vanhoeij_try_recombine_upoly_0_1 : (Int64 × LLLMatrix) := (_loop___vanhoeij_try_recombine_upoly_0_ir i_1 matrix_1 r_1 scale_1)
+    let matrix_2 : LLLMatrix := __loop_ret___vanhoeij_try_recombine_upoly_0_1.snd
+    let __refret_2_1 : (Int32 × LLLMatrix) := (__build_cld_matrix_ir matrix_2 cld_2 (0 : Int32) target_2 modulus_1)
+    let matrix_4 : LLLMatrix := __refret_2_1.snd
+    let added_1 : Int32 := __refret_2_1.fst
+    let bound_1 : ZZ := ((((r_1).toInt * scale_1) * scale_1) + (((added_1).toInt * residual_bound_1) * residual_bound_1))
+    let transform_1 : LLLMatrix := (LLLMatrix.empty)
+    let norms_1 : Array QQ := (#[])
+    let __refret_3_1 : (Array Nat × LLLMatrix × LLLMatrix × Array QQ) := (__lll_reduce_with_norms matrix_4 transform_1 bound_1 norms_1)
+    let _matrix_5 : LLLMatrix := __refret_3_1.2.1
+    let transform_2 : LLLMatrix := __refret_3_1.2.2.1
+    let norms_2 : Array QQ := __refret_3_1.2.2.2
+    let retained_1 : Array Nat := (__lll_short_span_from_norms norms_2 bound_1)
+    let answer_4 : VanHoeijResult := { answer_3 with cld_columns := added_1 }
+    let answer_5 : VanHoeijResult := { answer_4 with retained_rows := (((Array.size retained_1)).toUInt32.toInt32) }
+    let groups_1 : Array (Array Int32) := (__extract_candidates_ir retained_1 transform_2 r_1)
+    let __refret_4_1 : (Bool × VanHoeijResult) := (__vanhoeij_validate_partition f lifted m groups_1 answer_5)
+    let answer_6 : VanHoeijResult := __refret_4_1.snd
+    if __refret_4_1.fst then
+      ((1 : Int64), answer_6, answer_6)
+    else
+      if (target_2 == width_1) then
+        ((2 : Int64), answer_6, answer_6)
+      else
+        let target_3 : Int32 := (__vanhoeij_next_target target_2 width_1)
+        _loop___vanhoeij_try_recombine_upoly_1_ir target_3 answer_6 cld_2 f lifted m modulus_1 r_1 residual_bound_1 scale_1 width_1
+  else
+    ((0 : Int64), answer_3, answer_3)
+
+partial def __vanhoeij_try_recombine_upoly_ir (f : SparsePolyZZ) (lifted : Array SparsePolyZZ) (m : ZZ) : VanHoeijResult :=
+  let bb_11 := fun answer_7 =>
+    answer_7
+  let r_1 : Int32 := (((Array.size lifted)).toUInt32.toInt32)
+  let scale_1 : ZZ := ((32 : Int32)).toInt
+  let coefficient_bound_1 : ZZ := (__vanhoeij_cld_bound f)
+  let answer_1 : VanHoeijResult := VanHoeijResult.empty
+  let singletons_1 : Array (Array Int32) := (__vanhoeij_singleton_groups r_1)
+  let __refret_0_1 : (Bool × VanHoeijResult) := (__vanhoeij_validate_partition f lifted m singletons_1 answer_1)
+  let answer_2 : VanHoeijResult := __refret_0_1.snd
+  if __refret_0_1.fst then
+    answer_2
+  else
+    let parameters_1 : VanHoeijParameters := VanHoeijParameters.empty
+    let __refret_1_1 : (Bool × VanHoeijParameters) := (__vanhoeij_choose_parameters r_1 coefficient_bound_1 m parameters_1)
+    let parameters_2 : VanHoeijParameters := __refret_1_1.snd
+    if (! __refret_1_1.fst) then
+      answer_2
+    else
+      let divisor_1 : ZZ /- ref residual -/ := parameters_2.divisor
+      let modulus_1 : ZZ /- ref residual -/ := parameters_2.modulus
+      let residual_bound_1 : ZZ /- ref residual -/ := parameters_2.residual_bound
+      let cld_1 : Array SparsePolyZZ := (__cld_polys_ir f lifted m)
+      let cld_2 : Array SparsePolyZZ := (__vanhoeij_truncate_cld cld_1 divisor_1)
+      let width_1 : Int32 := (__vanhoeij_cld_width cld_2)
+      let target_1 : Int32 := (min (2 : Int32) width_1)
+      let __loop_ret___vanhoeij_try_recombine_upoly_1_1 : (Int64 × VanHoeijResult × VanHoeijResult) := (_loop___vanhoeij_try_recombine_upoly_1_ir target_1 answer_2 cld_2 f lifted m modulus_1 r_1 residual_bound_1 scale_1 width_1)
+      let answer_3 : VanHoeijResult := __loop_ret___vanhoeij_try_recombine_upoly_1_1.2.1
+      let answer_6 : VanHoeijResult := __loop_ret___vanhoeij_try_recombine_upoly_1_1.2.2
+      let __loop_ret___vanhoeij_try_recombine_upoly_1__kind_1 : Int64 := __loop_ret___vanhoeij_try_recombine_upoly_1_1.1
+      if (__loop_ret___vanhoeij_try_recombine_upoly_1__kind_1 == (0 : Int64)) then
+        bb_11 answer_3
+      else
+        if (__loop_ret___vanhoeij_try_recombine_upoly_1__kind_1 == (1 : Int64)) then
+          answer_6
+        else
+          bb_11 answer_6
+
+=== __vanhoeij_next_target ===
+partial def __vanhoeij_next_target_ir (target : Int32) (width : Int32) : Int32 :=
+  (if (target > (width / (2 : Int32))) then width else ((2 : Int32) * target))
+
+=== __heuristic_starting_precision ===
+partial def __heuristic_starting_precision_upoly_ir (f : SparsePolyZZ) (r : Int32) (p : UInt64) : (Int32 × Int32) :=
+  let bb_3 := fun B_mig_1 p a_h_1 lc_f_3 =>
+    let target_1 : ZZ := ((((2 : Int32)).toInt * lc_f_3) * B_mig_1)
+    let a_mig_1 : Int32 := (__vanhoeij_full_precision p target_1)
+    (((min a_mig_1 a_h_1), a_mig_1))
+  let logp_1 : Float := (Float.log (Nat.toFloat (UInt64.toNat p)))
+  let min_b_1 : Int32 := (((ZZ.sizeinbase ((p).toNat : Int) (2 : Int32))).toUInt32.toInt32)
+  let a_h_d_1 : Float := (Float.ceil ((((((2.5 : Float) * (Int.toFloat (r))) + (Int.toFloat (min_b_1))) * (Float.log (2.0 : Float))) / logp_1) + ((Float.log (Nat.toFloat (UInt64.toNat (SparsePolyZZ.size_u64 f)))) / ((2.0 : Float) * logp_1))))
+  let a_h_1 : Int32 := (__vanhoeij_clamp_precision a_h_d_1)
+  let B_mig_1 : ZZ := (__mignotte_bound_ir f)
+  let lc_f_1 : ZZ := (SparsePolyZZ.front! f).snd
+  if (lc_f_1 < ((0 : Int32)).toInt) then
+    let lc_f_2 : ZZ := (- lc_f_1)
+    bb_3 B_mig_1 p a_h_1 lc_f_2
+  else
+    bb_3 B_mig_1 p a_h_1 lc_f_1
+
+=== __vanhoeij_full_precision ===
+partial def _loop___vanhoeij_full_precision_0_ir (pa_2 : ZZ) (exponent_2 : Int32) (p : UInt64) (target : ZZ) : (Int64 × Int32) :=
+  let bb_6 := fun pa_2 p exponent_2 target =>
+    let pa_3 : ZZ := (pa_2 * ((p).toNat : Int))
+    let exponent_3 : Int32 := (exponent_2 + (1 : Int32))
+    _loop___vanhoeij_full_precision_0_ir pa_3 exponent_3 p target
+  if (pa_2 <= target) then
+    if (exponent_2 == (2147483647 : Int32)) then
+      let __sideeff_4_0_1 := sorry /- unknown expr: CXXThrowExpr -/
+      bb_6 pa_2 p exponent_2 target
+    else
+      bb_6 pa_2 p exponent_2 target
+  else
+    ((0 : Int64), exponent_2)
+
+partial def __vanhoeij_full_precision_ir (p : UInt64) (target : ZZ) : Int32 :=
+  let exponent_1 : Int32 := (0 : Int32)
+  let pa_1 : ZZ := ((1 : Int32)).toInt
+  let __loop_ret___vanhoeij_full_precision_0_1 : (Int64 × Int32) := (_loop___vanhoeij_full_precision_0_ir pa_1 exponent_1 p target)
+  let exponent_2 : Int32 := __loop_ret___vanhoeij_full_precision_0_1.snd
+  exponent_2
+
+=== __vanhoeij_clamp_precision ===
+partial def __vanhoeij_clamp_precision_ir (value : Float) : Int32 :=
+  if ((isnan value) || (value >= (Int.toFloat ((2147483647 : Int32))))) then
+    (2147483647 : Int32)
+  else
+    if (value <= (1.0 : Float)) then
+      (1 : Int32)
+    else
+      (max (1 : Int32) (Float.toInt32 (value)))

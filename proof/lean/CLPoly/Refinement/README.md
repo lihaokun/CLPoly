@@ -27,13 +27,55 @@ oracle, or L2 fallback is part of the strict proof boundary.
 The main implementation files are organized by responsibility:
 
 - [`SquarefreeZp.lean`](SquarefreeZp.lean): verified raw SQF primitives;
-- [`SquarefreeZpEntry.lean`](SquarefreeZpEntry.lean): the generated SQF entry simulation;
+- [`SquarefreeZpEntry.lean`](SquarefreeZpEntry.lean): equality with `sqfZp` for
+  the Pass 8 entry and Yun bodies, with independently proved recursion evidence;
 - [`DDF.lean`](DDF.lean) and [`EDF.lean`](EDF.lean): modular factor stages;
-- [`SelectPrime.lean`](SelectPrime.lean): concrete candidate pipeline;
-- [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting;
+- [`Pass8SparseDivision.lean`](Pass8SparseDivision.lean): on canonical inputs
+  with a monic divisor the Pass 8 sparse division binding takes its long-division
+  branch, returns the mathematical quotient and remainder, and preserves the
+  canonical quotient and remainder. DDF and EDF share that binding for their
+  split quotients and execute the generated `__upoly_powmod` and `__upoly_mod`
+  on their respective paths. DDF executes the complete Pass 8 entry. Its
+  refinement proves that the generated fallback cannot be reached on valid
+  states and identifies the result with the existing L2 `ddf`.
+- [`DDFMod.lean`](DDFMod.lean): Hensel's five-argument VHC model and the
+  Pass 8 reduction used by DDF return the same canonical remainder on that domain.
+- The EDF entry refines the stateful [`EDFRun`](../Algorithm/EDF.lean), which
+  follows both characteristic branches, rejected samples and the left-to-right
+  RNG transition. Strict lowering starts from the Pass 8 EDF bodies, binds
+  coefficient draws to the supplied `RandomEngine`, and adds loop and recursive
+  descent evidence. `retryLoop_refines_source` checks that finite retry replay
+  takes the generated attempt's continue/break edges and returns its exact
+  advanced state. Finite retry evidence is an input to the strict entry.
+  Verification of MT19937 and its probability distribution is explicitly out
+  of scope: the verification boundary is the abstract bounded draw and its
+  state transition, not termination for every stream.
+- [`SelectPrime.lean`](SelectPrime.lean): the Pass 8 candidate filters, nested
+  factor collection, and search transitions refine the existing selection
+  contract. The search descends by remaining accepted trials and the prime
+  enumeration rank. The Strict enumerator agrees with Pass 8 on successful
+  calls and preserves the C++ exceptions that the legacy pure binding erases;
+- [`Hensel.lean`](Hensel.lean): tree construction and quadratic lifting.
+  [`HenselPass8Pipeline.lean`](HenselPass8Pipeline.lean) links the scoped
+  Pass 8 EEA loop, tree entry and lifting entry to the Strict equations.
+  [`HenselPass8Helpers.lean`](HenselPass8Helpers.lean) proves correspondence
+  for both generated product loops and the full Mignotte bound calculation.
+  The EEA uses the selected five-argument VHC binding, not the generic
+  Corpus EEA fallback. The lifting contract requires a nonnegative precision
+  exponent; the C++ and Strict behaviors for negative exponents differ and
+  are outside it;
 - [`Recombine.lean`](Recombine.lean): shared arithmetic, LLL, and legacy recombination contracts;
 - [`VanHoeijEntryTotal.lean`](VanHoeijEntryTotal.lean) and [`VanHoeijRetryTotal.lean`](VanHoeijRetryTotal.lean): actual certified entry and retry success;
-- [`FactorZp.lean`](FactorZp.lean) and [`VanHoeijFactorZZ.lean`](VanHoeijFactorZZ.lean): current final composition proofs.
+- [`FactorZp.lean`](FactorZp.lean): finite-field composition through the Pass 8
+  entry and its three loops, including the constant branch. The source
+  comparison lambda is used for a checked sorted permutation; the runtime
+  caller cannot substitute an arbitrary sorter. Equal-degree tie order and
+  the concrete RNG implementation are outside the contract;
+- [`VanHoeijFactorZZ.lean`](VanHoeijFactorZZ.lean): integer composition proof.
+  [`VanHoeijPass8Pipeline.lean`](VanHoeijPass8Pipeline.lean) connects the
+  scoped Pass 8 outer, precision, retry, and recombination runs to the
+  existing Strict theorem. The scoped CFG treats the verified arithmetic
+  and LLL operations as explicit primitive call bindings.
 
 ## Trust and acceptance gates
 
@@ -43,6 +85,9 @@ The formal boundary is checked by:
 python3 proof/cpp2lean_v2/tests/check_verified_refinements.py
 python3 proof/cpp2lean_v2/tests/check_strict_refinement_boundary.py
 python3 proof/cpp2lean_v2/tests/check_b2b_strict_runtime_isolation.py
+python3 proof/cpp2lean_v2/tests/build_strict_edf.py --check
+python3 proof/cpp2lean_v2/tests/build_strict_factor_zp.py --check
+python3 proof/cpp2lean_v2/tests/build_strict_select_prime.py --check
 cd proof/lean && lake build
 cd proof/lean && lake env lean CLPoly/Refinement/FinalAxiomAudit.lean
 python3 proof/b2b/runner/runner.py proof/b2b/vectors

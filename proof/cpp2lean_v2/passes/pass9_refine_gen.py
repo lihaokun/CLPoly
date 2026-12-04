@@ -9,6 +9,7 @@ underscores, and wrap the checked strict L1-to-L2 proofs.
 
 from __future__ import annotations
 import sys
+from dataclasses import dataclass
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
@@ -21,6 +22,35 @@ from class_map import REFINEMENT_MAP
 # ============================================================
 
 REFINEMENT_DIR = Path(__file__).resolve().parent.parent.parent / "lean" / "CLPoly" / "Refinement"
+
+
+@dataclass(frozen=True)
+class LoopTermination:
+    measure: str
+    decreasing: str
+    guard: str
+    guard_name: str
+
+
+def strictify_loop(source: str, termination: LoopTermination | None = None) -> str:
+    """Preserve the Pass 8 loop body and add only erased termination evidence."""
+    if termination is None:
+        if not source.startswith("def ") or "\ntermination_by " not in source:
+            raise ValueError("Pass 8 loop needs a termination template")
+        return source
+
+    if not source.startswith("partial def "):
+        raise ValueError("a new termination template requires a partial Pass 8 loop")
+    guard = f"if {termination.guard} then"
+    if source.count(guard) != 1:
+        raise ValueError(f"expected one occurrence of the Pass 8 guard: {guard}")
+    named_guard = f"if {termination.guard_name} : {termination.guard} then"
+    body = source.removeprefix("partial ").replace(guard, named_guard, 1)
+    separator = "" if termination.decreasing.startswith("\n") else " "
+    return (
+        body + f"\ntermination_by {termination.measure}"
+        f"\ndecreasing_by{separator}{termination.decreasing}"
+    )
 
 
 def _emit_verified_contract(info: dict) -> str:
@@ -65,7 +95,7 @@ theorem {theorem_name}
         return f"""/-- Generated public end-to-end contract for the original C++ `__factor_Zp`
 entry.  Its executable side is the source-shaped strict L1 entry, including
 make-monic, SQF, DDF, EDF, multiplicity attachment, RNG threading and the
-`std::sort` permutation boundary. -/
+sorted permutation under the emitted source comparator. -/
 theorem {theorem_name}
     {{State : Type}} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -74,20 +104,17 @@ theorem {theorem_name}
     (providers : StrictDDF.DDFRawProviders this)
     (termination : Generated.StrictEDF.EDFTermination
       (StrictEDF.strictEDFRawOps engine this providers))
-    (sort : StrictFactorZp.SortByDegreeProvider) (initialRng : State)
+    (initialRng : State)
     (f : SparsePolyZp)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hnonempty : 0 < f.size)
-    (hdegreePositive :
-      0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree)
     (hdegreeBound :
       (SparsePolyZp.toPoly this._p.toNat f).natDegree < 2 ^ 62) :
     let ops : Generated.StrictFactorZp.FactorZpRawOps State := {{
       makeMonic := StrictSquarefreeZp.upolyMakeMonicIR this
       squarefree := StrictFactorZp.strictSQFCall this hcfg sqfPhysical
       ddf := StrictFactorZp.strictDDFCall this providers
-      edf := StrictFactorZp.strictEDFCall engine this providers termination
-      sortByDegree := sort.run }}
+      edf := StrictFactorZp.strictEDFCall engine this providers termination }}
     ∃ lc output,
       Generated.StrictFactorZp.__factor_Zp_raw_ir ops initialRng f =
         .ok (lc, output) ∧
@@ -95,9 +122,10 @@ theorem {theorem_name}
         (Zp.toZMod this._p.toNat lc)
         (StrictFactorZp.factorResultToL2 this._p.toNat output) ∧
       (∀ item ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat item.1) := by
+        SparsePolyZp.Canonical this._p.toNat item.1) ∧
+      StrictFactorZp.FactorDegreeOrdered output := by
   exact {proof_theorem} engine this hcfg sqfPhysical providers termination
-    sort initialRng f hcanonical hnonempty hdegreePositive hdegreeBound
+    initialRng f hcanonical hnonempty hdegreeBound
 """
     if contract["kind"] == "strict_factor_zz":
         return f"""/-- Public contract for the new source-shaped
@@ -105,8 +133,8 @@ C++ `__factor_squarefree_primitive_ZZ` model: strict prime selection followed
 by certificate-only van Hoeij retries at increasing Hensel precision, with no
 Zassenhaus fallback. This wrapper states partial correctness (a successful run
 is correct); retry success is proved separately in
-`Refinement.StrictRecombine.concrete_lllFactorize_succeeds`. The outer control
-flow comes from an explicit template; this wrapper is not an AST-equivalence proof. -/
+`Refinement.StrictRecombine.concrete_lllFactorize_succeeds`. The Pass 8-derived outer, retry and recombination runs agree with their
+Strict counterparts under the checked primitive bindings. -/
 theorem {theorem_name}
     {{State : Type}} (engine : Generated.StrictEDF.RandomEngine State)
     (provider : StrictSelectPrime.CandidateRuntimeProvider engine)
@@ -127,10 +155,11 @@ theorem {theorem_name}
     (hdegree : 2 ≤ (SparsePolyZZ.toPoly f).natDegree)
     (hdegree31 : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 31)
     (output : Array SparsePolyZZ)
-    (hrun : StrictRecombine.concreteFactorSquarefree engine provider initialRng useLargePrime f
+    (hrun : VanHoeijPass8Pipeline.concreteFactorSquarefree engine provider initialRng useLargePrime f
       hinitialPrimeCorrect hcanonical hnonempty hdegree hdegree31 = .ok output) :
     FactorZZCorrect (SparsePolyZZ.toPoly f)
       (output.toList.map SparsePolyZZ.toPoly) := by
+  rw [VanHoeijPass8Pipeline.concreteFactorSquarefree_eq] at hrun
   exact {proof_theorem} engine provider initialRng useLargePrime f
     hinitialPrimeCorrect hcanonical hnonempty hdegree hdegree31 hprimitive
       hhenselInvariant output hrun
@@ -167,19 +196,14 @@ The executable side is the strict, well-founded L1 semantics; the result is
 identified with the L2 `ddf` model. -/
 theorem {theorem_name}
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this) (f : SparsePolyZp)
+    (f : SparsePolyZp)
     (hfPrime : f[0]!.2.prime = this._p)
     (hfCanonical : SparsePolyZp.Canonical this._p.toNat f)
     (hfDegree : ∀ term ∈ f.toList, term.1.deg < 2 ^ 62)
     (hfMonic : (SparsePolyZp.toPoly this._p.toNat f).Monic)
     (hfSquarefree : Squarefree (SparsePolyZp.toPoly this._p.toNat f)) :
     ∃ output,
-      Generated.StrictDDF.__ddf_Zp_raw_ir
-          (StrictDDF.strictDDFRawOps this providers
-            (SparsePolyZp.toPoly this._p.toNat f)) f
-          (fun _ => StrictDDF.DDFLoopInvariant.initial this f
-            f[0]!.2.prime hfPrime
-            hfCanonical hfDegree hfMonic hfSquarefree) = .ok output ∧
+      Generated.StrictDDF.__ddf_Zp_raw_ir f = .ok output ∧
       StrictDDF.ddfResultToL2 this._p.toNat output =
         ddf (SparsePolyZp.toPoly this._p.toNat f) ∧
       (∀ item ∈ output.toList,
@@ -187,14 +211,13 @@ theorem {theorem_name}
       (∀ item ∈ output.toList,
         0 < (SparsePolyZp.toPoly this._p.toNat item.1).natDegree) ∧
       ∀ item ∈ output.toList, 0 < item.2.toNat := by
-  exact {proof_theorem} this providers f hfPrime
+  exact {proof_theorem} this f hfPrime
     hfCanonical hfDegree hfMonic hfSquarefree
 """
     if contract["kind"] == "strict_edf_zp":
         return f"""/-- Generated public contract for the original C++ `__edf_Zp` entry.
-The executable side is the strict, well-founded L1 semantics, including its
-exact RNG transition; every newly appended concrete factor satisfies the L2
-`EDFCorrect` specification. -/
+The executable side is the strict, well-founded L1 semantics. The new
+factors and advanced RNG form a stateful L2 run and satisfy `EDFCorrect`. -/
 theorem {theorem_name}
     {{State : Type}} (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -213,8 +236,9 @@ theorem {theorem_name}
       StrictEDF.edfResultToL2 this._p.toNat output =
         StrictEDF.edfResultToL2 this._p.toNat result ++ factors ∧
       EDFCorrect (SparsePolyZp.toPoly this._p.toNat f) d.toNat factors ∧
-      ∀ factor ∈ output.toList,
-        SparsePolyZp.Canonical this._p.toNat factor := by
+      (∀ factor ∈ output.toList, SparsePolyZp.Canonical this._p.toNat factor) ∧
+      EDFRun (StrictEDF.sourceEDFDraw engine this._p) d.toNat
+        (SparsePolyZp.toPoly this._p.toNat f) rng factors rng' := by
   exact {proof_theorem} engine this providers termination result f d rng
     hinvariant hresultCanonical
 """
@@ -230,13 +254,18 @@ theorem {theorem_name}
     (left right : SparsePolyZp)
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
-    (hleftNonempty : 0 < left.size) :
+    (hleftNonempty : 0 < left.size) (hrightNonempty : 0 < right.size) :
     ∃ gcd s t,
+      Generated.Pass8HenselPipeline.eeaInitial left right =
+        .ok (Generated.StrictHensel.henselEEAInitialState this._p left right) ∧
       Generated.StrictHensel.__polynomial_GCD_eea_raw_ir
           (StrictHensel.strictHenselEEARawOps this)
           (StrictHensel.strictHenselEEATermination this)
           (Generated.StrictHensel.henselEEAInitialState this._p left right) =
         .ok (gcd, s, t) ∧
+      HenselPass8Pipeline.EEAFiniteRun (StrictHensel.strictHenselEEARawOps this)
+        (Generated.StrictHensel.henselEEAInitialState this._p left right)
+        (gcd, s, t) ∧
       SparsePolyZp.toPoly this._p.toNat gcd =
         SparsePolyZp.toPoly this._p.toNat s *
             SparsePolyZp.toPoly this._p.toNat left +
@@ -251,8 +280,13 @@ theorem {theorem_name}
         GCDMonoid.gcd
           (SparsePolyZp.toPoly this._p.toNat left)
           (SparsePolyZp.toPoly this._p.toNat right) := by
-  exact {proof_theorem} this hcfg left right
+  obtain ⟨gcd, s, t, hrun, hcorrect⟩ := {proof_theorem} this hcfg left right
     hleftCanonical hrightCanonical hleftNonempty
+  have hinitial := HenselPass8Pipeline.eeaInitial_eq_of_canonical this._p
+    (Nat.Prime.two_le (Fact.out : Nat.Prime this._p.toNat))
+    left right hleftCanonical hleftNonempty hrightNonempty
+  exact ⟨gcd, s, t, hinitial, hrun, (HenselPass8Pipeline.strictEEA_iff_finiteRun
+    _ (StrictHensel.strictHenselEEATermination this) _ _).mp hrun, hcorrect⟩
 """
     if contract["kind"] == "strict_hensel_step":
         return f"""/-- Generated public contract for the original C++ `__hensel_step` entry.
@@ -273,36 +307,40 @@ theorem {theorem_name}
     if contract["kind"] == "strict_hensel_lift_recursive":
         return f"""/-- Generated public contract for the original C++
 `__hensel_lift_recursive` entry.  The executable side performs the exact
-top-down raw tree traversal with structural well-founded recursion; its
-semantic trace proves every concrete node update is a quadratic Hensel step. -/
+Pass 8 traversal from the source index. The finite witness proves descent;
+the semantic trace proves every concrete node update is a quadratic Hensel step. -/
 theorem {theorem_name}
     (tree : Generated.StrictHensel.HenselLiftTree)
-    (nodes : Array HenselNode) (target : SparsePolyZZ) (m : Nat)
+    (nodes : Array HenselNode) (idx : Int32) (target : SparsePolyZZ) (m : Nat)
+    (hroot : idx.toInt = (tree.rootIndex : Int))
     (hinvariant : StrictHensel.HenselLiftRecursiveRefinementInvariant
       StrictHensel.concreteDivmodTermination tree nodes target m) :
     ∃ output,
-      Generated.StrictHensel.__hensel_lift_recursive_raw_ir
+      Generated.StrictHensel.liftRecursiveAt
           (StrictHensel.strictHenselRawOps
             StrictHensel.concreteDivmodTermination)
-          tree nodes target (m : Int) = .ok output ∧
+          tree nodes idx.toInt64.toUInt64.toNat target (m : Int) = .ok output ∧
       StrictHensel.HenselLiftRecursiveCorrect
         StrictHensel.concreteDivmodTermination m tree nodes target output := by
-  exact {proof_theorem} StrictHensel.concreteDivmodTermination tree nodes target m hinvariant
+  exact {proof_theorem} StrictHensel.concreteDivmodTermination tree nodes idx target m
+    hroot hinvariant
 """
     if contract["kind"] == "strict_hensel_extract_factors":
         return f"""/-- Generated public contract for the original C++
 `__hensel_extract_factors` entry.  The executable side performs the exact
-left-before-right traversal of the concrete Hensel tree; its semantic trace
-records precisely which leaf factors are appended to the input array. -/
+left-before-right traversal from the source index and follows the concrete
+node fields. The matching finite tree certifies recursion, and the semantic
+trace records which leaf factors are appended to the input array. -/
 theorem {theorem_name}
     (tree : Generated.StrictHensel.HenselLiftTree)
-    (nodes : Array HenselNode) (factors : Array SparsePolyZZ)
+    (nodes : Array HenselNode) (idx : Int32) (factors : Array SparsePolyZZ)
+    (hroot : idx.toInt = (tree.rootIndex : Int))
     (hinvariant : StrictHensel.HenselExtractInvariant tree nodes) :
     ∃ output,
-      Generated.StrictHensel.__hensel_extract_factors_raw_ir
-          tree nodes factors = .ok output ∧
+      Generated.StrictHensel.extractFactorsAt tree nodes idx.toInt64.toUInt64.toNat
+        factors = .ok output ∧
       StrictHensel.HenselExtractCorrect tree nodes factors output := by
-  exact {proof_theorem} tree nodes factors hinvariant
+  exact {proof_theorem} tree nodes idx factors hroot hinvariant
 """
     if contract["kind"] == "strict_hensel_tree_build":
         return f"""/-- Generated public contract for the original C++
@@ -331,9 +369,10 @@ theorem {theorem_name}
       0 factors.size < 2 ^ 31) :
     let tree := StrictHensel.henselTreeBuildTopology 0 factors.size 0
     ∃ output,
-      Generated.StrictHensel.__hensel_tree_build_raw_ir
-          (StrictHensel.strictHenselTreeBuildRawOps this mulProvider)
-          factors this._p = .ok output ∧
+      Generated.Pass8HenselPipeline.treeRoot factors
+          (Generated.Pass8HenselPipeline.treeRun
+            (StrictHensel.strictHenselTreeBuildRawOps this mulProvider) factors) =
+        .ok output ∧
       ∃ hroot : 0 < output.size,
       output.size = tree.nodeCount ∧ tree.rootIndex = 0 ∧
       StrictHensel.liftChildMatches (getElem output 0 hroot).left
@@ -347,13 +386,15 @@ theorem {theorem_name}
         0 factors.size (getElem output 0 hroot) ∧
       StrictHensel.HenselArrayCanonical output ∧
       StrictHensel.HenselArrayHOneHead output := by
+  simp only [← HenselPass8Pipeline.strictTreeRoot_eq_source
+    (StrictHensel.strictHenselTreeBuildRawOps this mulProvider) factors this._p]
   exact {proof_theorem} this hcfg mulProvider factors hfactors
     hfactorsNonempty hfactorsMonicAfterZero hpairwise htwo hfactorFits
       hfitsInt32
 """
     if contract["kind"] == "strict_hensel_lift_upoly":
         return f"""/-- Generated public contract for the original C++
-`__hensel_lift_upoly` entry.  The strict generated L1 program executes target
+`__hensel_lift` entry. The source-derived L1 program executes target
 selection, coefficient adjustment, tree construction, quadratic lifting,
 leaf extraction, and normalization; the L2 trace records every actual stage
 result without an oracle, fallback, or fuel parameter. -/
@@ -367,7 +408,7 @@ theorem {theorem_name}
     (hfactorCount : 2 ≤ factors.size)
     (hfactorFits : factors.size < 2 ^ 31) :
     ∃ output,
-      Generated.StrictHensel.__hensel_lift_upoly_raw_ir
+      Generated.Pass8HenselPipeline.liftBody
           (StrictHensel.strictHenselRawOps
             StrictHensel.concreteDivmodTermination)
           (StrictHensel.strictHenselTreeBuildRawOps this mulProvider)
@@ -377,6 +418,8 @@ theorem {theorem_name}
       StrictHensel.HenselLiftEntryCorrect
         StrictHensel.concreteDivmodTermination f factors this._p aTarget
         output := by
+  rw [← HenselPass8Pipeline.strictLift_eq_source _ _ _ _ _ _ _
+    hinvariant.sourceLeading hinvariant.exponent]
   exact {proof_theorem} this hcfg
     StrictHensel.concreteDivmodTermination mulProvider f factors aTarget
       hinvariant hfactorCount hfactorFits
@@ -449,7 +492,7 @@ def main():
     from pass3_lambda_lift import lambda_lift_pass
     from pass3b_lambda_ref_elim import lambda_ref_elim_pass
     from pass4_iter_recognize import iter_recognize_pass
-    from pass5_operator_resolve import operator_resolve_pass
+    from pass5_operator_resolve import EDFRNG_DRAW, operator_resolve_pass
     from pass6_ssa_build import ssa_build_pass
     from pass7_loop_lower import loop_lower_pass
 
@@ -468,7 +511,7 @@ def main():
                 ref_elim_pass(parse_pass(ast)))))
             h3 = iter_recognize_pass(h)
             h4, _ = operator_resolve_pass(h3)
-            h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance"})
+            h4 = callsite_ref_elim_pass(h4, callee_filter={"Rng.next_advance", EDFRNG_DRAW})
             mir0 = ssa_build_pass(h4)
             mir1 = loop_lower_pass(mir0)
             mirs.append(mir1)

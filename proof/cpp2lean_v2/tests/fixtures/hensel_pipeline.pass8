@@ -1,0 +1,359 @@
+=== polynomial_GCD ===
+partial def _loop_polynomial_GCD_0_ir (r2_2 : SparsePolyZp) (q_2 : SparsePolyZp) (t1_2 : SparsePolyZp) (t0_2 : SparsePolyZp) (s1_2 : SparsePolyZp) (s0_2 : SparsePolyZp) (r1_2 : SparsePolyZp) (r0_2 : SparsePolyZp) : (Int64 × SparsePolyZp × SparsePolyZp × SparsePolyZp) :=
+  if (! (Array.isEmpty r1_2)) then
+    let __refret_0_1 : (SparsePolyZp × SparsePolyZp) := (pair_vec_div5 q_2 r2_2 r0_2 r1_2 (SparsePolyZp.comp r0_2))
+    let q_3 : SparsePolyZp := __refret_0_1.fst
+    let r2_3 : SparsePolyZp := __refret_0_1.snd
+    let tmp_2 : SparsePolyZp := (q_3 * s1_2)
+    let s2_1 : SparsePolyZp := (s0_2 - tmp_2)
+    let s2_2 : SparsePolyZp := (SparsePolyZp.normalization s2_1)
+    let tmp_3 : SparsePolyZp := (q_3 * t1_2)
+    let t2_1 : SparsePolyZp := (t0_2 - tmp_3)
+    let t2_2 : SparsePolyZp := (SparsePolyZp.normalization t2_1)
+    let r0_3 : SparsePolyZp := (id r1_2)
+    let r1_3 : SparsePolyZp := (id r2_3)
+    let s0_3 : SparsePolyZp := (id s1_2)
+    let s1_3 : SparsePolyZp := (id s2_2)
+    let t0_3 : SparsePolyZp := (id t1_2)
+    let t1_3 : SparsePolyZp := (id t2_2)
+    _loop_polynomial_GCD_0_ir r2_3 q_3 t1_3 t0_3 s1_3 s0_3 r1_3 r0_3
+  else
+    ((0 : Int64), r0_2, s0_2, t0_2)
+
+def _loop_polynomial_GCD_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : SparsePolyZp) (c_inv_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let term_1 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let term_2 : (UMonomial × Zp) := { term_1 with snd := (term_1.snd * c_inv_1) }
+    let __rangefor_cont_0_3 : SparsePolyZp := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 term_2)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop_polynomial_GCD_1_ir __rangefor_idx_0_3 __rangefor_cont_0_3 c_inv_1
+  else
+    ((0 : Int64), __rangefor_cont_0_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+
+def _loop_polynomial_GCD_2_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : SparsePolyZp) (c_inv_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let term_3 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let term_4 : (UMonomial × Zp) := { term_3 with snd := (term_3.snd * c_inv_1) }
+    let __rangefor_cont_1_3 : SparsePolyZp := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 term_4)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop_polynomial_GCD_2_ir __rangefor_idx_1_3 __rangefor_cont_1_3 c_inv_1
+  else
+    ((0 : Int64), __rangefor_cont_1_2)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
+def _loop_polynomial_GCD_3_ir (__rangefor_idx_2_2 : Nat) (__rangefor_cont_2_2 : SparsePolyZp) (c_inv_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_2_2 < (Array.size __rangefor_cont_2_2)) then
+    let term_5 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_2_2[(__rangefor_idx_2_2)]!)
+    let term_6 : (UMonomial × Zp) := { term_5 with snd := (term_5.snd * c_inv_1) }
+    let __rangefor_cont_2_3 : SparsePolyZp := (Array.set! __rangefor_cont_2_2 __rangefor_idx_2_2 term_6)
+    let __rangefor_idx_2_3 : Nat := (__rangefor_idx_2_2 + (1 : Nat))
+    _loop_polynomial_GCD_3_ir __rangefor_idx_2_3 __rangefor_cont_2_3 c_inv_1
+  else
+    ((0 : Int64), __rangefor_cont_2_2)
+termination_by Array.size __rangefor_cont_2_2 - __rangefor_idx_2_2
+
+def polynomial_GCD_ir (F : SparsePolyZp) (G : SparsePolyZp) (_s : SparsePolyZp) (_t : SparsePolyZp) : (SparsePolyZp × SparsePolyZp × SparsePolyZp) :=
+  let p_1 : UInt64 := (SparsePolyZp.front! F).snd.prime
+  let one_1 : Zp := (Zp.ofInt ((1 : Int32)).toInt p_1)
+  let r0_1 : SparsePolyZp := F
+  let r1_1 : SparsePolyZp := G
+  let s0_1 : SparsePolyZp := ((#[(Prod.mk (UMonomial.mk (0 : Int64)) one_1)] : SparsePolyZp))
+  let s1_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let t0_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let t1_1 : SparsePolyZp := ((#[(Prod.mk (UMonomial.mk (0 : Int64)) one_1)] : SparsePolyZp))
+  let q_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let r2_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let _tmp_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let __loop_ret_polynomial_GCD_0_1 : (Int64 × SparsePolyZp × SparsePolyZp × SparsePolyZp) := (_loop_polynomial_GCD_0_ir r2_1 q_1 t1_1 t0_1 s1_1 s0_1 r1_1 r0_1)
+  let r0_2 : SparsePolyZp := __loop_ret_polynomial_GCD_0_1.2.1
+  let s0_2 : SparsePolyZp := __loop_ret_polynomial_GCD_0_1.2.2.1
+  let t0_2 : SparsePolyZp := __loop_ret_polynomial_GCD_0_1.2.2.2
+  let c_inv_1 : Zp := (Zp.inv ((SparsePolyZp.front! r0_2).snd))
+  let __rangefor_cont_0_1 : SparsePolyZp := r0_2
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret_polynomial_GCD_1_1 : (Int64 × SparsePolyZp) := (_loop_polynomial_GCD_1_ir __rangefor_idx_0_1 __rangefor_cont_0_1 c_inv_1)
+  let __rangefor_cont_0_2 : SparsePolyZp := __loop_ret_polynomial_GCD_1_1.snd
+  let r0_4 : SparsePolyZp := __rangefor_cont_0_2
+  let r0_5 : SparsePolyZp := (SparsePolyZp.normalization r0_4)
+  let __rangefor_cont_1_1 : SparsePolyZp := s0_2
+  let __rangefor_idx_1_1 : Nat := (0 : Nat)
+  let __loop_ret_polynomial_GCD_2_1 : (Int64 × SparsePolyZp) := (_loop_polynomial_GCD_2_ir __rangefor_idx_1_1 __rangefor_cont_1_1 c_inv_1)
+  let __rangefor_cont_1_2 : SparsePolyZp := __loop_ret_polynomial_GCD_2_1.snd
+  let s0_4 : SparsePolyZp := __rangefor_cont_1_2
+  let s0_5 : SparsePolyZp := (SparsePolyZp.normalization s0_4)
+  let __rangefor_cont_2_1 : SparsePolyZp := t0_2
+  let __rangefor_idx_2_1 : Nat := (0 : Nat)
+  let __loop_ret_polynomial_GCD_3_1 : (Int64 × SparsePolyZp) := (_loop_polynomial_GCD_3_ir __rangefor_idx_2_1 __rangefor_cont_2_1 c_inv_1)
+  let __rangefor_cont_2_2 : SparsePolyZp := __loop_ret_polynomial_GCD_3_1.snd
+  let t0_4 : SparsePolyZp := __rangefor_cont_2_2
+  let t0_5 : SparsePolyZp := (SparsePolyZp.normalization t0_4)
+  let s_1 : SparsePolyZp := (id s0_5)
+  let t_1 : SparsePolyZp := (id t0_5)
+  (r0_5, s_1, t_1)
+
+=== __hensel_tree_build_recursive ===
+partial def _loop___hensel_tree_build_recursive_0_ir (i_2 : Int32) (g_zp_2 : SparsePolyZp) (factors : Array SparsePolyZp) (mid_1 : Int32) : (Int64 × SparsePolyZp) :=
+  if (i_2 < mid_1) then
+    let g_zp_3 : SparsePolyZp := (g_zp_2 * (factors[((i_2).toInt64.toUInt64).toNat]!))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___hensel_tree_build_recursive_0_ir i_3 g_zp_3 factors mid_1
+  else
+    ((0 : Int64), g_zp_2)
+
+partial def _loop___hensel_tree_build_recursive_1_ir (h_zp_2 : SparsePolyZp) (i_5 : Int32) («end» : Int32) (factors : Array SparsePolyZp) : (Int64 × SparsePolyZp) :=
+  if (i_5 < «end») then
+    let h_zp_3 : SparsePolyZp := (h_zp_2 * (factors[((i_5).toInt64.toUInt64).toNat]!))
+    let i_6 : Int32 := (i_5 + (1 : Int32))
+    _loop___hensel_tree_build_recursive_1_ir h_zp_3 i_6 «end» factors
+  else
+    ((0 : Int64), h_zp_2)
+
+partial def __hensel_tree_build_recursive_ir (nodes : Array HenselNode) (factors : Array SparsePolyZp) (p : UInt64) (start : Int32) («end» : Int32) (parent_idx : Int32) : Array HenselNode :=
+  let bb_14 := fun nodes_16 =>
+    nodes_16
+  let bb_11 := fun «end» mid_1 parent_idx factors p nodes_11 =>
+    if ((«end» - mid_1) >= (2 : Int32)) then
+      let right_idx_1 : Int32 := (((Array.size nodes_11)).toUInt32.toInt32)
+      let nodes_12 : Array HenselNode := (Array.push nodes_11 (HenselNode.mk (0) (0) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (0) (0)))
+      let nodes_13 : Array HenselNode := (Array.set! nodes_12 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_12[((parent_idx).toInt64.toUInt64).toNat]!) with right := right_idx_1 }))
+      let nodes_14 : Array HenselNode := (__hensel_tree_build_recursive_ir nodes_13 factors p mid_1 «end» right_idx_1)
+      bb_14 nodes_14
+    else
+      let nodes_15 : Array HenselNode := (Array.set! nodes_11 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_11[((parent_idx).toInt64.toUInt64).toNat]!) with right := (- (1 : Int32)) }))
+      bb_14 nodes_15
+  let mid_1 : Int32 := (start + ((«end» - start) / (2 : Int32)))
+  let g_zp_1 : SparsePolyZp := (factors[((start).toInt64.toUInt64).toNat]!)
+  let i_1 : Int32 := (start + (1 : Int32))
+  let __loop_ret___hensel_tree_build_recursive_0_1 : (Int64 × SparsePolyZp) := (_loop___hensel_tree_build_recursive_0_ir i_1 g_zp_1 factors mid_1)
+  let g_zp_2 : SparsePolyZp := __loop_ret___hensel_tree_build_recursive_0_1.snd
+  let h_zp_1 : SparsePolyZp := (factors[((mid_1).toInt64.toUInt64).toNat]!)
+  let i_4 : Int32 := (mid_1 + (1 : Int32))
+  let __loop_ret___hensel_tree_build_recursive_1_1 : (Int64 × SparsePolyZp) := (_loop___hensel_tree_build_recursive_1_ir h_zp_1 i_4 «end» factors)
+  let h_zp_2 : SparsePolyZp := __loop_ret___hensel_tree_build_recursive_1_1.snd
+  let s_zp_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let t_zp_1 : SparsePolyZp := (SparsePolyZp.empty)
+  let __refret_0_1 : (SparsePolyZp × SparsePolyZp × SparsePolyZp) := (polynomial_GCD_eea g_zp_2 h_zp_2 s_zp_1 t_zp_1)
+  let s_zp_2 : SparsePolyZp := __refret_0_1.2.1
+  let t_zp_2 : SparsePolyZp := __refret_0_1.2.2
+  let nodes_1 : Array HenselNode := (Array.set! nodes (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes[((parent_idx).toInt64.toUInt64).toNat]!) with g := (poly_convert g_zp_2 (nodes[((parent_idx).toInt64.toUInt64).toNat]!).g) }))
+  let nodes_2 : Array HenselNode := (Array.set! nodes_1 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_1[((parent_idx).toInt64.toUInt64).toNat]!) with h := (poly_convert h_zp_2 (nodes_1[((parent_idx).toInt64.toUInt64).toNat]!).h) }))
+  let nodes_3 : Array HenselNode := (Array.set! nodes_2 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_2[((parent_idx).toInt64.toUInt64).toNat]!) with s := (poly_convert s_zp_2 (nodes_2[((parent_idx).toInt64.toUInt64).toNat]!).s) }))
+  let nodes_4 : Array HenselNode := (Array.set! nodes_3 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_3[((parent_idx).toInt64.toUInt64).toNat]!) with t := (poly_convert t_zp_2 (nodes_3[((parent_idx).toInt64.toUInt64).toNat]!).t) }))
+  let nodes_5 : Array HenselNode := (Array.set! nodes_4 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_4[((parent_idx).toInt64.toUInt64).toNat]!) with leaf_start := start }))
+  let nodes_6 : Array HenselNode := (Array.set! nodes_5 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_5[((parent_idx).toInt64.toUInt64).toNat]!) with leaf_end := «end» }))
+  if ((mid_1 - start) >= (2 : Int32)) then
+    let left_idx_1 : Int32 := (((Array.size nodes_6)).toUInt32.toInt32)
+    let nodes_7 : Array HenselNode := (Array.push nodes_6 (HenselNode.mk (0) (0) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (0) (0)))
+    let nodes_8 : Array HenselNode := (Array.set! nodes_7 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_7[((parent_idx).toInt64.toUInt64).toNat]!) with left := left_idx_1 }))
+    let nodes_9 : Array HenselNode := (__hensel_tree_build_recursive_ir nodes_8 factors p start mid_1 left_idx_1)
+    bb_11 «end» mid_1 parent_idx factors p nodes_9
+  else
+    let nodes_10 : Array HenselNode := (Array.set! nodes_6 (((parent_idx).toInt64.toUInt64)).toNat ({ (nodes_6[((parent_idx).toInt64.toUInt64).toNat]!) with left := (- (1 : Int32)) }))
+    bb_11 «end» mid_1 parent_idx factors p nodes_10
+
+=== __hensel_tree_build ===
+partial def __hensel_tree_build_ir (factors : Array SparsePolyZp) (p : UInt64) : Array HenselNode :=
+  let bb_3 := fun factors p =>
+    let nodes_1 : Array HenselNode := (#[])
+    let nodes_2 : Array HenselNode := (Array.push nodes_1 (HenselNode.mk (0) (0) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (SparsePolyZZ.empty) (0) (0)))
+    let nodes_3 : Array HenselNode := (__hensel_tree_build_recursive_ir nodes_2 factors p (0 : Int32) (((Array.size factors)).toUInt32.toInt32) (0 : Int32))
+    nodes_3
+  if (! (__hensel_factor_count_fits (Array.size factors))) then
+    let __sideeff_1_0_1 := sorry /- unknown expr: CXXThrowExpr -/
+    bb_3 factors p
+  else
+    bb_3 factors p
+
+=== __hensel_lift ===
+partial def _loop___hensel_lift_upoly_0_ir (i_2 : Int32) (target_4 : ZZ) (a_target : Int32) (p : UInt64) : (Int64 × ZZ) :=
+  if (i_2 < a_target) then
+    let target_5 : ZZ := (target_4 * ((p).toNat : Int))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___hensel_lift_upoly_0_ir i_3 target_5 a_target p
+  else
+    ((0 : Int64), target_4)
+
+def _loop___hensel_lift_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : SparsePolyZp) (lc_mod_p_1 : Zp) : (Int64 × SparsePolyZp) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let term_1 : (UMonomial × Zp) /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let term_2 : (UMonomial × Zp) := { term_1 with snd := (term_1.snd * lc_mod_p_1) }
+    let __rangefor_cont_0_3 : SparsePolyZp := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 term_2)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___hensel_lift_upoly_1_ir __rangefor_idx_0_3 __rangefor_cont_0_3 lc_mod_p_1
+  else
+    ((0 : Int64), __rangefor_cont_0_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+
+partial def _loop___hensel_lift_upoly_2_ir (m_2 : ZZ) (nodes_2 : Array HenselNode) (f : SparsePolyZZ) (target_7 : ZZ) : (Int64 × ZZ × Array HenselNode) :=
+  if (m_2 <= target_7) then
+    let nodes_3 : Array HenselNode := (__hensel_lift_recursive_upoly_ir nodes_2 (0 : Int32) f m_2)
+    let m_3 : ZZ := (m_2 * m_2)
+    _loop___hensel_lift_upoly_2_ir m_3 nodes_3 f target_7
+  else
+    ((0 : Int64), m_2, nodes_2)
+
+def _loop___hensel_lift_upoly_3_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : SparsePolyZZ) (lc_inv_2 : ZZ) : (Int64 × SparsePolyZZ) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let term_3 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let term_4 : (UMonomial × ZZ) := { term_3 with snd := (term_3.snd * lc_inv_2) }
+    let __rangefor_cont_1_3 : SparsePolyZZ := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 term_4)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___hensel_lift_upoly_3_ir __rangefor_idx_1_3 __rangefor_cont_1_3 lc_inv_2
+  else
+    ((0 : Int64), __rangefor_cont_1_2)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
+partial def __hensel_lift_upoly_ir (f : SparsePolyZZ) (factors : Array SparsePolyZp) (p : UInt64) (a_target : Int32) : (Array SparsePolyZZ × ZZ) :=
+  let bb_23 := fun m_2 result_5 =>
+    (((id result_5), (id m_2)))
+  let bb_6 := fun factors f p target_7 =>
+    let factors_adj_1 : Array SparsePolyZp := factors
+    let lc_mod_p_1 : Zp := (Zp.ofInt ((SparsePolyZZ.front! f).snd).toInt p)
+    let __rangefor_cont_0_1 : SparsePolyZp := (factors_adj_1[(0 : UInt64).toNat]!)
+    let __rangefor_idx_0_1 : Nat := (0 : Nat)
+    let __loop_ret___hensel_lift_upoly_1_1 : (Int64 × SparsePolyZp) := (_loop___hensel_lift_upoly_1_ir __rangefor_idx_0_1 __rangefor_cont_0_1 lc_mod_p_1)
+    let __rangefor_cont_0_2 : SparsePolyZp := __loop_ret___hensel_lift_upoly_1_1.snd
+    let factors_adj_2 : Array SparsePolyZp := (Array.set! factors_adj_1 (0 : Nat) __rangefor_cont_0_2)
+    let factors_adj_3 : Array SparsePolyZp := (Array.set! factors_adj_2 (0 : Nat) (SparsePolyZp.normalization (factors_adj_2[(0 : UInt64).toNat]!)))
+    let nodes_1 : Array HenselNode := (__hensel_tree_build_ir factors_adj_3 p)
+    let m_1 : ZZ := ((p).toNat : Int)
+    let __loop_ret___hensel_lift_upoly_2_1 : (Int64 × ZZ × Array HenselNode) := (_loop___hensel_lift_upoly_2_ir m_1 nodes_1 f target_7)
+    let m_2 : ZZ := __loop_ret___hensel_lift_upoly_2_1.2.1
+    let nodes_2 : Array HenselNode := __loop_ret___hensel_lift_upoly_2_1.2.2
+    let result_1 : Array SparsePolyZZ := (#[])
+    let result_2 : Array SparsePolyZZ := (__hensel_extract_factors_upoly_ir nodes_2 (0 : Int32) result_1)
+    if ((! (Array.isEmpty result_2)) && ((SparsePolyZZ.front! (result_2[(0 : UInt64).toNat]!)).snd != ((1 : Int32)).toInt)) then
+      let lc_inv_1 : ZZ := ((0 : Int))
+      let __refret_0_1 : (Bool × ZZ) := (ZZ.invert lc_inv_1 ((SparsePolyZZ.front! (result_2[(0 : UInt64).toNat]!)).snd) m_2)
+      let lc_inv_2 : ZZ := __refret_0_1.snd
+      let ok_1 : Bool := __refret_0_1.fst
+      let __rangefor_cont_1_1 : SparsePolyZZ := (result_2[(0 : UInt64).toNat]!)
+      let __rangefor_idx_1_1 : Nat := (0 : Nat)
+      let __loop_ret___hensel_lift_upoly_3_1 : (Int64 × SparsePolyZZ) := (_loop___hensel_lift_upoly_3_ir __rangefor_idx_1_1 __rangefor_cont_1_1 lc_inv_2)
+      let __rangefor_cont_1_2 : SparsePolyZZ := __loop_ret___hensel_lift_upoly_3_1.snd
+      let result_3 : Array SparsePolyZZ := (Array.set! result_2 (0 : Nat) __rangefor_cont_1_2)
+      let result_4 : Array SparsePolyZZ := (Array.set! result_3 (0 : Nat) (__upoly_mod_coeff_upoly_ir (result_3[(0 : UInt64).toNat]!) m_2))
+      bb_23 m_2 result_4
+    else
+      bb_23 m_2 result_2
+  let bb_9 := fun B_1 factors f p lc_f_3 =>
+    let target_2 : ZZ := ((((2 : Int32)).toInt * lc_f_3) * B_1)
+    bb_6 factors f p target_2
+  let bb_3 := fun a_target f factors p =>
+    let _target_1 : ZZ := ((0 : Int))
+    if (a_target == (0 : Int32)) then
+      let B_1 : ZZ := (__mignotte_bound_upoly_ir f)
+      let lc_f_1 : ZZ := (SparsePolyZZ.front! f).snd
+      if (lc_f_1 < ((0 : Int32)).toInt) then
+        let lc_f_2 : ZZ := (- lc_f_1)
+        bb_9 B_1 factors f p lc_f_2
+      else
+        bb_9 B_1 factors f p lc_f_1
+    else
+      let target_3 : ZZ := ((1 : Int32)).toInt
+      let i_1 : Int32 := (0 : Int32)
+      let __loop_ret___hensel_lift_upoly_0_1 : (Int64 × ZZ) := (_loop___hensel_lift_upoly_0_ir i_1 target_3 a_target p)
+      let target_4 : ZZ := __loop_ret___hensel_lift_upoly_0_1.snd
+      let target_6 : ZZ := (target_4 - ((1 : Int32)).toInt)
+      bb_6 factors f p target_6
+  if (! (__hensel_factor_count_fits (Array.size factors))) then
+    let __sideeff_1_0_1 := sorry /- unknown expr: CXXThrowExpr -/
+    bb_3 a_target f factors p
+  else
+    bb_3 a_target f factors p
+
+=== __hensel_factor_count_fits ===
+partial def __hensel_factor_count_fits_ir (factor_count : Nat) : Bool :=
+  (factor_count <= (((2147483647 : Int32)).toNatClampNeg))
+
+=== __mignotte_bound ===
+partial def __mignotte_bound_upoly_ir (f : SparsePolyZZ) : ZZ :=
+  let n_1 : Int64 := (get_deg f)
+  let binom_1 : ZZ := (__binomial_ir n_1 (n_1 / (2 : Int64)))
+  let norm_sq_1 : ZZ := (__upoly_norm_l2_sq_upoly_ir f)
+  let norm_1 : ZZ := (__isqrt_ceil_ir norm_sq_1)
+  (binom_1 * norm_1)
+
+=== __binomial ===
+partial def _loop___binomial_0_ir (i_2 : Int64) (result_2 : ZZ) (k_2 : Int64) (n : Int64) : (Int64 × ZZ) :=
+  if (i_2 < k_2) then
+    let result_3 : ZZ := (result_2 * ((n - i_2)).toInt)
+    let result_4 : ZZ := (result_3 / ((i_2 + (1 : Int64))).toInt)
+    let i_3 : Int64 := (i_2 + (1 : Int64))
+    _loop___binomial_0_ir i_3 result_4 k_2 n
+  else
+    ((0 : Int64), result_2)
+
+partial def __binomial_ir (n : Int64) (k : Int64) : ZZ :=
+  let bb_11 := fun n k_2 =>
+    let result_1 : ZZ := ((1 : Int32)).toInt
+    let i_1 : Int64 := (0 : Int64)
+    let __loop_ret___binomial_0_1 : (Int64 × ZZ) := (_loop___binomial_0_ir i_1 result_1 k_2 n)
+    let result_2 : ZZ := __loop_ret___binomial_0_1.snd
+    result_2
+  if ((k < (0 : Int64)) || (k > n)) then
+    ((0 : Int32)).toInt
+  else
+    if ((k == (0 : Int64)) || (k == n)) then
+      ((1 : Int32)).toInt
+    else
+      if (k > (n - k)) then
+        let k_1 : Int64 := (n - k)
+        bb_11 n k_1
+      else
+        bb_11 n k
+
+=== __isqrt_ceil ===
+partial def _loop___isqrt_ceil_0_ir (x_3 : ZZ) (n : ZZ) : (Int64 × ZZ) :=
+  if true then
+    let x1_1 : ZZ := ((x_3 + (n / x_3)) / ((2 : Int32)).toInt)
+    if (x1_1 >= x_3) then
+      ((1 : Int64), x_3)
+    else
+      let x_4 : ZZ := x1_1
+      _loop___isqrt_ceil_0_ir x_4 n
+  else
+    ((0 : Int64), x_3)
+
+partial def __isqrt_ceil_ir (n : ZZ) : ZZ :=
+  let bb_14 := fun x_6 =>
+    x_6
+  let bb_7 := fun x_3 n =>
+    if ((x_3 * x_3) < n) then
+      let x_5 : ZZ := (x_3 + ((1 : Int32)).toInt)
+      bb_14 x_5
+    else
+      bb_14 x_3
+  if (n <= ((0 : Int32)).toInt) then
+    ((0 : Int32)).toInt
+  else
+    let bits_1 : Nat := (ZZ.sizeinbase n (2 : Int32))
+    let x_1 : ZZ := ((1 : Int32)).toInt
+    let x_2 : ZZ := (x_1 <<< ((bits_1 + (1 : Nat)) / (2 : Nat)))
+    let __loop_ret___isqrt_ceil_0_1 : (Int64 × ZZ) := (_loop___isqrt_ceil_0_ir x_2 n)
+    let x_3 : ZZ := __loop_ret___isqrt_ceil_0_1.snd
+    let __loop_ret___isqrt_ceil_0__kind_1 : Int64 := __loop_ret___isqrt_ceil_0_1.fst
+    if (__loop_ret___isqrt_ceil_0__kind_1 == (0 : Int64)) then
+      bb_7 x_3 n
+    else
+      bb_7 x_3 n
+
+=== __upoly_norm_l2_sq ===
+def _loop___upoly_norm_l2_sq_upoly_0_ir (__rangefor_idx_0_2 : Nat) (s_2 : ZZ) (__rangefor_cont_0_1 : SparsePolyZZ) : (Int64 × ZZ) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let term_1 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    let s_3 : ZZ := (s_2 + (term_1.snd * term_1.snd))
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___upoly_norm_l2_sq_upoly_0_ir __rangefor_idx_0_3 s_3 __rangefor_cont_0_1
+  else
+    ((0 : Int64), s_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+partial def __upoly_norm_l2_sq_upoly_ir (f : SparsePolyZZ) : ZZ :=
+  let s_1 : ZZ := ((0 : Int32)).toInt
+  let __rangefor_cont_0_1 : SparsePolyZZ := f
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___upoly_norm_l2_sq_upoly_0_1 : (Int64 × ZZ) := (_loop___upoly_norm_l2_sq_upoly_0_ir __rangefor_idx_0_1 s_1 __rangefor_cont_0_1)
+  let s_2 : ZZ := __loop_ret___upoly_norm_l2_sq_upoly_0_1.snd
+  s_2

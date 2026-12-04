@@ -639,6 +639,19 @@ def parse_expr(node: Any) -> ExprIR:
                 return Call(callee=f"{ty.name}.empty", args=[], ty=ty)
             if len(children) == 1 and (" &&" in ctor_type or " &" in ctor_type):
                 return parse_expr(children[0])
+        # Clang may spell a vector initializer-list element as `const value_type`.
+        # A basic_polynomial copy preserves both its terms and its comparator.
+        if len(children) == 1 and ctor_type.startswith("void (const "):
+            target_type = (t_node.get("desugaredQualType") or qt).removeprefix("const ")
+            if target_type.removeprefix("clpoly::").startswith("basic_polynomial<"):
+                operand = children[0].get("type", {})
+                operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+                copy_parameter = ctor_type.removeprefix("void (const ").split(")", 1)[0]
+                qualified_copy = f"{target_type} &"
+                unqualified_copy = qualified_copy.removeprefix("clpoly::")
+                if (operand_type.removeprefix("const ") == target_type
+                        and copy_parameter in (qualified_copy, unqualified_copy)):
+                    return parse_expr(children[0])
         # A const-reference vector copy preserves the contents in the value
         # model. Clang's constructor signature separates it from vector(n).
         if isinstance(ty, ArrayType) and len(children) == 1:

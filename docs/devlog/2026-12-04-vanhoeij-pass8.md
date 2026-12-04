@@ -32,3 +32,10 @@ the singleton return. The public Lean refinement and L1 pipeline built
 against the new source-derived entry.
 The full kernel axiom audit checked 366 theorems and found only the
 standard Lean/Mathlib axioms.
+
+On a fresh checkout, Apple Clang represented the singleton vector return
+as an explicit polynomial copy into a `const value_type` element.
+Pass 1 now recognizes that copy from the desugared AST types and the
+constructor signature; other constructors still use the existing path.
+The polynomial's terms and comparator are unchanged by the C++ copy,
+and the accepted Pass 8 snapshot and Lean proof are unchanged.

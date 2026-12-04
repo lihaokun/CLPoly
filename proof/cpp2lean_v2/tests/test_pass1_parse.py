@@ -331,6 +331,26 @@ def test_vector_copy_constructor_keeps_elements():
     assert isinstance(parse_expr(count_ctor), Call)
 
 
+def test_polynomial_copy_in_initializer_list_preserves_element():
+    polynomial = "clpoly::basic_polynomial<clpoly::umonomial, clpoly::ZZ, clpoly::uless>"
+    source = {
+        "kind": "DeclRefExpr",
+        "type": {"qualType": "const upolynomial_<ZZ>", "desugaredQualType": f"const {polynomial}"},
+        "referencedDecl": {"name": "f"},
+    }
+    construct = {
+        "kind": "CXXConstructExpr",
+        "type": {"qualType": "const value_type", "desugaredQualType": f"const {polynomial}"},
+        "ctorType": {"qualType": f"void (const {polynomial.removeprefix('clpoly::')} &)"},
+        "inner": [source],
+    }
+    result = parse_expr(construct)
+    assert isinstance(result, Var) and result.name == "f" and result.ty == NamedType("SparsePolyZZ")
+
+    different_ctor = {**construct, "ctorType": {"qualType": "void (const type &)"}}
+    assert isinstance(parse_expr(different_ctor), Call)
+
+
 def test_hensel_aggregate_preserves_field_order():
     def ref(name, ty):
         return {"kind": "DeclRefExpr", "type": {"qualType": ty}, "referencedDecl": {"name": name}}
@@ -360,6 +380,7 @@ if __name__ == "__main__":
         test_assignment_while_is_sequenced,
         test_vector_return_move_is_not_count_constructor,
         test_vector_copy_constructor_keeps_elements,
+        test_polynomial_copy_in_initializer_list_preserves_element,
         test_hensel_aggregate_preserves_field_order,
     ]
     passed = 0

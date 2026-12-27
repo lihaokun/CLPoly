@@ -28,6 +28,18 @@ def emit(f):
 
 
 class RawTests(unittest.TestCase):
+    def test_unsupported_raw_operations(self):
+        for source, ty, reason in (
+            ("return 1u << 32;", "unsigned", "shift"),
+            ("return a << -1;", "int", "shift"),
+            ("return a >> b;", "int", "shift"),
+            ("return (int)1e50;", "int", "conversion"),
+            ('return (int)__builtin_nan("");', "int", "conversion"),
+            ("return (int)(unsigned)a;", "int", "conversion"),
+        ):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, reason):
+                emit(lower(source, ty))
+
     def test_divisor_verification(self):
         from ir_types import NamedType
         f = lower("return a / b;", "unsigned")
@@ -55,7 +67,11 @@ class RawTests(unittest.TestCase):
         self.assertEqual([x.op for x in f.arithmetic_sites], ["*", "/", "+", "neg"])
         with self.assertRaisesRegex(ValueError, "pure emitter"):
             emit_mirfunc(f)
-        self.assertIn("CheckedInt.neg32", emit(f))
+        with self.assertRaisesRegex(ValueError, "detached obligation"):
+            emit(f)
+        raw = emit(lower("a *= b; a /= b; ++a; return -a;"))
+        self.assertIn("CheckedInt.neg32", raw)
+        self.assertIn("CheckedInt.div32", raw)
 
     def test_no_pure_projection(self):
         root = lower("while (a < b) { ++a; } return a;")

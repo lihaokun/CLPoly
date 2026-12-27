@@ -2652,9 +2652,9 @@ partial def _loop___mtshl_sparse_int_lex_10_ir (k_8 : Int32) (result_7 : Array M
   else
     pure (((0 : Int64), result_7))
 
-partial def _loop___mtshl_sparse_int_lex_11_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : StdMap Int64 (Array Int32)) (result_6 : Array MvPolyZp) (compute_theta_1 : Monomial → RawExec (Zp)) (forms : Array (Array Monomial)) (i_14 : Int32) (p : UInt64) (sigma_vals_2 : Array (Array SparsePolyZp)) (upzp_coeff_1 : SparsePolyZp → Int64 → RawExec (Zp)) : RawExec ((Int64 × StdMap Int64 (Array Int32) × Array MvPolyZp)) := do
-  if (__rangefor_idx_1_2 < (StdMap.size __rangefor_cont_1_2)) then
-    let __decomp_1 : (Int64 × Array Int32) /- ref residual -/ := (← CheckedOps.get (List.toArray __rangefor_cont_1_2) (← CheckedOps.asNat __rangefor_idx_1_2))
+partial def _loop___mtshl_sparse_int_lex_11_ir (__rangefor_idx_1_2 : Nat) (result_6 : Array MvPolyZp) (__rangefor_cont_1_1 : StdMap Int64 (Array Int32)) (compute_theta_1 : Monomial → RawExec (Zp)) (forms : Array (Array Monomial)) (i_14 : Int32) (p : UInt64) (sigma_vals_2 : Array (Array SparsePolyZp)) (upzp_coeff_1 : SparsePolyZp → Int64 → RawExec (Zp)) : RawExec ((Int64 × Array MvPolyZp)) := do
+  if (__rangefor_idx_1_2 < (StdMap.size __rangefor_cont_1_1)) then
+    let __decomp_1 : (Int64 × Array Int32) /- ref residual -/ := (← CheckedOps.get (List.toArray __rangefor_cont_1_1) (← CheckedOps.asNat __rangefor_idx_1_2))
     let d_4 : Int64 := __decomp_1.fst
     let indices_1 : Array Int32 := __decomp_1.snd
     let t_1 : Int32 := (← CheckedInt.narrow32 (CheckedOps.value (Array.size indices_1)))
@@ -2670,17 +2670,15 @@ partial def _loop___mtshl_sparse_int_lex_11_ir (__rangefor_idx_1_2 : Nat) (__ran
     let __refret_1_1 : (Bool × Array Zp) := (← (__si_vandermonde_solve_ir values_2 thetas_2 coeffs_1))
     let coeffs_2 : Array Zp := __refret_1_1.snd
     if (! __refret_1_1.fst) then
-      pure (((1 : Int64), __rangefor_cont_1_2, result_6))
+      pure (((1 : Int64), result_6))
     else
       let k_7 : Int32 := (0 : Int32)
       let __loop_ret___mtshl_sparse_int_lex_10_1 : (Int64 × Array MvPolyZp) := (← (_loop___mtshl_sparse_int_lex_10_ir k_7 result_6 coeffs_2 forms i_14 indices_1 t_1))
       let result_7 : Array MvPolyZp := __loop_ret___mtshl_sparse_int_lex_10_1.snd
-      let __decomp_2 := (d_4, indices_1)
-      let __rangefor_cont_1_3 : StdMap Int64 (Array Int32) := (List.set __rangefor_cont_1_2 __rangefor_idx_1_2 __decomp_2)
       let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
-      _loop___mtshl_sparse_int_lex_11_ir __rangefor_idx_1_3 __rangefor_cont_1_3 result_7 compute_theta_1 forms i_14 p sigma_vals_2 upzp_coeff_1
+      _loop___mtshl_sparse_int_lex_11_ir __rangefor_idx_1_3 result_7 __rangefor_cont_1_1 compute_theta_1 forms i_14 p sigma_vals_2 upzp_coeff_1
   else
-    pure (((0 : Int64), __rangefor_cont_1_2, result_6))
+    pure (((0 : Int64), result_6))
 
 partial def _loop___mtshl_sparse_int_lex_12_ir (result_4 : Array MvPolyZp) (i_14 : Int32) (comp_ptr_1 : MonomialOrder) (compute_theta_1 : Monomial → RawExec (Zp)) (forms : Array (Array Monomial)) (p : UInt64) (r_1 : Int32) (sigma_vals_2 : Array (Array SparsePolyZp)) (upzp_coeff_1 : SparsePolyZp → Int64 → RawExec (Zp)) (x1 : Variable) : RawExec ((Int64 × Array MvPolyZp × Array MvPolyZp)) := do
   if (i_14 < r_1) then
@@ -2691,12 +2689,10 @@ partial def _loop___mtshl_sparse_int_lex_12_ir (result_4 : Array MvPolyZp) (i_14
     let groups_2 : StdMap Int64 (Array Int32) := __loop_ret___mtshl_sparse_int_lex_7_1.snd
     let __rangefor_cont_1_1 : StdMap Int64 (Array Int32) := groups_2
     let __rangefor_idx_1_1 : Nat := (0 : Nat)
-    let __loop_ret___mtshl_sparse_int_lex_11_1 : (Int64 × StdMap Int64 (Array Int32) × Array MvPolyZp) := (← (_loop___mtshl_sparse_int_lex_11_ir __rangefor_idx_1_1 __rangefor_cont_1_1 result_5 compute_theta_1 forms i_14 p sigma_vals_2 upzp_coeff_1))
-    let __rangefor_cont_1_2 : StdMap Int64 (Array Int32) := __loop_ret___mtshl_sparse_int_lex_11_1.2.1
-    let result_6 : Array MvPolyZp := __loop_ret___mtshl_sparse_int_lex_11_1.2.2
-    let __loop_ret___mtshl_sparse_int_lex_11__kind_1 : Int64 := __loop_ret___mtshl_sparse_int_lex_11_1.1
+    let __loop_ret___mtshl_sparse_int_lex_11_1 : (Int64 × Array MvPolyZp) := (← (_loop___mtshl_sparse_int_lex_11_ir __rangefor_idx_1_1 result_5 __rangefor_cont_1_1 compute_theta_1 forms i_14 p sigma_vals_2 upzp_coeff_1))
+    let result_6 : Array MvPolyZp := __loop_ret___mtshl_sparse_int_lex_11_1.snd
+    let __loop_ret___mtshl_sparse_int_lex_11__kind_1 : Int64 := __loop_ret___mtshl_sparse_int_lex_11_1.fst
     if (__loop_ret___mtshl_sparse_int_lex_11__kind_1 == (0 : Int64)) then
-      let _groups_4 : StdMap Int64 (Array Int32) := __rangefor_cont_1_2
       let result_10 : Array MvPolyZp := (← CheckedOps.set result_6 (← CheckedOps.asNat (((i_14).toInt64.toUInt64)).toNat) (MvPolyZp.normalization (← CheckedOps.get result_6 (← CheckedOps.asNat ((i_14).toInt64.toUInt64))))).val
       let i_15 : Int32 := (← CheckedInt.add32 i_14 (1 : Int32))
       _loop___mtshl_sparse_int_lex_12_ir result_10 i_15 comp_ptr_1 compute_theta_1 forms p r_1 sigma_vals_2 upzp_coeff_1 x1

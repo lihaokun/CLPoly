@@ -2,6 +2,8 @@ partial def _loop___extract_candidates_0_ir (j_2 : Int32) (U_short_3 : Array (Ar
   if (j_2 < r) then
     @cpp2lean_require (h_nonneg): (j_2 >= (0 : Int32))
     @cpp2lean_require (h_nonneg): (j_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (k_2 < (Array.size U_short_3))
+    @cpp2lean_require (h_in_bounds): (((j_2).toInt64.toUInt64) < (Array.size (U_short_3[(k_2)]!)))
     @cpp2lean_require (h_in_bounds): (k_2 < (Array.size short_rows))
     @cpp2lean_require (h_in_bounds): ((short_rows[(k_2)]!) < (Array.size U))
     @cpp2lean_require (h_in_bounds): (((j_2).toInt64.toUInt64) < (Array.size (U[(short_rows[(k_2)]!)]!)))
@@ -24,6 +26,8 @@ termination_by Array.size U_short_2 - k_2
 
 def _loop___extract_candidates_2_ir (k_5 : Nat) (U_short_2 : Array (Array ZZ)) (j_5 : Int32) (j2_2 : Int32) (s_1 : Nat) : Int64 :=
   if (k_5 < s_1) then
+    @cpp2lean_require (h_nonneg): (j_5 >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (j2_2 >= (0 : Int32))
     @cpp2lean_require (h_in_bounds): (k_5 < (Array.size U_short_2))
     @cpp2lean_require (h_in_bounds): (((j_5).toInt64.toUInt64) < (Array.size (U_short_2[(k_5)]!)))
     @cpp2lean_require (h_in_bounds): (k_5 < (Array.size U_short_2))
@@ -64,8 +68,6 @@ partial def _loop___extract_candidates_3_ir (j2_2 : Int32) (part_5 : Array Int32
       if (__loop_ret___extract_candidates_2__kind_1 == (0 : Int64)) then
         bb_32 j2_2 part_5 num_classes_2 U_short_2 j_5 r s_1 equal_1
       else
-        @cpp2lean_require (h_nonneg): (j_5 >= (0 : Int32))
-        @cpp2lean_require (h_nonneg): (j2_2 >= (0 : Int32))
         let equal_2 : Bool := false
         bb_32 j2_2 part_5 num_classes_2 U_short_2 j_5 r s_1 equal_2
   else

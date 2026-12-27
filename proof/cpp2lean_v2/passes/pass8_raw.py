@@ -4,7 +4,7 @@ from dataclasses import fields, is_dataclass
 import re
 
 from ir_types import (
-    ArrayAccess, BaseType, BinOp, Call, CondExpr, FuncType, NamedType,
+    ArrayAccess, BaseType, BinOp, Call, Cast, CondExpr, FuncType, NamedType,
     RequireStmt, StdMapType, UnaryOp, Var,
 )
 from pass5_operator_resolve import execution_sites
@@ -53,11 +53,20 @@ def checked_expr(e, ctx):
         # therefore needs its own scope, even when the outer term is pure.
         return f"(← if {test} then (do pure ({yes})) else (do pure ({no})))"
 
+    if isinstance(e, Cast) and e.target_ty == BaseType.INT32 and e.source_ty in (
+            BaseType.FLOAT, BaseType.UINT32):
+        raise ValueError("unsupported RawExec conversion to Int32")
     if isinstance(e, CondExpr):
         return branch(expr(e.cond), expr(e.then_e), expr(e.else_e))
     if isinstance(e, (BinOp, UnaryOp)):
         unary = isinstance(e, UnaryOp)
         op = "neg" if unary and e.op == "-" else e.op
+        if op in ("<<", ">>", "<<<", ">>>", "<<=", ">>="):
+            # The ZZ overload shifts an unbounded integer by a Nat. It
+            # does not use the built-in machine shift or its width rules.
+            if not (op == "<<" and e.ty == getattr(e.lhs, "ty", None) == NamedType("ZZ")
+                    and getattr(e.rhs, "ty", None) == BaseType.NAT):
+                raise ValueError("unsupported RawExec shift")
         if e.site is not None:
             if e.site.op != op or e.site.ty != e.ty or e.ty not in SIGNED or op not in OPS:
                 raise ValueError(f"invalid signed operation {e.site}")
@@ -85,6 +94,10 @@ def checked_expr(e, ctx):
     if not isinstance(e, Call) or not isinstance(e.callee, str):
         return None
     name = e.callee
+    if name == "Array.pop":
+        raise ValueError("unsupported RawExec pop_back")
+    if name.startswith(("__cast__Float.toInt32", "__cast__UInt32.toInt32")):
+        raise ValueError("unsupported RawExec conversion to Int32")
     if name.startswith("__checked_cast_"):
         x, = e.args
         if name == "__checked_cast_nonneg":
@@ -116,7 +129,7 @@ def checked_expr(e, ctx):
 
 def verify_fragment(func, text):
     """Independently count emitted operations, including synthetic iterator steps."""
-    if re.search(r"--\s*require\b|@cpp2lean_|\b(?:sorry|admit)\b|panic!|\]!|\.(?:set|front|back|head|getLast)!|__checked_cast_", text):
+    if re.search(r"--\s*require\b|@cpp2lean_|\b(?:sorry|admit)\b|panic!|\]!|\.(?:set|front|back|head|getLast)!|__checked_cast_|\\b(?:Array\\.pop|(?:UInt32|Float)\\.toInt32)\\b", text):
         raise ValueError(f"{func.lean_name}: unchecked output")
     expected = Counter()
     for site in execution_sites(func.cfg):

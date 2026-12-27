@@ -750,7 +750,7 @@ def parse_expr(node: Any) -> ExprIR:
         args = [parse_expr(c) for c in children]
         # Preserve the diagnostic Rng model before lowering erases the
         # distinction between random_device and other engines.
-        if qt == "std::mt19937" and len(args) == 1 and _widens_device_seed(children[0], args[0]):
+        if _std_name(qt) == "std::mt19937" and len(args) == 1 and _widens_device_seed(children[0], args[0]):
             args = [args[0].expr]
         return Call(
             callee=UnresolvedOp(op_name=f"construct_{qt}", receiver_ty=ty),

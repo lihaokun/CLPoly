@@ -52,7 +52,7 @@ class ReviewTests(unittest.TestCase):
                 with self.subTest(stem=stem, line=i), self.assertRaises(ValueError):
                     check_cfg("".join(moved), cfg, stem)
 
-        self.assertEqual(helper_count, 140)
+        self.assertEqual(helper_count, 160)
 
     def test_template_conditions_before_fixture_comparison(self):
         from pass8_codegen import check_template_conditions
@@ -285,6 +285,7 @@ class ReviewTests(unittest.TestCase):
                                "inner": [arg]}).args[0]
 
         self.assertEqual(seed(widen), seed(draw))
+        self.assertEqual(seed(widen, "std::__1::mt19937"), seed(draw))
         self.assertIsInstance(seed(widen, "std::mt19937_64"), Cast)
         self.assertIsInstance(seed({**widen, "kind": "CXXStaticCastExpr"}), Cast)
         self.assertIsInstance(seed({**widen, "type": {"qualType": "int"}}), Cast)

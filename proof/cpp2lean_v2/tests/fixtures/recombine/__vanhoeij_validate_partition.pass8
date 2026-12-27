@@ -65,7 +65,7 @@ partial def __vanhoeij_validate_partition_upoly_ir (f : SparsePolyZZ) (lifted : 
     let remaining_2 : SparsePolyZZ := __loop_ret___vanhoeij_validate_partition_upoly_1_1.2.2
     let __loop_ret___vanhoeij_validate_partition_upoly_1__kind_1 : Int64 := __loop_ret___vanhoeij_validate_partition_upoly_1_1.1
     if (__loop_ret___vanhoeij_validate_partition_upoly_1__kind_1 == (0 : Int64)) then
-      @cpp2lean_require (h_nonempty): (! (Array.isEmpty remaining_2))
+      @cpp2lean_require (h_nonempty): ((((SparsePolyZZ.size_u64 remaining_2) != (1 : UInt64)) || ((get_deg remaining_2) != (0 : Int64))) || (! (Array.isEmpty remaining_2)))
       if ((((SparsePolyZZ.size_u64 remaining_2) != (1 : UInt64)) || ((get_deg remaining_2) != (0 : Int64))) || ((SparsePolyZZ.front! remaining_2).snd != ((1 : Int32)).toInt)) then
         (false, answer)
       else

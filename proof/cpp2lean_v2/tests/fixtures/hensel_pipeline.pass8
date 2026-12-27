@@ -268,6 +268,7 @@ partial def __hensel_lift_upoly_ir (f : SparsePolyZZ) (factors : Array SparsePol
     let factors_adj_1 : Array SparsePolyZp := factors
     @cpp2lean_require (h_nonempty): (! (Array.isEmpty f))
     let lc_mod_p_1 : Zp := (Zp.ofInt ((SparsePolyZZ.front! f).snd).toInt p)
+    @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size factors_adj_1))
     let __rangefor_cont_0_1 : SparsePolyZp := (factors_adj_1[(0 : UInt64).toNat]!)
     let __rangefor_idx_0_1 : Nat := (0 : Nat)
     let __loop_ret___hensel_lift_upoly_1_1 : (Int64 × SparsePolyZp) := (_loop___hensel_lift_upoly_1_ir __rangefor_idx_0_1 __rangefor_cont_0_1 lc_mod_p_1)
@@ -282,8 +283,8 @@ partial def __hensel_lift_upoly_ir (f : SparsePolyZZ) (factors : Array SparsePol
     let nodes_2 : Array HenselNode := __loop_ret___hensel_lift_upoly_2_1.2.2
     let result_1 : Array SparsePolyZZ := (#[])
     let result_2 : Array SparsePolyZZ := (__hensel_extract_factors_upoly_ir nodes_2 (0 : Int32) result_1)
-    @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size result_2))
-    @cpp2lean_require (h_nonempty): (! (Array.isEmpty (result_2[(0 : UInt64).toNat]!)))
+    @cpp2lean_require (h_in_bounds): ((! (! (Array.isEmpty result_2))) || ((0 : Nat) < (Array.size result_2)))
+    @cpp2lean_require (h_nonempty): ((! (! (Array.isEmpty result_2))) || (! (Array.isEmpty (result_2[(0 : UInt64).toNat]!))))
     if ((! (Array.isEmpty result_2)) && ((SparsePolyZZ.front! (result_2[(0 : UInt64).toNat]!)).snd != ((1 : Int32)).toInt)) then
       let lc_inv_1 : ZZ := ((0 : Int))
       @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size result_2))
@@ -292,6 +293,7 @@ partial def __hensel_lift_upoly_ir (f : SparsePolyZZ) (factors : Array SparsePol
       let lc_inv_2 : ZZ := __refret_0_1.snd
       let ok_1 : Bool := __refret_0_1.fst
       @cpp2lean_assert ok_1
+      @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size result_2))
       let __rangefor_cont_1_1 : SparsePolyZZ := (result_2[(0 : UInt64).toNat]!)
       let __rangefor_idx_1_1 : Nat := (0 : Nat)
       let __loop_ret___hensel_lift_upoly_3_1 : (Int64 × SparsePolyZZ) := (_loop___hensel_lift_upoly_3_ir __rangefor_idx_1_1 __rangefor_cont_1_1 lc_inv_2)

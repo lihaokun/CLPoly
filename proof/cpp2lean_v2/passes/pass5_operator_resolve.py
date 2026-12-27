@@ -264,6 +264,9 @@ def _resolve_cast(cast: Cast, typectx: dict, gap: GapLog) -> ExprIR:
     挂到当前函数的 `gap.pending_casts`，由 `_collect_ub_requires` 统一发射。
     """
     inner = _walk_expr(cast.expr, typectx, gap)
+    if (gap.inline_checks and _strip_ref(cast.target_ty) == BaseType.INT32
+            and _strip_ref(cast.source_ty) in (BaseType.UINT32, BaseType.FLOAT)):
+        raise ValueError("unsupported RawExec conversion to Int32")
     new_cast = replace(cast, expr=inner)
     disposition = CAST_KIND_DISPOSITION.get(cast.cast_kind, "unknown")
 
@@ -597,6 +600,7 @@ def _resolve_method_call(call: Call, method: str, typectx: dict, gap: GapLog,
                 recv_raw = call.args[0]
                 if _exprs_eq(container, recv_raw):
                     recv_w = _walk_expr(recv_raw, typectx, gap)
+                    _check_write_target(recv_w)
                     off_w = _walk_expr(offset, typectx, gap)
                     new_call = Call(callee="Array.eraseIdx'",
                                     args=[recv_w, off_w], ty=None)
@@ -620,6 +624,12 @@ def _resolve_method_call(call: Call, method: str, typectx: dict, gap: GapLog,
     if method.startswith("<method>."):
         method = method[len("<method>."):]
     if T is None:
+        # front/back may lose their result type in the value lowering.
+        # Consult the original receiver only to identify an unsafe write.
+        original = _typename_for_classmap(call.callee.receiver_ty)
+        method_info = CLASS_MAP.get(original, {}).get("methods", {}).get(method)
+        if method_info and method_info[0] in ("mutate", "mutate_push"):
+            _check_write_target(recv)
         # T=None 且 method 是 unary 转换 / binary operator → fallback
         if method.startswith("operator "):
             op_sym = method[len("operator "):]
@@ -698,6 +708,9 @@ def _resolve_method_call(call: Call, method: str, typectx: dict, gap: GapLog,
 
     if disposition == "noop":
         return recv  # mutate 但 no-op（如 reserve）
+
+    if disposition in ("mutate", "mutate_push"):
+        _check_write_target(recv)
 
     if disposition == "mutate":
         # Pattern A：识别 `vec.erase(begin + j)` → `Array.eraseIdx(vec, j)`
@@ -1045,6 +1058,15 @@ def _zp_val_type(ty):
     return BaseType.UINT64
 
 
+def _guard_requirements(reqs, start, test, when_true):
+    """Only a taken short-circuit arm needs its operand preconditions."""
+    if start == len(reqs):
+        return
+    skip = UnaryOp("!", test, BaseType.BOOL) if when_true else test
+    for i in range(start, len(reqs)):
+        reqs[i] = replace(reqs[i], cond=BinOp("||", skip, reqs[i].cond, BaseType.BOOL))
+
+
 def _walk_expr(e: ExprIR, typectx: dict, gap: GapLog) -> ExprIR:
     """递归处理表达式（不处理 stmt 级 mutator，由 caller 处理）。"""
     if isinstance(e, Var) and e.ty == NamedType("DependentType") and e.name in typectx:
@@ -1064,7 +1086,10 @@ def _walk_expr(e: ExprIR, typectx: dict, gap: GapLog) -> ExprIR:
                     ty=e.ty)
     if isinstance(e, BinOp):
         lhs = _walk_expr(e.lhs, typectx, gap)
+        start = len(gap.pending_casts)
         rhs = _walk_expr(e.rhs, typectx, gap)
+        if e.op in ("&&", "||"):
+            _guard_requirements(gap.pending_casts, start, lhs, e.op == "&&")
         lhs_ty = _strip_ref(_expr_ty(lhs, typectx))
         rhs_ty = _strip_ref(_expr_ty(rhs, typectx))
         if isinstance(lhs_ty, PtrType):
@@ -1079,9 +1104,14 @@ def _walk_expr(e: ExprIR, typectx: dict, gap: GapLog) -> ExprIR:
     if isinstance(e, UnaryOp):
         return _arithmetic(replace(e, operand=_walk_expr(e.operand, typectx, gap)), gap)
     if isinstance(e, CondExpr):
-        return CondExpr(cond=_walk_expr(e.cond, typectx, gap),
-                        then_e=_walk_expr(e.then_e, typectx, gap),
-                        else_e=_walk_expr(e.else_e, typectx, gap), ty=e.ty)
+        test = _walk_expr(e.cond, typectx, gap)
+        start = len(gap.pending_casts)
+        yes = _walk_expr(e.then_e, typectx, gap)
+        _guard_requirements(gap.pending_casts, start, test, True)
+        start = len(gap.pending_casts)
+        no = _walk_expr(e.else_e, typectx, gap)
+        _guard_requirements(gap.pending_casts, start, test, False)
+        return CondExpr(cond=test, then_e=yes, else_e=no, ty=e.ty)
     if isinstance(e, FieldAccess):
         obj = _walk_expr(e.obj, typectx, gap)
         ty = e.ty
@@ -1160,8 +1190,20 @@ def _collect_ub_requires(expr: ExprIR, typectx: dict, gap: GapLog) -> list[Requi
     def walk(e):
         # 先处理子表达式
         if isinstance(e, BinOp):
-            walk(e.lhs); walk(e.rhs)
-            if e.op in ("/", "%") and e.site is None:
+            walk(e.lhs)
+            start = len(reqs)
+            walk(e.rhs)
+            if e.op in ("&&", "||"):
+                _guard_requirements(reqs, start, e.lhs, e.op == "&&")
+            if e.op in ("/", "%"):
+                # CheckedEmitter binds the domain check to this exact site.
+                if e.site is not None and gap.checked_owner:
+                    return
+                # A signed site already checks overflow. A positive, in-range
+                # literal divisor (e.g. a midpoint divided by 2) cannot be zero.
+                if (e.site is not None and isinstance(e.rhs, Lit)
+                        and type(e.rhs.value) is int and 0 < e.rhs.value < 2**31):
+                    return
                 # P1-4：整数类型（含 ZZ/Zp/QQ 任意精度）加 require
                 rhs_ty = _strip_ref(_expr_ty(e.rhs, typectx))
                 is_int_like = (
@@ -1176,7 +1218,11 @@ def _collect_ub_requires(expr: ExprIR, typectx: dict, gap: GapLog) -> list[Requi
         elif isinstance(e, UnaryOp):
             walk(e.operand)
         elif isinstance(e, CondExpr):
-            walk(e.cond); walk(e.then_e); walk(e.else_e)
+            walk(e.cond)
+            for arm, when_true in ((e.then_e, True), (e.else_e, False)):
+                start = len(reqs)
+                walk(arm)
+                _guard_requirements(reqs, start, e.cond, when_true)
         elif isinstance(e, FieldAccess):
             walk(e.obj)
         elif isinstance(e, ArrayAccess):
@@ -1199,6 +1245,20 @@ def _collect_ub_requires(expr: ExprIR, typectx: dict, gap: GapLog) -> list[Requi
 # ============================================================
 # Walk stmt
 # ============================================================
+
+def _check_write_target(target):
+    # Value-returning front/back translations have no writeback operation.
+    while isinstance(target, (FieldAccess, ArrayAccess, Cast)):
+        if isinstance(target, FieldAccess):
+            target = target.obj
+        elif isinstance(target, ArrayAccess):
+            target = target.arr
+        else:
+            target = target.expr
+    if (isinstance(target, Call) and isinstance(target.callee, str)
+            and target.callee.endswith((".front!", ".back!", ".head!", ".getLast!"))):
+        raise ValueError("unsupported front/back writeback")
+
 
 def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
     """处理单条 stmt。返回 stmt 列表（mutator 展开 + UB require 注入可能产生多条）。"""
@@ -1224,6 +1284,7 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
     if isinstance(s, AssignStmt):
         new_val = _walk_expr(s.value, typectx, gap)
         new_tgt = _walk_expr(s.target, typectx, gap)
+        _check_write_target(new_tgt)
         # P0-8（轮 2 修复）：`StdMap.get!(m, k) = v` 形态——Lean 不允许 Call 作
         # 左值。识别 LHS 是 `StdMap.get!` 的 Call → 转 `m = StdMap.insert m k v`
         if (isinstance(new_tgt, Call) and isinstance(new_tgt.callee, str)
@@ -1241,45 +1302,50 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
         # 展开：x op= e → x := x op e
         new_val = _walk_expr(s.value, typectx, gap)
         new_tgt = _walk_expr(s.target, typectx, gap)
+        _check_write_target(new_tgt)
         new_assign = AssignStmt(
             target=new_tgt,
             value=_arithmetic(BinOp(op=s.op, lhs=new_tgt, rhs=new_val,
                                    ty=s.compute_ty), gap),
         )
-        reqs = _collect_ub_requires(new_val, typectx, gap)
+        reqs = _collect_ub_requires(new_assign.value, typectx, gap)
         return reqs + [new_assign]
 
     if isinstance(s, IfStmt):
         new_cond = _walk_expr(s.cond, typectx, gap)
+        reqs = _collect_ub_requires(new_cond, typectx, gap)
         new_then = _walk_stmts(list(s.then_body), typectx, gap)
         new_else = _walk_stmts(list(s.else_body), typectx, gap)
-        reqs = _collect_ub_requires(new_cond, typectx, gap)
         return reqs + [IfStmt(cond=new_cond, then_body=new_then, else_body=new_else)]
 
     if isinstance(s, WhileStmt):
         new_cond = _walk_expr(s.cond, typectx, gap)
+        reqs = _collect_ub_requires(new_cond, typectx, gap) if new_cond else []
         new_body = _walk_stmts(list(s.body), typectx, gap)
-        return [WhileStmt(cond=new_cond, body=new_body)]
+        return [WhileStmt(cond_requires=reqs, cond=new_cond, body=new_body)]
 
     if isinstance(s, DoWhileStmt):
         new_cond = _walk_expr(s.cond, typectx, gap) if s.cond else None
+        reqs = _collect_ub_requires(new_cond, typectx, gap) if new_cond else []
         new_body = _walk_stmts(list(s.body), typectx, gap)
-        return [DoWhileStmt(cond=new_cond, body=new_body)]
+        return [DoWhileStmt(cond_requires=reqs, cond=new_cond, body=new_body)]
 
     if isinstance(s, ForStmt):
         new_init = _walk_stmts(list(s.init), typectx, gap)
         new_cond = _walk_expr(s.cond, typectx, gap) if s.cond else None
+        reqs = _collect_ub_requires(new_cond, typectx, gap) if new_cond else []
         new_step = _walk_stmts(list(s.step), typectx, gap)
         new_body = _walk_stmts(list(s.body), typectx, gap)
-        return [ForStmt(init=new_init, cond=new_cond, step=new_step, body=new_body)]
+        return [ForStmt(cond_requires=reqs, init=new_init, cond=new_cond, step=new_step, body=new_body)]
 
     if isinstance(s, RangeForStmt):
         # 注册 var + decomposition
         if s.var_ty is not None and not _is_unresolved(s.var_ty):
             typectx[s.var.name] = s.var_ty
         new_container = _walk_expr(s.container, typectx, gap)
+        reqs = _collect_ub_requires(new_container, typectx, gap)
         new_body = _walk_stmts(list(s.body), typectx, gap)
-        return [RangeForStmt(var=s.var, var_ty=s.var_ty, container=new_container,
+        return reqs + [RangeForStmt(var=s.var, var_ty=s.var_ty, container=new_container,
                              body=new_body, decomposition=s.decomposition,
                              is_mutable_ref=s.is_mutable_ref)]
 
@@ -1289,8 +1355,8 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
         return reqs + [ReturnStmt(value=new_val)]
 
     if isinstance(s, RequireStmt):
-        return [RequireStmt(cond=_walk_expr(s.cond, typectx, gap),
-                            name=s.name, source=s.source)]
+        cond = _walk_expr(s.cond, typectx, gap)
+        return _collect_ub_requires(cond, typectx, gap) + [replace(s, cond=cond)]
 
     if isinstance(s, ExprStmt):
         # ExprStmt 是 stmt-level mutator 的入口
@@ -1330,6 +1396,7 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
         # 不会包装成 Call(UnresolvedOp("operator++"))。在 stmt 级也展开为 AssignStmt
         if isinstance(e, UnaryOp) and e.op in ("++", "--"):
             target = _walk_expr(e.operand, typectx, gap)
+            _check_write_target(target)
             if isinstance(target, (Var, FieldAccess, ArrayAccess)):
                 target_ty = _strip_ref(_expr_ty(target, typectx))
                 op_sym = "+" if e.op == "++" else "-"
@@ -1349,6 +1416,7 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
             # operator++ / operator-- (incdec)
             if op in ("operator++", "operator--") and len(e.args) >= 1:
                 target = _walk_expr(e.args[0], typectx, gap)
+                _check_write_target(target)
                 if isinstance(target, (Var, FieldAccess, ArrayAccess)):
                     target_ty = _strip_ref(_expr_ty(target, typectx))
                     # P0-2（轮 2 修复）：先查 CLASS_MAP[T]["operators"]——
@@ -1387,6 +1455,7 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
                          "operator&=": "&", "operator|=": "|", "operator^=": "^"}
             if op in _COMPOUND and len(e.args) == 2:
                 target = _walk_expr(e.args[0], typectx, gap)
+                _check_write_target(target)
                 rhs = _walk_expr(e.args[1], typectx, gap)
                 op_sym = _COMPOUND[op]
                 if isinstance(target, (Var, FieldAccess, ArrayAccess)):
@@ -1412,12 +1481,14 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
             new_expr = _walk_expr(e, typectx, gap)
         # operator= → AssignStmt
         if isinstance(new_expr, BinOp) and new_expr.op == "=":
-            return _collect_ub_requires(new_expr.rhs, typectx, gap) + [
+            _check_write_target(new_expr.lhs)
+            return _collect_ub_requires(new_expr, typectx, gap) + [
                 AssignStmt(target=new_expr.lhs, value=new_expr.rhs)
             ]
         # P1-1 兜底：BinOp 形态的 compound（来自 _resolve_operator_call 返回）
         if isinstance(new_expr, BinOp) and new_expr.op in (
                 "+=", "-=", "*=", "/=", "%=", "<<=", ">>=", "&=", "|=", "^="):
+            _check_write_target(new_expr.lhs)
             base_op = new_expr.op[:-1]  # "*=" → "*"
             if isinstance(new_expr.lhs, (Var, FieldAccess, ArrayAccess)):
                 ty = _strip_ref(_expr_ty(new_expr.lhs, typectx))
@@ -1425,7 +1496,7 @@ def _walk_stmt(s: StmtIR, typectx: dict, gap: GapLog) -> list[StmtIR]:
                     target=new_expr.lhs,
                     value=BinOp(op=base_op, lhs=new_expr.lhs, rhs=new_expr.rhs, ty=ty),
                 )
-                return _collect_ub_requires(new_expr.rhs, typectx, gap) + [new_assign]
+                return _collect_ub_requires(new_assign.value, typectx, gap) + [new_assign]
         # 形式清理：ExprStmt 主体是裸 Var/Lit（C++ `(void)x;` 或 reserve()
         # 等 noop disposition 退化）— 真合法 dead code，丢弃避免 sideeff 噪声
         if isinstance(new_expr, (Var, Lit)):

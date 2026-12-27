@@ -64,6 +64,56 @@ class InventoryTests(unittest.TestCase):
                 self.assertRaisesRegex(ValueError, "missing generated definition"):
             gate.handler("strict/new")
 
+    def test_counter_proof_covers_only_its_site(self):
+        site = gate.ArithmeticSite("loop", 0, "+", BaseType.INT32)
+        steps = ((site, "++(a)"),)
+
+        def check(src):
+            return list(gate.arithmetic(ast(src), False, steps=steps, raw=True))
+
+        loop = "while (a < b) ++a;"
+        self.assertEqual(check(loop + "return b;"), ["clang proved-step Int32 + ++(a)"])
+        for source in (loop + "return a + b;", "++a;" + loop + "return a;",
+                       "++b; return a;", "a++; return a;", "return a;"):
+            with self.subTest(source=source), self.assertRaisesRegex(ValueError, "proved step"):
+                check(source)
+
+    def test_loop_obligations_follow_condition_through_ssa(self):
+        from ir_types import CondJumpTerm
+        for loop in ("while (COND) { b = 1; }", "do { b = 1; } while (COND);",
+                     "for (; COND; ++b) { b = 1; }"):
+            for cond, name in (("a / b > 0", "h_nonzero"), ("(unsigned long)a < 2ul", "h_nonneg")):
+                with self.subTest(loop=loop, cond=cond):
+                    src = ast(loop.replace("COND", cond) + "return a;")
+                    hir = gate.corpus.lower_to_hir(src)
+                    req, = gate.obligations(hir, "hir")
+                    self.assertIn("body[0].cond_requires[0]", req)
+                    self.assertIn(name, req)
+                    mir = gate.corpus.hir_to_mir(hir)
+                    aux, = mir.aux_defs
+                    bb, = (bb for bb in aux.cfg.blocks.values()
+                           if any(isinstance(s, RequireStmt) for s in bb.stmts))
+                    self.assertIsInstance(bb.terminator, CondJumpTerm)
+                    self.assertEqual(bb.stmts[-1].name, name)
+                    raw = gate.corpus.lower_to_hir(src, inline_checks=True)
+                    self.assertFalse(list(gate.obligations(raw, "raw")))
+
+    def test_condition_obligations_respect_short_circuit(self):
+        for cond, guard in (("b != 0 && a / b > 0", "(! (b != (0 : Int32))) ||"),
+                            ("b == 0 || (unsigned long)a > 0", "(b == (0 : Int32)) ||"),
+                            ("b ? a / b : 0", "(! (b != 0)) ||")):
+            with self.subTest(cond=cond):
+                src = ast(f"while ({cond}) break; return b;")
+                hir = gate.corpus.lower_to_hir(src)
+                req, = gate.obligations(hir, "hir")
+                self.assertIn(guard, req)
+
+    def test_compound_divisor(self):
+        for op in ("/=", "%="):
+            hir = gate.corpus.lower_to_hir(ast(f"a {op} b; return a;"))
+            req, = gate.obligations(hir, "hir")
+            self.assertIn("h_nonzero (b != (0 : Int32))", req)
+
     def test_changed_calculation(self):
         def listing(source, ty="int"):
             return "\n".join(gate.arithmetic(ast(source, ty), checked=False))

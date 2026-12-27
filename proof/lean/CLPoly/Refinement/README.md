@@ -143,6 +143,14 @@ ends at an explicit C++ prime iterator exception. The trace records a
 successful candidate at every step, including the last. This distinguishes
 an iterator exception from a translated check with the same fault code.
 
+The combined `concreteFactorSquarefree_correct_or_exit` theorem gives
+`FactorZZCorrect` on success and the iterator trace on failure. The main
+integer theorem requests Hensel readiness only for a prime selection
+returned by the same engine, provider, input, mode and initial RNG state.
+That selection must satisfy `SelectionCorrect`, `SelectionPhysical` and
+have at least two factors. The combined theorem also requires retry
+feasibility for such selections.
+
 ### Provider non-vacuity
 
 Only positive-degree non-leaves request an EDF retry trace.
@@ -172,10 +180,48 @@ provider assumptions. They do not establish physical memory availability
 or discharge the independent Hensel readiness and retry conditions above.
 See the [proof outline](../../../../docs/fixes/cpp2lean-fix-provider-nonvacuity.md).
 
+[IntegerEntryWitness](IntegerEntryWitness.lean) applies the public integer
+theorem to $X^2+X+1$ using the fair engine and the first prime 2. It proves
+the actual singleton result. Separately, `hensel_ready_witness` establishes
+runtime readiness for $X^2+X$ with factors $X$ and $X+1$ modulo 7. At
+exponent one the initial modulus exceeds the target 6, so this instance
+covers tree construction and extraction without a squaring step.
+
+[ProviderWitness](ProviderWitness.lean) also supplies both GCD workspaces
+for canonical nonzero inputs of dense length at most 339 under the stated
+field assumptions. The `nonzero_gcd_witness` theorem applies the two
+physical dispatch bridges to $X$ and $X+1$ modulo 7. Construction and
+dynamic providers preserve heap layout. Large inputs still need the
+conditional HGCD workspace and decrease hypotheses.
+
+The sparse-to-dense SQF entry and Hensel tree product lengths must be
+strictly below $2^{63}$. [Hensel step](Hensel/Step.lean) checks the sum
+of degrees for each pair of terms in the intermediate products, including
+the correction and Bézout phases, before collecting or cancelling terms.
+The native constructors reject an unrepresentable length or product
+degree with `std::overflow_error`.
+
 The arithmetic scope covers the supported promoted Int32 and
 Int64 built-ins. General shift semantics, overloaded arithmetic, arbitrary
 pointer operations, and all native heap accesses remain outside this
 claim. See the [review and reproducer](../../../../docs/fixes/cpp2lean-fix-ub-compensation.md).
+
+The RawExec translator rejects built-in shifts, `pop_back`, unsupported
+Float/UInt32 conversions to Int32, mutable range loops with early returns,
+and assignment through `front()` or `back()`. The unbounded ZZ left shift
+by a Nat has separate semantics. In the diagnostic path, loop condition
+obligations belong to the condition block, including on back edges.
+Short-circuit operators guard the obligations of unevaluated branches.
+
+### Follow-up work outside the verified univariate path
+
+- Extend checked operations to the remaining Wang/MTSHL uses of
+  `Array.drop`, `take`, `eraseIdx'` and `ZZ.fdiv_*`.
+- Migrate the seven remaining template generators to `CheckedEmitter`.
+  Normalize or retire the five legacy absolute-path source checks for
+  divrem, GCD, HGCD, multiplication and polynomial addition/subtraction.
+- Track versioned coverage across translation stages in issue #1.
+- Derive general `HenselLiftRuntimeReadiness` from algebraic preconditions.
 
 ## Executed stages
 
@@ -327,6 +373,7 @@ python3 proof/cpp2lean_v2/tests/build_strict_squarefree.py --check
 python3 proof/cpp2lean_v2/tests/build_strict_ddf.py --check
 python3 proof/cpp2lean_v2/tests/build_strict_hensel.py --check
 python3 proof/cpp2lean_v2/tests/build_pass8_vanhoeij_pipeline.py --check
+python3 proof/cpp2lean_v2/tests/check_ub_inventory.py
 python3 proof/cpp2lean_v2/tests/check_verified_refinements.py
 python3 proof/cpp2lean_v2/tests/check_strict_refinement_boundary.py
 python3 proof/cpp2lean_v2/tests/check_b2b_strict_runtime_isolation.py
@@ -337,11 +384,15 @@ python3 proof/cpp2lean_v2/tests/build_strict_select_prime.py --check
   set -e
   cd proof/lean
   lake build
-  lake build CLPoly.Refinement.FinalAxiomAudit B2B.Driver
+  lake build CLPoly.Refinement.FinalAxiomAudit CLPoly.Refinement.VanHoeijRetryAudit \
+    CLPoly.Refinement.VanHoeijSeparationAudit B2B.Driver
   python3 scripts/test_axiom_audit.py
   report=$(mktemp)
-  lake env lean CLPoly/Refinement/FinalAxiomAudit.lean > "$report"
-  python3 scripts/check_axiom_audit.py CLPoly/Refinement/FinalAxiomAudit.lean "$report"
+  for audit in FinalAxiomAudit VanHoeijRetryAudit VanHoeijSeparationAudit; do
+    file="CLPoly/Refinement/$audit.lean"
+    lake env lean "$file" > "$report"
+    python3 scripts/check_axiom_audit.py "$file" "$report"
+  done
 )
 make -C proof/b2b cpp_driver
 python3 proof/b2b/runner/runner.py proof/b2b/vectors
@@ -381,7 +432,7 @@ generated Lean program, and covered by native or C++/Lean B2B regression tests:
   prefix and pure retry success under explicit input precision bounds and the
   existing Hensel readiness contract. [Index width](VanHoeijIndexWidth.lean)
   connects the actual matrix dimension to the widened C++ container indices.
-  Final B2B passed 3107/3107, native regression passed all 27 files and 406
+  Final B2B passed 3310/3310, native regression passed all 27 files and 406
   profiling assertions, and the proof audits passed. Three-version performance
   measurements retain baseline timeouts, small-input regressions, and host-load
   limitations; see the [acceptance record](../../../../docs/test-reports/vanhoeij-final-acceptance.md)

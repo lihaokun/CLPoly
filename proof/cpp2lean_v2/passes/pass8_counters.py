@@ -182,12 +182,20 @@ def emit_diagonal(loop):
     blocks = Blocks(loop)
     head = blocks.take(loop.cfg.entry, CondJumpTerm).terminator
     require(head.cond == BinOp("<", i, stop, BaseType.BOOL), "diagonal guard")
-    body = blocks.take(head.then_bb, JumpTerm, RequireStmt, RequireStmt, LetStmt)
+    body = blocks.take(head.then_bb, JumpTerm, RequireStmt, RequireStmt,
+                       RequireStmt, RequireStmt, LetStmt)
     proof = RequireStmt(BinOp(">=", i, Lit(0, I32), BaseType.BOOL),
                         "h_nonneg", "UB cast: nonneg")
-    require(body.stmts[:2] == [proof, proof], "diagonal index projection")
-    update = body.stmts[2]
     word = Call("__cast__({x}).toInt64.toUInt64", [i], U64)
+
+    def bounds(array):
+        size = Call("Array.size", [array], BaseType.NAT)
+        return RequireStmt(BinOp("<", word, size, BaseType.BOOL),
+                           "h_in_bounds", "UB-2 array_oob")
+
+    require(body.stmts[:-1] == [proof, proof, bounds(matrix), bounds(ArrayAccess(matrix, word))],
+            "diagonal index projection")
+    update = body.stmts[-1]
     idx = Cast(word, U64, BaseType.NAT, "IntegralCast")
     row = Call("Array.set!", [ArrayAccess(matrix, word), idx, scale], UnknownType(""))
     require(update.value == Call("Array.set!", [matrix, idx, row], UnknownType("")),

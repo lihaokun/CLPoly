@@ -2,9 +2,9 @@ partial def __hensel_lift_recursive_upoly_ir (nodes : Array HenselNode) (idx : I
   let bb_6 := fun nodes_5 =>
     nodes_5
   let bb_3 := fun idx m nodes_3 =>
+    @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
     @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_3))
     if ((nodes_3[((idx).toInt64.toUInt64).toNat]!).right != (- (1 : Int32))) then
-      @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
       @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
       @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
       @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_3))
@@ -18,9 +18,9 @@ partial def __hensel_lift_recursive_upoly_ir (nodes : Array HenselNode) (idx : I
   @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes))
   @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes))
   let nodes_1 : Array HenselNode := (Array.set! nodes (((idx).toInt64.toUInt64)).toNat (__hensel_step_upoly_ir (nodes[((idx).toInt64.toUInt64).toNat]!) target m))
+  @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
   @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_1))
   if ((nodes_1[((idx).toInt64.toUInt64).toNat]!).left != (- (1 : Int32))) then
-    @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
     @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
     @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
     @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_1))

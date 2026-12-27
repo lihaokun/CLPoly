@@ -219,7 +219,8 @@ def generate_entry(entry_source: str) -> str:
     # operations to the checked Strict implementations. Check their source
     # arguments and order before inserting the corresponding proof contexts.
     expect_in_order(entry_source, (
-        "    @cpp2lean_require (h_nonneg): ((get_deg f) >= (0 : Int64))\n"
+        "  @cpp2lean_require (h_nonneg): ((get_deg f) >= (0 : Int64))\n"
+        "  if ((((get_deg f)).toUInt64) == d) then\n"
         "    let f_copy_1 : SparsePolyZp := f\n",
         "let __refret_0_1 : (Zp × SparsePolyZp) := (__upoly_make_monic_ir f_copy_1)\n",
         "    let f_copy_2 : SparsePolyZp := __refret_0_1.snd\n",

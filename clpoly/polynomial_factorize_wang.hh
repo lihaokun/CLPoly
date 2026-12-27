@@ -552,7 +552,7 @@ namespace clpoly{
                 groups[d].push_back(idx);
             }
 
-            for (auto& [d, indices] : groups)
+            for (const auto& [d, indices] : groups)
             {
                 int t = (int)indices.size();
 

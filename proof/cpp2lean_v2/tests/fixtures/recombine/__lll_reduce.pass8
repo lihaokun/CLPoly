@@ -73,6 +73,8 @@ partial def _lambda___lll_reduce_5_ir (M : LLLMatrix) (dot : (Array ZZ) → (Arr
 
 partial def _loop___lll_reduce_0_ir (i_2 : Nat) (U_2 : LLLMatrix) (n_1 : Nat) : (Int64 × LLLMatrix) :=
   if (i_2 < n_1) then
+    @cpp2lean_require (h_in_bounds): (i_2 < (Array.size U_2))
+    @cpp2lean_require (h_in_bounds): (i_2 < (Array.size (U_2[(i_2)]!)))
     let U_3 : LLLMatrix := (Array.set! U_2 i_2 (Array.set! (U_2[(i_2)]!) i_2 (((1 : Int32)).toInt)))
     let i_3 : Nat := (i_2 + (1 : Nat))
     _loop___lll_reduce_0_ir i_3 U_3 n_1
@@ -101,9 +103,11 @@ def _loop___lll_reduce_2_ir (j_2 : Nat) (mu_3 : Array (Array QQ)) (B_gs_3 : Arra
     let l_1 : Nat := (0 : Nat)
     let __loop_ret___lll_reduce_1_1 : (Int64 × QQ) := (_loop___lll_reduce_1_ir l_1 num_1 B_gs_3 i_5 j_2 mu_3)
     let num_2 : QQ := __loop_ret___lll_reduce_1_1.snd
+    @cpp2lean_require (h_in_bounds): (i_5 < (Array.size mu_3))
+    @cpp2lean_require (h_in_bounds): (j_2 < (Array.size (mu_3[(i_5)]!)))
     @cpp2lean_require (h_in_bounds): (j_2 < (Array.size B_gs_3))
-    @cpp2lean_require (h_in_bounds): (j_2 < (Array.size B_gs_3))
-    @cpp2lean_require (h_nonzero): ((B_gs_3[(j_2)]!) != 0)
+    @cpp2lean_require (h_in_bounds): (((B_gs_3[(j_2)]!) == (QQ.ofInt (0 : Int32))) || (j_2 < (Array.size B_gs_3)))
+    @cpp2lean_require (h_nonzero): (((B_gs_3[(j_2)]!) == (QQ.ofInt (0 : Int32))) || ((B_gs_3[(j_2)]!) != 0))
     let mu_4 : Array (Array QQ) := (Array.set! mu_3 i_5 (Array.set! (mu_3[(i_5)]!) j_2 (if ((B_gs_3[(j_2)]!) == (QQ.ofInt (0 : Int32))) then (QQ.ofInt (0 : Int32)) else (num_2 / (B_gs_3[(j_2)]!)))))
     let j_3 : Nat := (j_2 + (1 : Nat))
     _loop___lll_reduce_2_ir j_3 mu_4 B_gs_3 M i_5
@@ -131,6 +135,7 @@ def _loop___lll_reduce_4_ir (i_5 : Nat) (B_gs_3 : Array QQ) (mu_2 : Array (Array
     let j_1 : Nat := (0 : Nat)
     let __loop_ret___lll_reduce_2_1 : (Int64 × Array (Array QQ)) := (_loop___lll_reduce_2_ir j_1 mu_2 B_gs_3 M i_5)
     let mu_3 : Array (Array QQ) := __loop_ret___lll_reduce_2_1.snd
+    @cpp2lean_require (h_in_bounds): (i_5 < (Array.size B_gs_3))
     @cpp2lean_require (h_in_bounds): (i_5 < (Array.size M))
     @cpp2lean_require (h_in_bounds): (i_5 < (Array.size M))
     let B_gs_4 : Array QQ := (Array.set! B_gs_3 i_5 (QQ.mk (_lambda___lll_reduce_1_ir (M[(i_5)]!) (M[(i_5)]!)) ((1 : Int32)).toInt))
@@ -201,8 +206,12 @@ def _loop___lll_reduce_8_ir (j_12 : Nat) (mu_18 : Array (Array QQ)) (k_2 : Nat) 
     @cpp2lean_require (h_in_bounds): (k_2 < (Array.size (mu_18[(j_12)]!)))
     let t_1 : QQ := ((mu_18[(j_12)]!)[(k_2)]!)
     @cpp2lean_require (h_in_bounds): (j_12 < (Array.size mu_18))
+    @cpp2lean_require (h_in_bounds): (k_2 < (Array.size (mu_18[(j_12)]!)))
+    @cpp2lean_require (h_in_bounds): (j_12 < (Array.size mu_18))
     @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size (mu_18[(j_12)]!)))
     let mu_19 : Array (Array QQ) := (Array.set! mu_18 j_12 (Array.set! (mu_18[(j_12)]!) k_2 (((mu_18[(j_12)]!)[(k_2 - (1 : Nat))]!) - (mu_old_1 * t_1))))
+    @cpp2lean_require (h_in_bounds): (j_12 < (Array.size mu_19))
+    @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size (mu_19[(j_12)]!)))
     @cpp2lean_require (h_in_bounds): (j_12 < (Array.size mu_19))
     @cpp2lean_require (h_in_bounds): (k_2 < (Array.size (mu_19[(j_12)]!)))
     let mu_20 : Array (Array QQ) := (Array.set! mu_19 j_12 (Array.set! (mu_19[(j_12)]!) (k_2 - (1 : Nat)) (t_1 + (mu_new_1 * ((mu_19[(j_12)]!)[(k_2)]!)))))
@@ -226,6 +235,8 @@ partial def _loop___lll_reduce_9_ir (M_1 : LLLMatrix) (k_2 : Nat) (U_4 : LLLMatr
     let mu_15 : Array (Array QQ) := (Array.set! mu_9 k_2 __refret_0_1.fst)
     @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size mu_15))
     let mu_16 : Array (Array QQ) := (Array.set! mu_15 (k_2 - (1 : Nat)) __refret_0_1.snd)
+    @cpp2lean_require (h_in_bounds): (k_2 < (Array.size mu_16))
+    @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size (mu_16[(k_2)]!)))
     let mu_17 : Array (Array QQ) := (Array.set! mu_16 k_2 (Array.set! (mu_16[(k_2)]!) (k_2 - (1 : Nat)) mu_new_1))
     let j_11 : Nat := (k_2 + (1 : Nat))
     let __loop_ret___lll_reduce_8_1 : (Int64 × Array (Array QQ)) := (_loop___lll_reduce_8_ir j_11 mu_17 k_2 mu_new_1 mu_old_1 n_1)
@@ -256,14 +267,16 @@ partial def _loop___lll_reduce_9_ir (M_1 : LLLMatrix) (k_2 : Nat) (U_4 : LLLMatr
       @cpp2lean_require (h_in_bounds): (k_2 < (Array.size B_gs_7))
       @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size B_gs_7))
       let B_new_1 : QQ := ((B_gs_7[(k_2)]!) + ((mu_old_1 * mu_old_1) * (B_gs_7[(k_2 - (1 : Nat))]!)))
-      @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size B_gs_7))
-      @cpp2lean_require (h_nonzero): (B_new_1 != 0)
+      @cpp2lean_require (h_in_bounds): ((! (B_new_1 != (QQ.ofInt (0 : Int32)))) || ((k_2 - (1 : Nat)) < (Array.size B_gs_7)))
+      @cpp2lean_require (h_nonzero): ((! (B_new_1 != (QQ.ofInt (0 : Int32)))) || (B_new_1 != 0))
       let mu_new_1 : QQ := (if (B_new_1 != (QQ.ofInt (0 : Int32))) then ((mu_old_1 * (B_gs_7[(k_2 - (1 : Nat))]!)) / B_new_1) else (QQ.ofInt (0 : Int32)))
       if (B_new_1 != (QQ.ofInt (0 : Int32))) then
+        @cpp2lean_require (h_in_bounds): (k_2 < (Array.size B_gs_7))
         @cpp2lean_require (h_in_bounds): (k_2 < (Array.size B_gs_7))
         @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size B_gs_7))
         @cpp2lean_require (h_nonzero): (B_new_1 != 0)
         let B_gs_8 : Array QQ := (Array.set! B_gs_7 k_2 (((B_gs_7[(k_2)]!) * (B_gs_7[(k_2 - (1 : Nat))]!)) / B_new_1))
+        @cpp2lean_require (h_in_bounds): ((k_2 - (1 : Nat)) < (Array.size B_gs_8))
         let B_gs_9 : Array QQ := (Array.set! B_gs_8 (k_2 - (1 : Nat)) B_new_1)
         bb_47 M_3 U_6 k_2 mu_9 mu_new_1 mu_old_1 n_1 B_gs_9
       else
@@ -323,6 +336,7 @@ partial def __lll_reduce_ir (M : LLLMatrix) (U : LLLMatrix) (B : ZZ) (final_gs_n
   let _round_qq_1 : QQ → ZZ := _lambda___lll_reduce_2_ir
   let _row_sub_1 : Nat → Nat → ZZ → (LLLMatrix × LLLMatrix) := (_lambda___lll_reduce_3_ir M U_2 n_1)
   let _row_swap_1 : Nat → Nat → (LLLMatrix × LLLMatrix) := (_lambda___lll_reduce_4_ir M U_2)
+  @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size B_gs_1))
   @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size M))
   @cpp2lean_require (h_in_bounds): ((0 : Nat) < (Array.size M))
   let B_gs_2 : Array QQ := (Array.set! B_gs_1 (0 : Nat) (QQ.mk (_lambda___lll_reduce_1_ir (M[(0 : UInt64).toNat]!) (M[(0 : UInt64).toNat]!)) ((1 : Int32)).toInt))

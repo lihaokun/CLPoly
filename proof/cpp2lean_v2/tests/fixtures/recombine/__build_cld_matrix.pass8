@@ -1,6 +1,7 @@
 def _loop__lambda___build_cld_matrix_upoly_1_0_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_1 : SparsePolyZZ) (deg : Int32) : (Int64 × (UMonomial × ZZ)) :=
   if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
     let term_1 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    @cpp2lean_require (h_fits_int32): ((term_1.fst.deg >= (-2147483648 : Int64)) && (term_1.fst.deg <= (2147483647 : Int64)))
     if (((term_1.fst.deg).toInt32) == deg) then
       ((1 : Int64), term_1)
     else
@@ -19,7 +20,6 @@ partial def _lambda___build_cld_matrix_upoly_1_ir (p : SparsePolyZZ) (deg : Int3
   if (__loop_ret__lambda___build_cld_matrix_upoly_1_0__kind_1 == (0 : Int64)) then
     ((0 : Int32)).toInt
   else
-    @cpp2lean_require (h_fits_int32): ((term_1.fst.deg >= (-2147483648 : Int64)) && (term_1.fst.deg <= (2147483647 : Int64)))
     term_1.snd
 
 def _loop___build_cld_matrix_upoly_0_ir (__rangefor_idx_0_2 : Nat) (N_2 : Int32) (__rangefor_cont_0_1 : Array SparsePolyZZ) : (Int64 × Int32) :=
@@ -55,6 +55,8 @@ partial def _loop___build_cld_matrix_upoly_2_ir (i_2 : Int32) (M_3 : LLLMatrix) 
     @cpp2lean_require (h_nonneg): (i_2 >= (0 : Int32))
     @cpp2lean_require (h_nonneg): (r_1 >= (0 : Int32))
     @cpp2lean_require (h_nonneg): (i_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((i_2).toInt64.toUInt64) < (Array.size M_3))
+    @cpp2lean_require (h_in_bounds): ((((r_1).toNatClampNeg) + j_1) < (Array.size (M_3[((i_2).toInt64.toUInt64).toNat]!)))
     @cpp2lean_require (h_in_bounds): (((i_2).toInt64.toUInt64) < (Array.size cld))
     let M_4 : LLLMatrix := (Array.set! M_3 (((i_2).toInt64.toUInt64)).toNat (Array.set! (M_3[((i_2).toInt64.toUInt64).toNat]!) (((r_1).toNatClampNeg) + j_1) (_lambda___build_cld_matrix_upoly_1_ir (cld[((i_2).toInt64.toUInt64).toNat]!) col_idx_1)))
     let i_3 : Int32 := (i_2 + (1 : Int32))
@@ -79,6 +81,7 @@ partial def _loop___build_cld_matrix_upoly_3_ir (M_1 : LLLMatrix) (k_2 : Int32) 
     @cpp2lean_require (h_nonneg): (r_1 >= (0 : Int32))
     let new_row_1 : Array ZZ := (Array.replicate (((((r_1).toNatClampNeg) + j_1) + (1 : Nat))) (((0 : Int32)).toInt))
     @cpp2lean_require (h_nonneg): (r_1 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): ((((r_1).toNatClampNeg) + j_1) < (Array.size new_row_1))
     let new_row_2 : Array ZZ := (Array.set! new_row_1 (((r_1).toNatClampNeg) + j_1) m)
     let M_5 : LLLMatrix := (Array.push M_3 (id new_row_2))
     let J_new_3 : Int32 := (J_new_2 + (1 : Int32))

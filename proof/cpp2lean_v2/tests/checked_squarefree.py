@@ -18,7 +18,7 @@ def verify_asserts(root, sqf):
     cast = Call("__cast__({x}).toUInt64", [degree], u)
     remainder = BinOp("%", cast, Var("p", 1, u), u)
     loop, = root.aux_defs
-    if checks(loop) != [(1, BinOp("==", remainder, Lit(0, u), b))]:
+    if checks(loop) != [(3, BinOp("==", remainder, Lit(0, u), b))]:
         raise ValueError("unexpected pth-root assertion")
     head = Var("f", 0, NamedType("SparsePolyZp"))
     if checks(sqf) != [(0, UnaryOp("!", Call("Array.isEmpty", [head], None), b))]:
@@ -31,8 +31,9 @@ def guard_root(loop, entry):
     loop = edit(loop, "if (__rangefor_idx_0_2 <", "if live : (__rangefor_idx_0_2 <")
     loop = edit(loop, "__rangefor_cont_0_1[(__rangefor_idx_0_2)]!",
                 "__rangefor_cont_0_1[__rangefor_idx_0_2]'live")
-    before, after = loop.split("""    @cpp2lean_assert ((((term_1.fst.deg).toUInt64) % p_1) == (0 : UInt64))
-    @cpp2lean_require (h_nonneg): (term_1.fst.deg >= (0 : Int64))
+    before, after = loop.split("""    @cpp2lean_require (h_nonneg): (term_1.fst.deg >= (0 : Int64))
+    @cpp2lean_require (h_nonzero): (p_1 != (0 : UInt64))
+    @cpp2lean_assert ((((term_1.fst.deg).toUInt64) % p_1) == (0 : UInt64))
     @cpp2lean_require (h_nonneg): (term_1.fst.deg >= (0 : Int64))
     @cpp2lean_require (h_fits_int64): ((((term_1.fst.deg).toUInt64) / p_1) <= (9223372036854775807 : UInt64))
     @cpp2lean_require (h_nonzero): (p_1 != (0 : UInt64))

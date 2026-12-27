@@ -27,7 +27,7 @@ defaults:
 
 jobs:
   lake-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
 
     steps:
@@ -102,6 +102,12 @@ jobs:
             python3 scripts/check_axiom_audit.py "$f" "$out"
           done
 
+      - name: Pin Clang for translator probes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libboost-dev libgmp-dev
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+
       - name: Execute checked C++ arithmetic probes in Lean
         working-directory: proof/lean
         run: |
@@ -139,7 +145,5 @@ jobs:
 
       - name: Compare native and Lean executions
         run: |
-          sudo apt-get update
-          sudo apt-get install -y libboost-dev libgmp-dev
           make -C proof/b2b cpp_driver
           python3 proof/b2b/runner/runner.py proof/b2b/vectors

@@ -17,8 +17,8 @@ import build_strict_gcd as gcd
 from build_strict_edf import generate_random
 from build_strict_ddf import STRICT_DDF_ROOTS
 import lower_hensel_pipeline as hensel
-from ir_types import BaseType, BinOp, UnaryOp, RequireStmt
-from pass5_operator_resolve import clang_arithmetic, verify_execution_sites
+from ir_types import ArithmeticSite, BaseType, BinOp, UnaryOp, RequireStmt
+from pass5_operator_resolve import clang_arithmetic, verify_counter_source, verify_execution_sites
 from pass8_checked import CheckedEmitter
 from pass8_binomial import verify_bound
 from checked_division import verify_division
@@ -43,16 +43,29 @@ def operands(node):
     return f"{tag}({','.join(args)})" if args else str(tag)
 
 
-def arithmetic(ast, checked, *, proved_step=False, raw=False, proved=False):
+def arithmetic(ast, checked, *, steps=(), raw=False, proved=False):
+    # Consume the exact certified operations in order. No other signed
+    # expression in a counter function inherits the step proof.
+    index = 0
     for node, op, domain in clang_arithmetic(ast):
         if domain in (BaseType.NAT, BaseType.UINT32, BaseType.UINT64,
                       BaseType.UINT128, BaseType.FLOAT):
             continue
         if domain not in (BaseType.INT32, BaseType.INT64):
             raise ValueError(f"{ast['name']}: unclassified {op} on {domain}")
-        status = ("proved" if proved else "proved-step" if proved_step else
-                  "checked" if checked else "raw" if raw else "pending")
-        yield f"clang {status} {domain.value} {op} {operands(node)}"
+        args = operands(node)
+        status = "proved" if proved else "checked" if checked else "raw" if raw else "pending"
+        if steps:
+            if index >= len(steps):
+                raise ValueError("extra arithmetic outside proved step")
+            site, expected = steps[index]
+            if (site.index, site.op, site.ty, expected) != (index, op, domain, args):
+                raise ValueError(f"changed proved step {site}: {args}")
+            status = "proved-step"
+            index += 1
+        yield f"clang {status} {domain.value} {op} {args}"
+    if index != len(steps):
+        raise ValueError("missing proved step")
 
 
 def obligations(obj, path):
@@ -118,6 +131,7 @@ HANDLERS = {
     "recombine/__build_cld_matrix": "StrictVanHoeij.buildCldMatrix",
     "recombine/__cld_polys": "StrictRecombine.cldPolys",
     "recombine/__extract_candidates": "StrictRecombine.extractCandidates",
+    "recombine/__lll_short_span_from_norms": "StrictVanHoeij.shortSpanFromNorms",
     "recombine/__lll_reduce": "StrictVanHoeij.lllReduceWithNorms",
     "recombine/__vanhoeij_choose_parameters": "StrictVanHoeijParameters.selectParameters",
     "recombine/__vanhoeij_cld_bound": "StrictVanHoeij.cldBound",
@@ -173,8 +187,11 @@ def inventory(label, ast, hir, mir):
             raise ValueError(f"{label}: checked sites lost in MIR")
         CheckedEmitter(mir, overflow_throw=mir.base_name == "__vanhoeij_next_precision").emit()
     counter = corpus.CHECKED_COUNTERS.get(hir.base_name)
+    steps = ()
     if counter:
-        _, name = counter
+        var, name = counter
+        verify_counter_source(ast, hir)
+        steps = ((ArithmeticSite(name, 0, "+", BaseType.INT32), f"++({var})"),)
         if name == HENSEL:
             loop, = (aux for aux in mir.aux_defs if aux.base_name == name)
             body = emit_hensel(loop)
@@ -190,9 +207,15 @@ def inventory(label, ast, hir, mir):
     raw = label.startswith("corpus/")
     verify_execution_sites(hir)
     verify_execution_sites(mir)
-    random_step = label == "strict/__upoly_random"
-    if random_step and generate_random(mir).count("CheckedInt.decrement64 ") != 2:
-        raise ValueError(f"{label}: missing or duplicated proved decrement")
+    if label == "strict/__upoly_random":
+        if generate_random(mir).count("CheckedInt.decrement64 ") != 2:
+            raise ValueError(f"{label}: missing or duplicated proved decrement")
+        steps = tuple((ArithmeticSite("__upoly_random_ir", i, "-", BaseType.INT64), expr)
+                      for i, expr in enumerate(("-(max_deg,1)", "--(d)")))
+    if steps:
+        expected = tuple(site for site, _ in steps)
+        if hir.arithmetic_sites != expected or mir.arithmetic_sites != expected:
+            raise ValueError(f"{label}: unexpected arithmetic outside proved steps")
     proved = label in {"hensel/__binomial", "hensel/__mignotte_bound"}
     if proved:
         verify_bound(mir)
@@ -209,8 +232,7 @@ def inventory(label, ast, hir, mir):
     if label.startswith("recombine/"):
         verify_helper(mir)
         proved = True
-    for line in arithmetic(ast, checked, proved_step=counter is not None or random_step,
-                           raw=raw, proved=proved):
+    for line in arithmetic(ast, checked, steps=steps, raw=raw, proved=proved):
         if line.startswith("clang pending "):
             raise ValueError(f"{label}: missing signed lowering: {line}")
         yield line

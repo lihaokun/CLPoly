@@ -41,6 +41,22 @@ from ir_types import (
 # §A. CFG 构造
 # ============================================================
 
+def _contains_return(stmts):
+    """A return crosses every enclosing loop, unlike break or continue."""
+    for s in stmts:
+        if isinstance(s, ReturnStmt):
+            return True
+        if isinstance(s, IfStmt):
+            if _contains_return(s.then_body) or _contains_return(s.else_body or []):
+                return True
+        if isinstance(s, BlockStmt) and _contains_return(s.stmts):
+            return True
+        if isinstance(s, (WhileStmt, DoWhileStmt, RangeForStmt, ForStmt)):
+            if _contains_return(s.body):
+                return True
+    return False
+
+
 class CFGBuilder:
     """从结构化 HIR body 构造 CFG。"""
 
@@ -130,6 +146,7 @@ class CFGBuilder:
             body = self.new_bb()
             exit_bb = self.new_bb()
             current.terminator = JumpTerm(target=header.bb_id)
+            header.stmts.extend(s.cond_requires)
             header.terminator = CondJumpTerm(
                 cond=s.cond, then_bb=body.bb_id, else_bb=exit_bb.bb_id)
             body_ctx = {"header": header, "exit": exit_bb,
@@ -152,6 +169,7 @@ class CFGBuilder:
             if body_end.terminator is None:
                 body_end.terminator = JumpTerm(target=check.bb_id)
             cond = s.cond if s.cond is not None else Lit(True, ty=BaseType.BOOL)
+            check.stmts.extend(s.cond_requires)
             check.terminator = CondJumpTerm(
                 cond=cond, then_bb=body.bb_id, else_bb=exit_bb.bb_id)
             self._constant_loop_header(cond, check, body)
@@ -168,6 +186,7 @@ class CFGBuilder:
             exit_bb = self.new_bb()
             current.terminator = JumpTerm(target=header.bb_id)
             cond = s.cond if s.cond is not None else Lit(True, ty=BaseType.BOOL)
+            header.stmts.extend(s.cond_requires)
             header.terminator = CondJumpTerm(
                 cond=cond, then_bb=body.bb_id, else_bb=exit_bb.bb_id)
             body_ctx = {"header": header, "exit": exit_bb,
@@ -182,6 +201,8 @@ class CFGBuilder:
             return exit_bb
 
         if isinstance(s, RangeForStmt):
+            if s.is_mutable_ref and _contains_return(s.body):
+                raise ValueError("return bypasses mutable range-for writeback")
             # B8 修复：真展开为索引循环
             #   __rangefor_cont_N := <container>
             #   __rangefor_idx_N  := 0
@@ -1040,14 +1061,17 @@ def _rewrite_iter_deref_in_stmts(stmts: list[StmtIR],
                 else_body=_rewrite_iter_deref_in_stmts(s.else_body or [], origins)))
         elif isinstance(s, WhileStmt):
             out.append(WhileStmt(
+                cond_requires=_rewrite_iter_deref_in_stmts(s.cond_requires, origins),
                 cond=_rewrite_iter_deref_in_expr(s.cond, origins),
                 body=_rewrite_iter_deref_in_stmts(s.body, origins)))
         elif isinstance(s, DoWhileStmt):
             out.append(DoWhileStmt(
+                cond_requires=_rewrite_iter_deref_in_stmts(s.cond_requires, origins),
                 cond=_rewrite_iter_deref_in_expr(s.cond, origins),
                 body=_rewrite_iter_deref_in_stmts(s.body, origins)))
         elif isinstance(s, ForStmt):
             out.append(ForStmt(
+                cond_requires=_rewrite_iter_deref_in_stmts(s.cond_requires, origins),
                 init=_rewrite_iter_deref_in_stmts(s.init, origins),
                 cond=_rewrite_iter_deref_in_expr(s.cond, origins),
                 step=_rewrite_iter_deref_in_stmts(s.step, origins),
@@ -1291,14 +1315,17 @@ def _rewrite_seq_iter_in_stmts(stmts: list[StmtIR],
                 else_body=_rewrite_seq_iter_in_stmts(s.else_body or [], seq_origins)))
         elif isinstance(s, WhileStmt):
             out.append(WhileStmt(
+                cond_requires=_rewrite_seq_iter_in_stmts(s.cond_requires, seq_origins),
                 cond=_rewrite_seq_iter_in_expr(s.cond, seq_origins),
                 body=_rewrite_seq_iter_in_stmts(s.body, seq_origins)))
         elif isinstance(s, DoWhileStmt):
             out.append(DoWhileStmt(
+                cond_requires=_rewrite_seq_iter_in_stmts(s.cond_requires, seq_origins),
                 cond=_rewrite_seq_iter_in_expr(s.cond, seq_origins),
                 body=_rewrite_seq_iter_in_stmts(s.body, seq_origins)))
         elif isinstance(s, ForStmt):
             out.append(ForStmt(
+                cond_requires=_rewrite_seq_iter_in_stmts(s.cond_requires, seq_origins),
                 init=_rewrite_seq_iter_in_stmts(s.init, seq_origins),
                 cond=_rewrite_seq_iter_in_expr(s.cond, seq_origins),
                 step=_rewrite_seq_iter_in_stmts(s.step, seq_origins),

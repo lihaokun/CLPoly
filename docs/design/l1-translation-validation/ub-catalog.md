@@ -44,10 +44,8 @@
 |------|------|
 | C++ 标准 | [expr.shift]/1: "If the value of the right operand is negative or is greater than or equal to the width of the promoted left operand, the behavior is undefined" |
 | 触发 | `a << n`, `a >> n`（signed 和 unsigned 均适用） |
-| 检测规则 | `BinOp("<<", lhs, rhs)` 或 `BinOp(">>", lhs, rhs)` → 对 `rhs` 生成目标 |
-| Lean 证明目标 | `rhs < 64`（假设操作数为 64 位；32 位时为 `rhs < 32`） |
-| 示例 | `p << norm` → `require h_shift : norm < 64` |
-| 注意 | 当前统一按 64 位处理。如果操作数是 32 位，需要检查 Clang AST 中的类型信息调整位宽。 |
+| 当前处理 | CheckedEmitter 与通用 RawExec 都拒绝内建移位。任意精度 ZZ 的左移使用 Nat 位数，单独处理。 |
+| 后续支持要求 | 检查位数非负且小于提升后左操作数的实际位宽，并按 C++ 版本处理有符号左移的值域。 |
 
 ### UB-6: 有符号整数溢出
 
@@ -133,11 +131,10 @@ CLPoly C++ 子集（blueprint §5a.1）的全部 UB 源：
 | 数组越界 | ✅ | UB-2 |
 | 空容器 front/back | ✅ | UB-3 |
 | 移位越界 | ✅ | UB-4 |
-| assert 失败 | ✅ | UB-5（SSA 阶段） |
+| assert 失败 | ✅ | UB-8 |
 | 有符号溢出 | ✅ | UB-6 |
 | unsigned→signed 转换溢出 | ✅ | UB-7 |
 | unsigned 溢出 | 不需要 | 不检测-1 |
-| signed 溢出 | 暂不检测 | 不检测-2 |
 | 空指针 | 不适用 | 不检测-3 |
 | 悬垂引用 | 不适用 | 不检测-4 |
 | 数据竞争 | 不适用 | 不检测-5 |

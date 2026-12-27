@@ -324,6 +324,7 @@ class IfStmt:
 class WhileStmt:
     cond: ExprIR
     body: list['StmtIR']
+    cond_requires: list['RequireStmt'] = field(default_factory=list)
 
 
 @dataclass
@@ -333,6 +334,7 @@ class ForStmt:
     cond: ExprIR
     step: list['StmtIR']
     body: list['StmtIR']
+    cond_requires: list['RequireStmt'] = field(default_factory=list)
 
 
 @dataclass
@@ -355,6 +357,7 @@ class RangeForStmt:
 class DoWhileStmt:
     body: list['StmtIR']
     cond: ExprIR
+    cond_requires: list['RequireStmt'] = field(default_factory=list)
 
 
 @dataclass

@@ -6,6 +6,8 @@
 #ifndef CLPOLY_UPOLYNOMIAL_HH
 #define CLPOLY_UPOLYNOMIAL_HH
 #include <clpoly/polynomial.hh>
+#include <limits>
+#include <stdexcept>
 namespace clpoly{
     class umonomial
     {
@@ -20,7 +22,11 @@ namespace clpoly{
             constexpr operator int64_t () const{return this->__deg;}
             friend inline umonomial operator*  (umonomial p1,umonomial p2)
             {
-                return umonomial(p1.deg()+p2.deg());
+                const int64_t a = p1.deg(), b = p2.deg();
+                if ((b > 0 && a > std::numeric_limits<int64_t>::max() - b) ||
+                    (b < 0 && a < std::numeric_limits<int64_t>::min() - b))
+                    throw std::overflow_error("univariate product degree exceeds int64_t");
+                return umonomial(a + b);
             }
             friend inline umonomial operator/  (umonomial p1,umonomial p2)
             {

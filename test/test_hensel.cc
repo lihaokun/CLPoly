@@ -58,6 +58,32 @@ upolynomial_<ZZ> product_mod(const std::vector<upolynomial_<ZZ>>& factors, const
 }
 
 int main() {
+    CLPOLY_TEST("Signed degree bounds before dense allocation and Hensel products");
+    {
+        constexpr int64_t M = std::numeric_limits<int64_t>::max();
+        auto overflow = [](auto operation) {
+            try { operation(); }
+            catch (const std::overflow_error&) { return true; }
+            return false;
+        };
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            (void)__squarefree_Zp(make_upoly_zp({{M, 1}, {1, 1}}, 7));
+        }), true);
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            (void)__hensel_tree_build({make_upoly_zp({{1, 1}, {0, 2}}, 5),
+                make_upoly_zp({{M, 1}}, 5), make_upoly_zp({{1, 1}, {0, 1}}, 5)}, 5);
+        }), true);
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            __hensel_node node{};
+            node.g = make_upoly_zz({{1, 1}});
+            node.h = make_upoly_zz({{1, 1}, {0, 1}});
+            node.s = make_upoly_zz({{M, 1}, {M - 1, 1}, {0, -1}});
+            node.t = make_upoly_zz({{M, -1}, {0, 1}});
+            __hensel_step(node, make_upoly_zz({{2, 1}, {1, 1}}), ZZ(5));
+        }), true);
+        CLPOLY_ASSERT_EQ((umonomial(M - 1) * umonomial(1)).deg(), M);
+        CLPOLY_ASSERT_EQ(overflow([] { (void)(umonomial(INT64_MIN) * umonomial(-1)); }), true);
+    }
     CLPOLY_TEST("EDF random polynomial degree and engine state");
     {
         std::mt19937 rng(42);

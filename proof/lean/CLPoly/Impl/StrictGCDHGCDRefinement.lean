@@ -2878,22 +2878,24 @@ structure GcdHgcdDivremWorkspace (heap : RawHeap)
   r_j : R.region ≠ J.region
   g_j : G.region ≠ J.region
 
-/-- Dynamic physical safety for every represented loop state.  It carries no
+/-- Dynamic physical safety on the layout allocated at entry.  It carries no
 semantic output and is therefore stable under the lengths returned by the
 actual checked HGCD execution. -/
-def GcdHgcdDynamicDivremWorkspaceProvider (this : DenseUPolyZp)
+def GcdHgcdDynamicDivremWorkspaceProvider (origin : RawHeap) (this : DenseUPolyZp)
     (G J Q R : RawPtr UInt64) (W3 : RawPtr Word3) : Prop :=
-  ∀ (heap : RawHeap) (lenG lenJ : Nat)
+  ∀ (heap : RawHeap), RawHeap.SameLayout origin heap →
+    ∀ (lenG lenJ : Nat)
     (left right : Polynomial (ZMod this._p.toNat)),
     RawDensePolyRep this heap G lenG left →
     RawDensePolyRep this heap J lenJ right →
     GcdHgcdDivremWorkspace heap G J Q R W3 lenG lenJ
 
 /-- Dynamic local-vector safety for the small Euclid branch. -/
-def GcdHgcdDynamicEuclidWorkspaceProvider (this : DenseUPolyZp)
+def GcdHgcdDynamicEuclidWorkspaceProvider (origin : RawHeap) (this : DenseUPolyZp)
     (G J R euclidA euclidB euclidQ euclidR : RawPtr UInt64)
     (euclidW3 : RawPtr Word3) : Prop :=
-  ∀ (heap : RawHeap) (lenJ lenR : Nat)
+  ∀ (heap : RawHeap), RawHeap.SameLayout origin heap →
+    ∀ (lenJ lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat)),
     RawDensePolyRep this heap J lenJ divisor →
     RawDensePolyRep this heap R lenR remainder →
@@ -2911,6 +2913,9 @@ structure GcdHgcdDynamicHgcdWorkspace (this : DenseUPolyZp)
     (W scratch : RawPtr UInt64) (heap : RawHeap) (lenJ lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
     (horder : lenR < lenJ) : Type where
+  preservesLayout : ∀ out,
+    hgcdRecursiveCallChecked this M hM false G J J R lenJ lenR W scratch heap = .ok out →
+    RawHeap.SameLayout heap out.heap
   invocation : HgcdRecursiveInvocationTotalWorkspace this M hM false G J J R
     lenJ lenR W scratch heap divisor remainder hcfg hp horder
   descendants : HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg
@@ -2919,12 +2924,13 @@ structure GcdHgcdDynamicHgcdWorkspace (this : DenseUPolyZp)
 /-- Dynamic physical provider for every represented large-branch state.  It
 contains recursive allocation safety but neither an HGCD result nor a length
 claim. -/
-def GcdHgcdDynamicHgcdWorkspaceProvider (this : DenseUPolyZp)
+def GcdHgcdDynamicHgcdWorkspaceProvider (origin : RawHeap) (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
     (M : HgcdMat) (hM : M.Valid) (G J R : RawPtr UInt64)
     (W scratch : RawPtr UInt64) : Type :=
-  ∀ (heap : RawHeap) (lenJ lenR : Nat)
+  ∀ (heap : RawHeap), RawHeap.SameLayout origin heap →
+    ∀ (lenJ lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
     (horder : lenR < lenJ),
     RawDensePolyRep this heap J lenJ divisor →
@@ -2941,6 +2947,9 @@ structure GcdHgcdInitialHgcdWorkspace (this : DenseUPolyZp)
     (W scratch : RawPtr UInt64) (heap : RawHeap) (lenB lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
     (horder : lenR < lenB) : Type where
+  preservesLayout : ∀ out,
+    hgcdRecursiveCallChecked this M hM false G J B R lenB lenR W scratch heap = .ok out →
+    RawHeap.SameLayout heap out.heap
   invocation : HgcdRecursiveInvocationTotalWorkspace this M hM false G J B R
     lenB lenR W scratch heap divisor remainder hcfg hp horder
   descendants : HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg
@@ -2948,12 +2957,13 @@ structure GcdHgcdInitialHgcdWorkspace (this : DenseUPolyZp)
 
 /-- Dynamic physical provider for the exact first HGCD call reached after the
 entry division. -/
-def GcdHgcdInitialHgcdWorkspaceProvider (this : DenseUPolyZp)
+def GcdHgcdInitialHgcdWorkspaceProvider (origin : RawHeap) (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
     (M : HgcdMat) (hM : M.Valid) (G J B R : RawPtr UInt64)
     (W scratch : RawPtr UInt64) (lenB : Nat) : Type :=
-  ∀ (heap : RawHeap) (lenR : Nat)
+  ∀ (heap : RawHeap), RawHeap.SameLayout origin heap →
+    ∀ (lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
     (horder : lenR < lenB),
     RawDensePolyRep this heap B lenB divisor →
@@ -2963,18 +2973,19 @@ def GcdHgcdInitialHgcdWorkspaceProvider (this : DenseUPolyZp)
 
 /-- The entry's actual first checked HGCD call succeeds and preserves the
 represented pair's normalized gcd, without a preselected result. -/
-theorem gcdHgcdInitial_hgcd_step_succeeds (this : DenseUPolyZp)
+theorem gcdHgcdInitial_hgcd_step_succeeds {origin : RawHeap} (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
     (M : HgcdMat) (hM : M.Valid) (G J B R : RawPtr UInt64)
     (W scratch : RawPtr UInt64) (lenB : Nat)
-    (physical : GcdHgcdInitialHgcdWorkspaceProvider this hcfg hp M hM G J B R
+    (physical : GcdHgcdInitialHgcdWorkspaceProvider origin this hcfg hp M hM G J B R
       W scratch lenB)
     (heap : RawHeap) (lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
     (horder : lenR < lenB)
     (hdivisor : RawDensePolyRep this heap B lenB divisor)
-    (hremainder : RawDensePolyRep this heap R lenR remainder) :
+    (hremainder : RawDensePolyRep this heap R lenR remainder)
+    (hlayoutIn : RawHeap.SameLayout origin heap) :
     ∃ (result : HgcdRecursiveResult)
       (finalG finalJ : Polynomial (ZMod this._p.toNat)),
       hgcdRecursiveCallChecked this M hM false G J B R lenB lenR W scratch
@@ -2982,26 +2993,29 @@ theorem gcdHgcdInitial_hgcd_step_succeeds (this : DenseUPolyZp)
       RawDensePolyRep this result.heap G result.lenA finalG ∧
       RawDensePolyRep this result.heap J result.lenB finalJ ∧
       normalize (EuclideanDomain.gcd divisor remainder) =
-        normalize (EuclideanDomain.gcd finalG finalJ) := by
-  let node := physical heap lenR divisor remainder horder hdivisor hremainder
+        normalize (EuclideanDomain.gcd finalG finalJ) ∧
+      RawHeap.SameLayout origin result.heap := by
+  let node := physical heap hlayoutIn lenR divisor remainder horder hdivisor hremainder
   rcases hgcdRecursiveCallChecked_succeeds_wf this hcfg hp M hM false G J B R
       lenB lenR W scratch heap divisor remainder horder node.invocation
       node.descendants with
     ⟨result, finalG, finalJ, entries, hrun, hInvariant⟩
   exact ⟨result, finalG, finalJ, hrun, hInvariant.aRep, hInvariant.bRep,
-    hInvariant.gcdPreserved⟩
+    hInvariant.gcdPreserved,
+    fun ptr n => (hlayoutIn ptr n).trans (node.preservesLayout result hrun ptr n)⟩
 
 /-- Dynamic form of the loop-head divrem refinement. -/
-theorem gcdHgcdLoop_dynamic_divrem_step (this : DenseUPolyZp)
+theorem gcdHgcdLoop_dynamic_divrem_step {origin : RawHeap} (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (G J Q R : RawPtr UInt64) (W3 : RawPtr Word3)
     (lenG lenJ : Nat) (heap : RawHeap)
     (left right : Polynomial (ZMod this._p.toNat))
-    (physical : GcdHgcdDynamicDivremWorkspaceProvider this G J Q R W3)
+    (physical : GcdHgcdDynamicDivremWorkspaceProvider origin this G J Q R W3)
     (hlenJPos : 0 < lenJ)
     (hleft : RawDensePolyRep this heap G lenG left)
     (hright : RawDensePolyRep this heap J lenJ right)
-    (hcfg : DensePreinvConfigured this) :
+    (hcfg : DensePreinvConfigured this)
+    (hlayoutIn : RawHeap.SameLayout origin heap) :
     ∃ heap' lenQ lenR quotient remainder,
       Generated.StrictDivrem.dense_upoly_zp__poly_divrem_ir this Q R G lenG J
           lenJ W3 heap = .ok (heap', lenQ, lenR) ∧
@@ -3011,7 +3025,7 @@ theorem gcdHgcdLoop_dynamic_divrem_step (this : DenseUPolyZp)
       normalize (EuclideanDomain.gcd left right) =
         normalize (EuclideanDomain.gcd right remainder) ∧
       RawHeap.SameLayout heap heap' ∧ lenR < lenJ := by
-  have ws := physical heap lenG lenJ left right hleft hright
+  have ws := physical heap hlayoutIn lenG lenJ left right hleft hright
   rcases polyDivrem_next_state this Q R G J lenG lenJ W3 heap left right
       hlenJPos hleft hright ws.validQ ws.validR ws.validW3
       ws.quotientCapacity ws.r_g ws.w3_g ws.w3_j ws.q_j ws.q_w3 ws.r_w3
@@ -3022,23 +3036,24 @@ theorem gcdHgcdLoop_dynamic_divrem_step (this : DenseUPolyZp)
     hRRep, hgcd, hlayout, hlt⟩
 
 /-- Dynamic form of the exact small raw-Euclid branch refinement. -/
-theorem gcdHgcdLoop_dynamic_euclid_step (this : DenseUPolyZp)
+theorem gcdHgcdLoop_dynamic_euclid_step {origin : RawHeap} (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (G J R euclidA euclidB euclidQ euclidR : RawPtr UInt64)
     (euclidW3 : RawPtr Word3) (lenJ lenR : Nat) (heap : RawHeap)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
-    (physical : GcdHgcdDynamicEuclidWorkspaceProvider this G J R euclidA
+    (physical : GcdHgcdDynamicEuclidWorkspaceProvider origin this G J R euclidA
       euclidB euclidQ euclidR euclidW3)
     (hdivisor : RawDensePolyRep this heap J lenJ divisor)
     (hremainder : RawDensePolyRep this heap R lenR remainder)
-    (hcfg : DensePreinvConfigured this) :
+    (hcfg : DensePreinvConfigured this)
+    (hlayoutIn : RawHeap.SameLayout origin heap) :
     ∃ heap' lenG result,
       strictGcdEuclidRaw this G J R euclidA euclidB euclidQ euclidR
           euclidW3 lenJ lenR heap = .ok ⟨heap', lenG⟩ ∧
       RawDensePolyRep this heap' G lenG result ∧
       normalize (EuclideanDomain.gcd divisor remainder) = normalize result ∧
       RawHeap.SameLayout heap heap' := by
-  rcases physical heap lenJ lenR divisor remainder hdivisor hremainder with
+  rcases physical heap hlayoutIn lenJ lenR divisor remainder hdivisor hremainder with
     ⟨capacity, hworkspace, hlenJ, hlenR, hcapacity⟩
   exact strictGcdEuclidRaw_refines this G J R euclidA euclidB euclidQ euclidR
     euclidW3 lenJ lenR capacity heap divisor remainder hworkspace hlenJ hlenR
@@ -3202,18 +3217,19 @@ theorem hgcdRecursiveCallChecked_gcd_step_of_large
 
 /-- Reachable large-branch execution, termination, and semantics are all
 derived from physical safety.  No successful HGCD call is assumed. -/
-theorem gcdHgcdLoop_dynamic_hgcd_step_succeeds (this : DenseUPolyZp)
+theorem gcdHgcdLoop_dynamic_hgcd_step_succeeds {origin : RawHeap} (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
     (M : HgcdMat) (hM : M.Valid) (G J R : RawPtr UInt64)
     (W scratch : RawPtr UInt64)
-    (physical : GcdHgcdDynamicHgcdWorkspaceProvider this hcfg hp M hM G J R
+    (physical : GcdHgcdDynamicHgcdWorkspaceProvider origin this hcfg hp M hM G J R
       W scratch)
     (heap : RawHeap) (lenJ lenR : Nat)
     (divisor remainder : Polynomial (ZMod this._p.toNat))
     (horder : lenR < lenJ) (hlarge : ¬ lenJ < hgcdRecursiveCutoff)
     (hdivisor : RawDensePolyRep this heap J lenJ divisor)
-    (hremainder : RawDensePolyRep this heap R lenR remainder) :
+    (hremainder : RawDensePolyRep this heap R lenR remainder)
+    (hlayoutIn : RawHeap.SameLayout origin heap) :
     ∃ (result : HgcdRecursiveResult)
       (finalG finalJ : Polynomial (ZMod this._p.toNat)),
       hgcdRecursiveCallChecked this M hM false G J J R lenJ lenR W scratch
@@ -3222,8 +3238,9 @@ theorem gcdHgcdLoop_dynamic_hgcd_step_succeeds (this : DenseUPolyZp)
       RawDensePolyRep this result.heap J result.lenB finalJ ∧
       normalize (EuclideanDomain.gcd divisor remainder) =
         normalize (EuclideanDomain.gcd finalG finalJ) ∧
-      result.lenB < lenJ := by
-  let node := physical heap lenJ lenR divisor remainder horder hdivisor
+      result.lenB < lenJ ∧
+      RawHeap.SameLayout origin result.heap := by
+  let node := physical heap hlayoutIn lenJ lenR divisor remainder horder hdivisor
     hremainder
   rcases hgcdRecursiveCallChecked_succeeds_wf this hcfg hp M hM false G J J R
       lenJ lenR W scratch heap divisor remainder horder node.invocation
@@ -3233,12 +3250,13 @@ theorem gcdHgcdLoop_dynamic_hgcd_step_succeeds (this : DenseUPolyZp)
     simp only [hgcdRecursiveCutoff] at hlarge
     omega
   exact ⟨result, finalG, finalJ, hrun, hInvariant.aRep, hInvariant.bRep,
-    hInvariant.gcdPreserved, hInvariant.stopped.trans hhalf⟩
+    hInvariant.gcdPreserved, hInvariant.stopped.trans hhalf,
+    fun ptr n => (hlayoutIn ptr n).trans (node.preservesLayout result hrun ptr n)⟩
 
 /-- Total refinement of every represented state of the exact generated
 `_gcd_hgcd` loop.  The recursion measure is exactly the source variable
 `lenJ`, and execution remains the generated raw control flow. -/
-theorem gcdHgcdLoop_succeeds_wf (this : DenseUPolyZp)
+theorem gcdHgcdLoop_succeeds_wf {origin : RawHeap} (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
     (M : HgcdMat) (hM : M.Valid)
@@ -3249,15 +3267,16 @@ theorem gcdHgcdLoop_succeeds_wf (this : DenseUPolyZp)
     (euclidDecrease : Generated.StrictEuclidGCD.DivremLengthDecreases this
       euclidQ euclidW3)
     (loopDecrease : HgcdGcdLoopLengthDecreases this M hM W scratch)
-    (divremPhysical : GcdHgcdDynamicDivremWorkspaceProvider this G J Q R W3)
-    (euclidPhysical : GcdHgcdDynamicEuclidWorkspaceProvider this G J R
+    (divremPhysical : GcdHgcdDynamicDivremWorkspaceProvider origin this G J Q R W3)
+    (euclidPhysical : GcdHgcdDynamicEuclidWorkspaceProvider origin this G J R
       euclidA euclidB euclidQ euclidR euclidW3)
-    (hgcdPhysical : GcdHgcdDynamicHgcdWorkspaceProvider this hcfg hp M hM G J
+    (hgcdPhysical : GcdHgcdDynamicHgcdWorkspaceProvider origin this hcfg hp M hM G J
       R W scratch)
     (heap : RawHeap) (lenG lenJ : Nat)
     (left right : Polynomial (ZMod this._p.toNat))
     (hleft : RawDensePolyRep this heap G lenG left)
-    (hright : RawDensePolyRep this heap J lenJ right) :
+    (hright : RawDensePolyRep this heap J lenJ right)
+    (hlayoutIn : RawHeap.SameLayout origin heap) :
     ∃ (out : GcdHgcdRawResult)
       (result : Polynomial (ZMod this._p.toNat)),
       gcdHgcdLoop this M hM G J Q R W3 W scratch euclidA euclidB euclidQ
@@ -3276,13 +3295,15 @@ theorem gcdHgcdLoop_succeeds_wf (this : DenseUPolyZp)
   | succ prior =>
       have hlenJPos : 0 < prior + 1 := by omega
       rcases gcdHgcdLoop_dynamic_divrem_step this G J Q R W3 lenG
-          (prior + 1) heap left right divremPhysical hlenJPos hleft hright hcfg
+          (prior + 1) heap left right divremPhysical hlenJPos hleft hright hcfg hlayoutIn
           with
         ⟨heap1, lenQ, lenR, quotient, remainder, hdiv, hQ, hJ, hR, hgcdDiv,
           hlayout, hlenR⟩
+      have hsame : RawHeap.SameLayout origin heap1 :=
+        fun ptr n => (hlayoutIn ptr n).trans (hlayout ptr n)
       by_cases hzero : lenR = 0
       · subst lenR
-        have ws := divremPhysical heap lenG (prior + 1) left right hleft hright
+        have ws := divremPhysical heap hlayoutIn lenG (prior + 1) left right hleft hright
         have hG1 : heap1.ValidU64Slice G (prior + 1) :=
           (hlayout G (prior + 1)).mp ws.validGForDivisor
         rcases gcdHgcdLoop_zero_step this G J R (prior + 1) heap1 right
@@ -3311,7 +3332,7 @@ theorem gcdHgcdLoop_succeeds_wf (this : DenseUPolyZp)
       · by_cases hsmall : prior + 1 < hgcdRecursiveCutoff
         · rcases gcdHgcdLoop_dynamic_euclid_step this G J R euclidA euclidB
               euclidQ euclidR euclidW3 (prior + 1) lenR heap1 right remainder
-              euclidPhysical hJ hR hcfg with
+              euclidPhysical hJ hR hcfg hsame with
             ⟨heap2, lenOut, result, heuclid, hResult, hgcdEuclid, _⟩
           refine ⟨⟨heap2, lenOut⟩, result, ?_, hResult,
             hgcdDiv.trans hgcdEuclid⟩
@@ -3343,13 +3364,13 @@ theorem gcdHgcdLoop_succeeds_wf (this : DenseUPolyZp)
               rfl
         · rcases gcdHgcdLoop_dynamic_hgcd_step_succeeds this hcfg hp M hM G J
               R W scratch hgcdPhysical heap1 (prior + 1) lenR right remainder
-              hlenR hsmall hJ hR with
+              hlenR hsmall hJ hR hsame with
             ⟨next, nextG, nextJ, hhgcd, hNextG, hNextJ, hgcdHgcd,
-              hnextDecrease⟩
+              hnextDecrease, hnextLayout⟩
           rcases gcdHgcdLoop_succeeds_wf this hcfg hp M hM G J Q R W3 W
               scratch euclidA euclidB euclidQ euclidR euclidW3 euclidDecrease
               loopDecrease divremPhysical euclidPhysical hgcdPhysical
-              next.heap next.lenA next.lenB nextG nextJ hNextG hNextJ with
+              next.heap next.lenA next.lenB nextG nextJ hNextG hNextJ hnextLayout with
             ⟨out, result, hloop, hResult, hgcdRest⟩
           refine ⟨out, result, ?_, hResult,
             hgcdDiv.trans (hgcdHgcd.trans hgcdRest)⟩
@@ -3379,7 +3400,7 @@ decreasing_by
 
 /-- Total end-to-end refinement of the exact generated raw `_gcd_hgcd`
 entry.  The L2 gcd occurs only in the postcondition. -/
-theorem dense_upoly_zp__gcd_hgcd_raw_ir_succeeds (this : DenseUPolyZp)
+theorem dense_upoly_zp__gcd_hgcd_raw_ir_succeeds {origin : RawHeap} (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
     (M : HgcdMat) (hM : M.Valid)
@@ -3390,19 +3411,20 @@ theorem dense_upoly_zp__gcd_hgcd_raw_ir_succeeds (this : DenseUPolyZp)
     (euclidDecrease : Generated.StrictEuclidGCD.DivremLengthDecreases this
       euclidQ euclidW3)
     (loopDecrease : HgcdGcdLoopLengthDecreases this M hM W scratch)
-    (initialDivrem : GcdHgcdDynamicDivremWorkspaceProvider this A B Q R W3)
-    (initialHgcd : GcdHgcdInitialHgcdWorkspaceProvider this hcfg hp M hM G J B
+    (initialDivrem : GcdHgcdDynamicDivremWorkspaceProvider origin this A B Q R W3)
+    (initialHgcd : GcdHgcdInitialHgcdWorkspaceProvider origin this hcfg hp M hM G J B
       R W scratch lenB)
-    (loopDivrem : GcdHgcdDynamicDivremWorkspaceProvider this G J Q R W3)
-    (loopEuclid : GcdHgcdDynamicEuclidWorkspaceProvider this G J R euclidA
+    (loopDivrem : GcdHgcdDynamicDivremWorkspaceProvider origin this G J Q R W3)
+    (loopEuclid : GcdHgcdDynamicEuclidWorkspaceProvider origin this G J R euclidA
       euclidB euclidQ euclidR euclidW3)
-    (loopHgcd : GcdHgcdDynamicHgcdWorkspaceProvider this hcfg hp M hM G J R W
+    (loopHgcd : GcdHgcdDynamicHgcdWorkspaceProvider origin this hcfg hp M hM G J R W
       scratch)
     (heap : RawHeap) (left right : Polynomial (ZMod this._p.toNat))
     (hlenBPos : 0 < lenB)
     (hleft : RawDensePolyRep this heap A lenA left)
     (hright : RawDensePolyRep this heap B lenB right)
-    (hG : heap.ValidU64Slice G lenB) (hGB : G.region ≠ B.region) :
+    (hG : heap.ValidU64Slice G lenB) (hGB : G.region ≠ B.region)
+    (hlayoutIn : RawHeap.SameLayout origin heap) :
     ∃ (out : GcdHgcdRawResult)
       (result : Polynomial (ZMod this._p.toNat)),
       dense_upoly_zp__gcd_hgcd_raw_ir this M hM G A B J Q R W3 W scratch
@@ -3411,7 +3433,7 @@ theorem dense_upoly_zp__gcd_hgcd_raw_ir_succeeds (this : DenseUPolyZp)
       RawDensePolyRep this out.heap G out.lenG result ∧
       normalize (EuclideanDomain.gcd left right) = normalize result := by
   rcases gcdHgcdLoop_dynamic_divrem_step this A B Q R W3 lenA lenB heap left
-      right initialDivrem hlenBPos hleft hright hcfg with
+      right initialDivrem hlenBPos hleft hright hcfg hlayoutIn with
     ⟨heap1, lenQ, lenR, quotient, remainder, hdiv, hQ, hB1, hR1, hgcdDiv,
       hlayout, hlenR⟩
   by_cases hzero : lenR = 0
@@ -3440,12 +3462,13 @@ theorem dense_upoly_zp__gcd_hgcd_raw_ir_succeeds (this : DenseUPolyZp)
         subst actualHeap2
         rfl
   · rcases gcdHgcdInitial_hgcd_step_succeeds this hcfg hp M hM G J B R W
-        scratch lenB initialHgcd heap1 lenR right remainder hlenR hB1 hR1 with
-      ⟨first, firstG, firstJ, hfirst, hFirstG, hFirstJ, hgcdFirst⟩
+        scratch lenB initialHgcd heap1 lenR right remainder hlenR hB1 hR1
+        (fun ptr n => (hlayoutIn ptr n).trans (hlayout ptr n)) with
+      ⟨first, firstG, firstJ, hfirst, hFirstG, hFirstJ, hgcdFirst, hfirstLayout⟩
     rcases gcdHgcdLoop_succeeds_wf this hcfg hp M hM G J Q R W3 W scratch
         euclidA euclidB euclidQ euclidR euclidW3 euclidDecrease loopDecrease
         loopDivrem loopEuclid loopHgcd first.heap first.lenA first.lenB firstG
-        firstJ hFirstG hFirstJ with
+        firstJ hFirstG hFirstJ hfirstLayout with
       ⟨out, result, hloop, hResult, hgcdLoop⟩
     refine ⟨out, result, ?_, hResult,
       hgcdDiv.trans (hgcdFirst.trans hgcdLoop)⟩

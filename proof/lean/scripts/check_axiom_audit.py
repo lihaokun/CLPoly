@@ -14,8 +14,8 @@ import sys
 ALLOWED = {"propext", "Classical.choice", "Quot.sound"}
 
 PRINT_RE = re.compile(r"^\s*#print\s+axioms\s+(\S+)", re.MULTILINE)
-DEPENDS_RE = re.compile(r"'([^']+)' depends on axioms: \[([^\]]*)\]")
-NONE_RE = re.compile(r"'([^']+)' does not depend on any axioms")
+DEPENDS_RE = re.compile(r"^'([^'\n]+)' depends on axioms: \[([^\[\]]*)\][ \t]*$", re.MULTILINE)
+NONE_RE = re.compile(r"^'([^'\n]+)' does not depend on any axioms[ \t]*$", re.MULTILINE)
 # Lean 的错误消息格式："<file>:<line>:<col>: error: ..." 或行首 "error: ..."
 ERROR_RE = re.compile(r"(^|:\s?)error:", re.MULTILINE)
 
@@ -31,6 +31,26 @@ REQUIRED = {
     "Refinement.StrictDDF.sparseMod_refines_modByMonic",
     "Refinement.StrictDDF.strictModIR_matches_sparseMod",
     "Refinement.VanHoeijPass8Pipeline.concrete_lllFactorize_succeeds",
+    "Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_outcome",
+    "Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_correct_or_exit",
+    "Refinement.StrictSelectPrime.loop_error_origin",
+    "Refinement.StrictSelectPrime.selected_count_le",
+    "Refinement.StrictSelectPrime.integerEntry_nonempty",
+    "Refinement.StrictHensel.hensel_ready_witness",
+    "Refinement.StrictEDF.fair_retry_nonempty",
+    "Refinement.StrictEDF.edfTermination_nonempty",
+    "Refinement.StrictDDF.rawMulWorkspaceProvider_nonempty",
+    "Refinement.StrictDDF.oversized_singleton",
+    "Refinement.StrictSelectPrime.candidateRuntimeProvider_nonempty",
+    "Refinement.GCDWitness.nonzero_gcd_witness",
+    "Refinement.StrictHensel.ProductDegreesFit.signed",
+    "Refinement.StrictHensel.Pass8Divmod.Visit.invariant",
+    "Refinement.StrictHensel.Pass8Divmod.entryCalls",
+    "Refinement.StrictHensel.Pass8Divmod.stepCalls",
+} | {
+    f"CheckedInt.{op}{width}_spec"
+    for op in ("narrow", "add", "sub", "mul", "neg", "div", "rem")
+    for width in (32, 64)
 }
 
 
@@ -105,6 +125,9 @@ def main() -> int:
 
     reports = {}
     records = DEPENDS_RE.findall(output) + [(n, "") for n in NONE_RE.findall(output)]
+    remaining = NONE_RE.sub("", DEPENDS_RE.sub("", output))
+    if "depends on axioms" in remaining or "does not depend on any axioms" in remaining:
+        problems.append("公理报告格式错误")
     for raw_name, axioms in records:
         name = normalize(raw_name)
         if name in reports:
@@ -114,7 +137,9 @@ def main() -> int:
     missing = [n for n in audited if n not in reports]
     if missing:
         problems.append(f"{len(missing)} 条 #print axioms 没有对应报告，例如：" + ", ".join(missing[:5]))
-    for name in audited:
+    for name in sorted(set(reports) - set(audited)):
+        problems.append(f"未列入审计的公理报告 {name}")
+    for name in reports:
         extra = reports.get(name, set()) - ALLOWED
         if extra:
             problems.append(f"{name} 依赖非标准公理：{', '.join(sorted(extra))}")

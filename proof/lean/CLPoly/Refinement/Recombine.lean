@@ -17215,7 +17215,7 @@ theorem binomialLoopRaw_eq_choose (n k i : Nat)
               (n.choose (i + 1) : Int) * ((i : Int) + 1) := by
             exact_mod_cast hchoose.symm
           simpa [mul_comm] using hcast
-        rw [CheckedInt.positiveDiv, hstep, Int.mul_ediv_cancel_left _ (by omega)]
+        rw [CheckedInt.positiveDiv, hstep, Int.mul_tdiv_cancel_left _ (by omega)]
         exact ih (k - (i + 1)) (by omega) (i + 1) (by omega) rfl
       next hstop =>
         have hieq : i = k := by omega
@@ -17391,7 +17391,7 @@ theorem mignotteBoundRaw_eq_choose_isqrt (f : SparsePolyZZ)
         Generated.StrictHensel.__isqrt_ceil_raw_ir
           (Generated.StrictHensel.__upoly_norm_l2_sq_upoly_raw_ir f)) := by
   rw [Generated.StrictHensel.__mignotte_bound_upoly_raw_ir]
-  simp only [hleading]
+  simp only [hleading, hdegree, ↓reduceIte]
   simp only [CheckedInt.half64]
   rw [binomialRaw_degree_half_eq_choose leading.1.deg hdegree]
 
@@ -17830,6 +17830,9 @@ theorem hensel_output_modulus_bounds_scaled_divisor
         subst sourceLeading
         rw [Generated.StrictHensel.__mignotte_bound_upoly_raw_ir,
           hleading] at hboundRun
+        simp only [show leading.1.deg < 2 ^ 63 by
+          rw [← Option.some.inj ((Array.getElem?_eq_getElem hnonempty).symm.trans hleading)]
+          exact hdegree, ↓reduceIte] at hboundRun
         have hboundValue := Except.ok.inj hboundRun
         simp only [CheckedInt.half64] at hboundValue
         rw [hboundValue]
@@ -17852,6 +17855,9 @@ theorem hensel_output_modulus_bounds_scaled_divisor
         subst sourceLeading
         rw [Generated.StrictHensel.__mignotte_bound_upoly_raw_ir,
           hleading] at hboundRun
+        simp only [show leading.1.deg < 2 ^ 63 by
+          rw [← Option.some.inj ((Array.getElem?_eq_getElem hnonempty).symm.trans hleading)]
+          exact hdegree, ↓reduceIte] at hboundRun
         have hboundValue := Except.ok.inj hboundRun
         simp only [CheckedInt.half64] at hboundValue
         rw [hboundValue] at htargetLt

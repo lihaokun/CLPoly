@@ -1,7 +1,17 @@
 import B2B.StrictRuntime
+import CLPoly.Refinement.Hensel.Step
 import CLPoly.Generated.Pass8VanHoeijPipeline
 
 /-! Deterministic differential tests against the dense word implementation. -/
+
+example : CheckedInt.positiveDiv (-3) 2 (by decide) = -1 := by decide
+
+example : Generated.StrictHensel.__mignotte_bound_upoly_raw_ir #[(⟨2^63⟩, 1)] =
+    .error .arithmeticOverflow := by rfl
+
+example : ¬ Refinement.StrictHensel.ProductDegreesFit
+    #[(⟨2^63 - 1⟩, 1)] #[(⟨1⟩, 1)] := by
+  simp [Refinement.StrictHensel.ProductDegreesFit]
 
 private def checkTerm (ctx : DenseUPolyZp) (hmod : ctx._p ≠ 0) (degree : Nat) (value : UInt64) : IO Unit := do
   let f : SparsePolyZp := #[(⟨degree⟩, ⟨value, ctx._p⟩)]

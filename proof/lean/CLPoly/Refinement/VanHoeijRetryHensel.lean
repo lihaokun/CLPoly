@@ -66,6 +66,11 @@ theorem concreteRetry_hensel_success
       f selection.factors target := by
     refine
       { sourceLeading := ⟨f[0], Array.getElem?_eq_getElem hnonempty⟩
+        degreeFits := by
+          intro leading hl
+          rw [Array.getElem?_eq_getElem hnonempty] at hl
+          rw [← Option.some.inj hl]
+          exact hheadDegree
         exponent := hexponent
         targetNonnegative := ?_
         adjustedCanonical := ?_
@@ -148,6 +153,11 @@ theorem concreteRetry_hensel_complete
       f selection.factors target := by
     refine
       { sourceLeading := ⟨f[0], Array.getElem?_eq_getElem hnonempty⟩
+        degreeFits := by
+          intro leading hl
+          rw [Array.getElem?_eq_getElem hnonempty] at hl
+          rw [← Option.some.inj hl]
+          exact hheadDegree
         exponent := Or.inr hpositive
         targetNonnegative := ?_
         adjustedCanonical := ?_

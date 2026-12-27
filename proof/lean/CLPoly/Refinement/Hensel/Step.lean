@@ -946,11 +946,49 @@ theorem __hensel_step_bezout_phase_raw_ir_refines
     rfl
   · exact ⟨hsemantic.1, hsemantic.2.1, hsemantic.2.2, rfl, rfl⟩
 
+/-- Each raw contribution must fit *before* combining equal powers. A bound
+on the final polynomial would miss cancellation, notably in s*g + t*h. -/
+def ProductDegreesFit (a b : SparsePolyZZ) : Prop :=
+  ∀ ta ∈ a.toList, ∀ tb ∈ b.toList, ta.1.deg + tb.1.deg < 2 ^ 63
+
+theorem ProductDegreesFit.signed {a b : SparsePolyZZ} (h : ProductDegreesFit a b)
+    (product : Generated.StrictHensel.MulProduct)
+    (hp : product ∈ Generated.StrictHensel.pairVecMulProducts a b) :
+    (Int64.ofNat product.degree).toInt = product.degree := by
+  simp only [Generated.StrictHensel.pairVecMulProducts, List.mem_flatMap, List.mem_map] at hp
+  obtain ⟨x, hx, y, hy, rfl⟩ := hp
+  exact Int64.toInt_ofNat_of_lt (h x hx y hy)
+
+/-- The three products shared by the two correction phases. The quotient is
+the one returned by the actual modular division in this phase. -/
+def CorrectionProductsFit (termination : Generated.StrictHensel.DivmodTermination)
+    (node : HenselNode) (difference : SparsePolyZZ) (m : Nat) : Prop :=
+  let err := Generated.StrictHensel.divideThenReduceCoeffs difference (m : Int)
+  let dividend := Generated.StrictHensel.pairVecMulHeapLoop (Generated.StrictHensel.pairVecMulProducts node.s err) #[]
+  ProductDegreesFit node.s err ∧ ProductDegreesFit node.t err ∧
+    ∀ qr, Generated.StrictHensel.__upoly_divmod_mod_raw_ir termination dividend node.h (m : Int) = .ok qr →
+      ProductDegreesFit qr.1 node.g
+
+def FactorProductsFit (termination : Generated.StrictHensel.DivmodTermination)
+    (node : HenselNode) (f : SparsePolyZZ) (m : Nat) : Prop :=
+  let gh := Generated.StrictHensel.pairVecMulHeapLoop (Generated.StrictHensel.pairVecMulProducts node.g node.h) #[]
+  ProductDegreesFit node.g node.h ∧
+    CorrectionProductsFit termination node (Generated.StrictHensel.pairVecSubLoop f gh 0 0 #[]) m
+
+def BezoutProductsFit (termination : Generated.StrictHensel.DivmodTermination)
+    (node : HenselNode) (m : Nat) : Prop :=
+  let sg := Generated.StrictHensel.pairVecMulHeapLoop (Generated.StrictHensel.pairVecMulProducts node.s node.g) #[]
+  let th := Generated.StrictHensel.pairVecMulHeapLoop (Generated.StrictHensel.pairVecMulProducts node.t node.h) #[]
+  let diff := Generated.StrictHensel.pairVecSubLoop (Generated.StrictHensel.pairVecSubLoop #[(⟨0⟩, 1)] sg 0 0 #[]) th 0 0 #[]
+  ProductDegreesFit node.s node.g ∧ ProductDegreesFit node.t node.h ∧
+    CorrectionProductsFit termination node diff m
+
 /-- Safety and exact-divisibility facts required by the second source phase.
 This structure contains no semantic output or correction witness. -/
 structure BezoutPhasePreconditions
     (termination : Generated.StrictHensel.DivmodTermination)
     (factorNode : HenselNode) (m : Nat) : Prop where
+  productsFit : BezoutProductsFit termination factorNode m
   hNonempty : 0 < factorNode.h.size
   hDegree : factorNode.h[0]!.1.deg < 2 ^ 63
   hHead : HeadDominates factorNode.h
@@ -998,6 +1036,7 @@ structure HenselStepRefinementInvariant
     (termination : Generated.StrictHensel.DivmodTermination)
     (node : HenselNode) (f : SparsePolyZZ) (m : Nat) : Prop where
   positiveModulus : 0 < m
+  productsFit : FactorProductsFit termination node f m
   inputInvariant : HenselNodeInvariant f m node
   targetCanonical : StrictPolynomialMod.SparsePolyZZCanonical f
   gCanonical : StrictPolynomialMod.SparsePolyZZCanonical node.g

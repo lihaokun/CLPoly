@@ -388,7 +388,8 @@ decreasing_by
     body = bind(body, "(n_1 / (2 : Int64))", "(CheckedInt.half64 n_1).val")
     body = bind(body, "(binom_1 * norm_1)", ".ok (binom_1 * norm_1)")
     bound = (signature + "\n  match f[0]? with\n  | none => .error .assertionFailure\n"
-             "  | some _ =>\n" + indent(body, "  "))
+             "  | some leading =>\n    if leading.1.deg < 2 ^ 63 then\n"
+             + indent(body, "    ") + "\n    else .error .arithmeticOverflow")
     return "\n\n".join((binomial_loop, binomial_entry.replace("partial def ", "def ", 1),
                          norm, sqrt_loop, sqrt_entry, bound))
 

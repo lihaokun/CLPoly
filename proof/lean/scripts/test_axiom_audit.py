@@ -46,6 +46,21 @@ end Refinement
             self.source.write_text(original.replace(cmd, f"/-\n{cmd}-/\n"))
             self.assertIn(name, self.check(1))
 
+    def test_report_boundaries(self):
+        original = self.output.read_text()
+        for body in ("depends on axioms: [propext]", "does not depend on any axioms"):
+            line = f"'Refinement.example1' {body}"
+            for mutation in ("prefix " + line, line + " suffix", line + " " + line):
+                self.output.write_text(original + mutation + "\n")
+                self.assertIn("格式", self.check(1))
+            self.output.write_text(original + f"'Unlisted' {body}\n")
+            self.assertIn("未列入", self.check(1))
+
+    def test_multiline(self):
+        self.output.write_text(self.output.read_text().replace(
+            "[propext]", "[propext,\n Classical.choice,\n Quot.sound]"))
+        self.check(0)
+
     def test_duplicate(self):
         original = self.output.read_text()
         self.output.write_text("'Refinement.example1' depends on axioms: [sorryAx]\n" + original)

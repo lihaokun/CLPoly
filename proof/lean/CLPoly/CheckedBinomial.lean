@@ -26,7 +26,7 @@ def increment64 (i k : Int64) (hi : 0 ≤ i.toInt) (hlt : i < k) :
     have hb := Int64.lt_iff_toInt_lt.mp hlt
     rw [Int64.toInt_add, show (1 : Int64).toInt = 1 by decide, Int.bmod_eq_of_le] <;> omega⟩
 
-def positiveDiv (x y : Int) (_hy : 0 < y) : Int := x / y
+def positiveDiv (x y : Int) (_hy : 0 < y) : Int := x.tdiv y
 
 theorem half64_exact (i : Int64) : (i / 2).toInt = i.toInt.tdiv 2 := (half64 i).property
 

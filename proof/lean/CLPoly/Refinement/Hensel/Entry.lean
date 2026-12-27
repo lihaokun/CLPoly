@@ -15,6 +15,7 @@ structure HenselLiftAlgebraicInvariant
     (f : SparsePolyZZ) (factors : Array SparsePolyZp)
     (aTarget : Int32) : Prop where
   sourceLeading : ∃ leading, f[0]? = some leading
+  degreeFits : ∀ leading, f[0]? = some leading → leading.1.deg < 2 ^ 63
   exponent : aTarget = 0 ∨ aTarget > 0
   targetNonnegative : ∀ target,
     HenselLiftTargetCorrect f this._p aTarget target → 0 ≤ target
@@ -450,7 +451,7 @@ theorem __hensel_lift_upoly_raw_ir_refines
               .ok output ∧
       HenselLiftEntryCorrect termination f factors this._p aTarget output := by
   rcases __hensel_lift_target_raw_ir_refines f this._p aTarget
-      hinvariant.sourceLeading hinvariant.exponent with
+      hinvariant.sourceLeading hinvariant.degreeFits hinvariant.exponent with
     ⟨target, htargetRun, htargetCorrect⟩
   have htargetNonnegative := hinvariant.targetNonnegative target htargetCorrect
   rcases __hensel_adjust_first_factor_raw_ir_refines f factors this._p

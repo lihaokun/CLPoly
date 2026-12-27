@@ -48,7 +48,8 @@ structure RawGCDWorkspace (this : DenseUPolyZp)
   heap : RawHeap
   hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this
   hp : 1 < this._p.toNat
-  loopDecrease : Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
+  loopDecrease : denseGcdCutoff ≤ min (sparseDenseLength left) (sparseDenseLength right) →
+    Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
     this M hM W scratch
   leftValid : heap.ValidU64Slice leftPtr (sparseDenseLength left)
   rightValid : heap.ValidU64Slice rightPtr (sparseDenseLength right)
@@ -56,7 +57,7 @@ structure RawGCDWorkspace (this : DenseUPolyZp)
   rightBound : sparseDenseLength right ≤ 2 ^ 63
   inputsDisjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
     (sparseDenseLength right) leftPtr (sparseDenseLength left)
-  readyAB : ∀ finalHeap,
+  readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
     RawDensePolyRep this finalHeap leftPtr (sparseDenseLength left)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
@@ -66,7 +67,7 @@ structure RawGCDWorkspace (this : DenseUPolyZp)
       (sparseDenseLength left) (sparseDenseLength right) finalHeap
       (SparsePolyZp.toPoly this._p.toNat left)
       (SparsePolyZp.toPoly this._p.toNat right)
-  readyBA : ∀ finalHeap,
+  readyBA : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
     RawDensePolyRep this finalHeap leftPtr (sparseDenseLength left)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
@@ -466,14 +467,6 @@ def strictPowmodIR (base : SparsePolyZp) (exponent : Int)
     .ok (Generated.StrictDDF.__upoly_powmod_ir base exponent modulus live)
   else
     .error .assertionFailure
-
-/-- Arithmetic configuration and physical workspaces shared by the
-factorization stages. Pass 8 DDF uses only the arithmetic premises. -/
-structure DDFRawProviders (this : DenseUPolyZp)
-    [Fact (Nat.Prime this._p.toNat)] where
-  hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this
-  mul : RawMulWorkspaceProvider this
-  gcd : ∀ left right, RawGCDWorkspace this left right
 
 /-- Decode the concrete C++ accumulator into the L2 list consumed by
 `ddfLoop_correct`. -/

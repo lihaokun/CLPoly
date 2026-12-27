@@ -227,13 +227,13 @@ theorem strictSQFStage
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
     (hbound : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
-      source ≤ 2 ^ 63) :
+      source < 2 ^ 63) :
     ∃ factors,
       Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir
           (Refinement.StrictSquarefreeEntry.strictSQFRawOps
             this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound⟩) = .ok factors ∧
+            hbound.le⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
@@ -278,7 +278,7 @@ theorem strictSQFStage_preparesDDF
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
     (hbound : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
-      source ≤ 2 ^ 63)
+      source < 2 ^ 63)
     (hsourceDegree :
       (SparsePolyZp.toPoly this._p.toNat source).natDegree < 2 ^ 62) :
     ∃ factors,
@@ -286,7 +286,7 @@ theorem strictSQFStage_preparesDDF
           (Refinement.StrictSquarefreeEntry.strictSQFRawOps
             this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound⟩) = .ok factors ∧
+            hbound.le⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
@@ -360,7 +360,7 @@ theorem strictSQFStage_runsDDF
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
     (hbound : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
-      source ≤ 2 ^ 63)
+      source < 2 ^ 63)
     (hsourceDegree :
       (SparsePolyZp.toPoly this._p.toNat source).natDegree < 2 ^ 62) :
     ∃ factors,
@@ -368,7 +368,7 @@ theorem strictSQFStage_runsDDF
           (Refinement.StrictSquarefreeEntry.strictSQFRawOps
             this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound⟩) = .ok factors ∧
+            hbound.le⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
@@ -664,7 +664,11 @@ theorem strictFactorSquarefreePrimitiveZZStage
         ((18446744073709551615 : UInt64) - 58).toNat
       else (2 : UInt64).toNat))
     (hhenselInvariant : ∀ (selection : PrimeSelectionResult)
-      (hp : Nat.Prime selection.prime.toNat) (aTarget : Int32),
+      (hp : Nat.Prime selection.prime.toNat),
+      StrictFactorZZ.concreteSelectPrime engine provider initialRng f useLargePrime = .ok selection →
+      StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
+      StrictSelectPrime.SelectionPhysical selection → 2 ≤ selection.factors.size →
+      ∀ aTarget : Int32,
       let candidate := provider.physical selection.prime hp
       @Refinement.StrictHensel.HenselLiftRuntimeReadiness candidate.dense
         Refinement.StrictHensel.concreteDivmodTermination

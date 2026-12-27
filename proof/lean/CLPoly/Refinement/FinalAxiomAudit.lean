@@ -8,13 +8,16 @@ import CLPoly.Refinement.FactorZZ
 import CLPoly.Refinement.Recombine
 import CLPoly.Refinement.VanHoeijRetryTotal
 import CLPoly.Refinement.IntegerEntrySafety
+import CLPoly.Refinement.IntegerEntryWitness
 import CLPoly.Refinement.ProviderWitness
 import CLPoly.Refinement.Pass8GCD
 
+#print axioms Refinement.GCDWitness.nonzero_gcd_witness
 #print axioms Refinement.StrictDDF.rawMulWorkspaceProvider_nonempty
 #print axioms Refinement.StrictDDF.strictMulIR_overflow
 #print axioms Refinement.StrictDDF.oversized_singleton
 #print axioms Refinement.StrictDDF.strictMulIR_refines_mul
+#print axioms Refinement.StrictHensel.ProductDegreesFit.signed
 #print axioms Refinement.StrictHensel.range_dvd_product
 #print axioms Refinement.StrictFactorZZ.selectionAdjustedFactors_fit
 #print axioms Refinement.StrictEDF.exists_proper_sample
@@ -455,6 +458,9 @@ import CLPoly.Refinement.Pass8GCD
 #print axioms Refinement.StrictSelectPrime.loop_error_origin
 #print axioms Refinement.StrictSelectPrime.selected_count_le
 #print axioms Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_outcome
+#print axioms Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_correct_or_exit
+#print axioms Refinement.StrictSelectPrime.integerEntry_nonempty
+#print axioms Refinement.StrictHensel.hensel_ready_witness
 #print axioms Refinement.StrictSelectPrime.nextPrimeRaw_eq_corpus
 #print axioms Refinement.StrictFactorZp.pass8_makeMonic_eq
 #print axioms Refinement.StrictSelectPrime.pass8_makeMonic_eq

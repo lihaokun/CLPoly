@@ -1105,7 +1105,7 @@ theorem selectionAdjustedFactors_fit
     (hadjust : StrictHensel.HenselAdjustFirstFactorCorrect f
       selection.factors selection.prime adjusted) :
     StrictHensel.TreeProductFits selection.prime.toNat adjusted := by
-  unfold StrictHensel.TreeProductFits CLPoly.Impl.StrictWordArithmetic.limbBase
+  unfold StrictHensel.TreeProductFits
   rw [selectionAdjustedFactors_product_eq_source hfactors hleading hselection hadjust]
   exact lt_of_le_of_lt (Nat.add_le_add_right Polynomial.natDegree_map_le 1) (by omega)
 
@@ -5569,6 +5569,7 @@ theorem __factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
       (hprime : Nat.Prime selection.prime.toNat),
       StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
       StrictSelectPrime.SelectionPhysical selection →
+      2 ≤ selection.factors.size →
       ∀ aTarget henselOutput,
         henselLift f selection.factors selection.prime aTarget =
             .ok henselOutput →
@@ -5643,7 +5644,7 @@ theorem __factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
         selection hcount hselectedCanonical hleadingSemantic hselection
         (fun aTarget henselOutput hh =>
           hhensel selection hselection.goodPrime.prime
-            hselection hselectedCanonical
+            hselection hselectedCanonical hcount
             aTarget henselOutput hh)
         (hhenselFits selection hselection.goodPrime.prime)
         hcanonical hprimitive hnonempty
@@ -5668,6 +5669,7 @@ theorem concreteSelect___factor_squarefree_primitive_ZZ_raw_ir_refines
       (hprime : Nat.Prime selection.prime.toNat),
       StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
       StrictSelectPrime.SelectionPhysical selection →
+      2 ≤ selection.factors.size →
       ∀ aTarget henselOutput,
         henselLift f selection.factors selection.prime aTarget =
             .ok henselOutput →
@@ -5770,6 +5772,11 @@ theorem concreteHenselLift_success_of_selection {State : Type}
         f selection.factors aTarget := by
     refine
       { sourceLeading := ⟨f[0], Array.getElem?_eq_getElem hnonempty⟩
+        degreeFits := by
+          intro leading hl
+          rw [Array.getElem?_eq_getElem hnonempty] at hl
+          rw [← Option.some.inj hl]
+          exact hdegreeBound
         exponent := hexponent
         targetNonnegative := henselLiftTarget_nonnegative hnonempty hdegreeBound
         adjustedCanonical := ?_
@@ -6116,7 +6123,10 @@ theorem concreteSelectHensel___factor_squarefree_primitive_ZZ_raw_ir_refines
         ((18446744073709551615 : UInt64) - 58).toNat
       else (2 : UInt64).toNat))
     (hhenselInvariant : ∀ (selection : PrimeSelectionResult)
-      (hp : Nat.Prime selection.prime.toNat) (aTarget : Int32),
+      (hp : Nat.Prime selection.prime.toNat),
+      StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
+      StrictSelectPrime.SelectionPhysical selection → 2 ≤ selection.factors.size →
+      ∀ aTarget : Int32,
       let candidate := provider.physical selection.prime hp
       @HenselLiftRuntimeReadiness candidate.dense
         StrictHensel.concreteDivmodTermination candidate.mul
@@ -6140,7 +6150,7 @@ theorem concreteSelectHensel___factor_squarefree_primitive_ZZ_raw_ir_refines
     engine provider initialRng (concreteHenselLift engine provider)
     useLargePrime f hinitialPrimeCorrect
     (by
-      intro selection hp hselection hphysical aTarget henselOutput hhenselRun
+      intro selection hp hselection hphysical hcount aTarget henselOutput hhenselRun
       have hleadingSemantic : ∀ sourceLeading,
           f[0]? = some sourceLeading →
           (sourceLeading.2 : ZMod selection.prime.toNat) =
@@ -6153,7 +6163,7 @@ theorem concreteSelectHensel___factor_squarefree_primitive_ZZ_raw_ir_refines
           hnonempty, hfront]
       exact concreteHenselLift_success_of_selection engine provider f selection
         hp aTarget hselection hphysical hleadingSemantic hnonempty hdegree63 hdegree62
-        (hhenselInvariant selection hp aTarget) henselOutput hhenselRun)
+        (hhenselInvariant selection hp hselection hphysical hcount aTarget) henselOutput hhenselRun)
     (by
       intro selection hp aTarget henselOutput hhenselRun
       exact concreteHenselLift_factorCountFits_of_success engine provider f

@@ -986,6 +986,7 @@ inductive HenselLiftTargetCorrect (f : SparsePolyZZ) (p : UInt64)
 theorem __hensel_lift_target_raw_ir_refines
     (f : SparsePolyZZ) (p : UInt64) (aTarget : Int32)
     (hleading : ∃ leading, f[0]? = some leading)
+    (hdegree : ∀ leading, f[0]? = some leading → leading.1.deg < 2 ^ 63)
     (hexponent : aTarget = 0 ∨ aTarget > 0) :
     ∃ target,
       Generated.StrictHensel.__hensel_lift_target_raw_ir f p aTarget =
@@ -996,7 +997,7 @@ theorem __hensel_lift_target_raw_ir_refines
   · subst aTarget
     rw [Generated.StrictHensel.__hensel_lift_target_raw_ir]
     simp only [ite_true, Generated.StrictHensel.__mignotte_bound_upoly_raw_ir,
-      hleading, bind, Except.bind]
+      hleading, hdegree leading hleading, bind, Except.bind]
     exact ⟨_, rfl, .mignotte leading rfl hleading⟩
   · have hpositive : aTarget > 0 := hexponent.resolve_left hzero
     rcases __hensel_explicit_target_raw_ir_refines p aTarget hpositive with

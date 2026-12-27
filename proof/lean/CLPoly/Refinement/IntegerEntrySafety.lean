@@ -1,3 +1,4 @@
+import CLPoly.Refinement.Generated
 import CLPoly.Refinement.VanHoeijPass8Total
 
 set_option autoImplicit false
@@ -145,6 +146,7 @@ theorem concreteFactorSquarefree_outcome {State : Type}
     (hprimitive : (SparsePolyZZ.toPoly f).IsPrimitive)
     (hpositive : (0 : Int) < (SparsePolyZZ.toPoly f).leadingCoeff)
     (hruntime : ∀ (sel : PrimeSelectionResult) (hp : Nat.Prime sel.prime.toNat),
+      StrictFactorZZ.concreteSelectPrime engine provider initialRng f mode = .ok sel →
       SelectionCorrect (SparsePolyZZ.toPoly f) sel → SelectionPhysical sel →
       2 ≤ sel.factors.size →
       let candidate := provider.physical sel.prime hp
@@ -198,10 +200,48 @@ theorem concreteFactorSquarefree_outcome {State : Type}
       let hp := hsel.goodPrime.prime
       letI : Fact (Nat.Prime sel.prime.toNat) := ⟨hp⟩
       let c := provider.physical sel.prime hp
-      obtain ⟨⟨hfull, hrecovery⟩, hready⟩ := hruntime sel hp hsel hphys hc
+      obtain ⟨⟨hfull, hrecovery⟩, hready⟩ := hruntime sel hp hs hsel hphys hc
       obtain ⟨out, he, _⟩ := concrete_lllFactorize_succeeds c.dense c.mul rfl c.configured
         hphys hsel hc hcount hcanonical hnonempty (by omega) hfits hprimitive hpositive
         hready _ rfl hfull hrecovery
       exact ⟨out, he⟩
+
+/-- The actual Pass 8 entry either returns a correct factorization or exhibits
+a trace to a prime-iterator exception. No success assumption is needed. -/
+theorem concreteFactorSquarefree_correct_or_exit {State : Type}
+    (engine : Generated.StrictEDF.RandomEngine State)
+    (provider : CandidateRuntimeProvider engine)
+    (initialRng : State) (mode : Bool) (f : SparsePolyZZ)
+    (hinitial : Nat.Prime (if mode then
+      ((18446744073709551615 : UInt64) - 58).toNat else (2 : UInt64).toNat))
+    (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f)
+    (hnonempty : 0 < f.size)
+    (hdegree : 2 ≤ (SparsePolyZZ.toPoly f).natDegree)
+    (hfits : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 31)
+    (hprimitive : (SparsePolyZZ.toPoly f).IsPrimitive)
+    (hpositive : (0 : Int) < (SparsePolyZZ.toPoly f).leadingCoeff)
+    (hruntime : ∀ (sel : PrimeSelectionResult) (hp : Nat.Prime sel.prime.toNat),
+      StrictFactorZZ.concreteSelectPrime engine provider initialRng f mode = .ok sel →
+      SelectionCorrect (SparsePolyZZ.toPoly f) sel → SelectionPhysical sel →
+      2 ≤ sel.factors.size →
+      let candidate := provider.physical sel.prime hp
+      RetryFeasible f sel ∧ ∀ target, StrictHensel.HenselLiftRuntimeReadiness candidate.dense
+        StrictHensel.concreteDivmodTermination candidate.mul f sel.factors target) :
+    let run := concreteFactorSquarefree engine provider initialRng mode f
+      hinitial hcanonical hnonempty hdegree hfits
+    (∃ output, run = .ok output ∧
+      FactorZZCorrect (SparsePolyZZ.toPoly f) (output.toList.map SparsePolyZZ.toPoly)) ∨
+    ∃ fault, run = .error fault ∧
+      EnumerationExit (concreteTryCandidate engine provider f (get_deg f) (f[0]'hnonempty).2)
+        mode fault 3 (if mode then (18446744073709551615 : UInt64) - 58 else 2) initialRng := by
+  rcases concreteFactorSquarefree_outcome engine provider initialRng mode f
+      hinitial hcanonical hnonempty hdegree hfits hprimitive hpositive hruntime with
+    ⟨output, hrun⟩ | hexit
+  · exact Or.inl ⟨output, hrun,
+      Refinement.__factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
+        engine provider initialRng mode f hinitial
+        (fun sel hp hs hc hphys hn => (hruntime sel hp hs hc hphys hn).2)
+        hcanonical hprimitive hnonempty hdegree hfits output hrun⟩
+  · exact Or.inr hexit
 
 end Refinement.VanHoeijPass8Pipeline

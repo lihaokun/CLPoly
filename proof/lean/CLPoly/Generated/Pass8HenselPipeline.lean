@@ -339,12 +339,14 @@ def __isqrt_ceil_ir (n : ZZ) : ZZ :=
 def __mignotte_bound_upoly_ir (f : SparsePolyZZ) : RawExec ZZ :=
   match f[0]? with
   | none => .error .assertionFailure
-  | some _ =>
-    let n_1 : Int64 := (get_deg f)
-    let binom_1 : ZZ := (__binomial_ir n_1 (CheckedInt.half64 n_1).val)
-    let norm_sq_1 : ZZ := (__upoly_norm_l2_sq_upoly_ir f)
-    let norm_1 : ZZ := (__isqrt_ceil_ir norm_sq_1)
-    .ok (binom_1 * norm_1)
+  | some leading =>
+    if leading.1.deg < 2 ^ 63 then
+      let n_1 : Int64 := (get_deg f)
+      let binom_1 : ZZ := (__binomial_ir n_1 (CheckedInt.half64 n_1).val)
+      let norm_sq_1 : ZZ := (__upoly_norm_l2_sq_upoly_ir f)
+      let norm_1 : ZZ := (__isqrt_ceil_ir norm_sq_1)
+      .ok (binom_1 * norm_1)
+    else .error .arithmeticOverflow
 
 /-- The source exponent loop starts at zero, even for negative exponents. -/
 def liftTarget (f : SparsePolyZZ) (p : UInt64) (aTarget : Int32) : RawExec ZZ :=

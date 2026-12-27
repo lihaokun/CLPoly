@@ -1,8 +1,9 @@
 import CLPoly.Refinement.EDFFairEngine
 import CLPoly.Refinement.EDFSplitExistence
 import CLPoly.Refinement.SelectPrime
+import CLPoly.Refinement.Pass8GCD
 
-/-! Non-vacuity of the actual strict EDF and prime-selection providers. -/
+/-! Non-vacuity of the strict EDF, prime-selection and physical GCD providers. -/
 
 set_option autoImplicit false
 
@@ -108,3 +109,140 @@ theorem candidateRuntimeProvider_nonempty :
   exact Classical.choice (StrictEDF.edfTermination_nonempty (freshPhysical p hp).dense)
 
 end Refinement.StrictSelectPrime
+
+namespace Refinement.GCDWitness
+
+open CLPoly.Impl.StrictPolynomialGCDRefinement CLPoly.Impl.StrictWordArithmetic
+open CLPoly.Impl.StrictEuclidRefinement StrictDDF StrictSquarefreeZp
+
+private def buf {α : Type} (i : Nat) : RawPtr α := ⟨some i, 0⟩
+
+-- Seven disjoint regions: output, two inputs, two rotating Euclid buffers,
+-- quotient and remainder. The eighth region is a three-limb vector.
+private def storage : RawHeap :=
+  ⟨Array.replicate 8 (Array.replicate (3 * 339) 0)⟩
+
+private theorem valid (i n : Nat) (hi : i < 7) (hn : n ≤ 339) :
+    storage.ValidU64Slice (buf i) n := by
+  refine ⟨i, rfl, by simp [storage]; omega, ?_⟩
+  simp [buf, storage]; omega
+
+private theorem words : storage.ValidWord3Slice (buf 7) 339 := by
+  refine ⟨7, rfl, by decide, ?_⟩
+  simp [buf, storage, RawPtr.reinterpret]
+
+private theorem matrix : HgcdMat.uninit.Valid := by
+  simp [HgcdMat.Valid, HgcdMat.uninit]
+
+variable (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)] (cfg : DensePreinvConfigured this)
+
+private def ordered (i j m n : Nat) (hi : i = 1 ∨ i = 2) (hj : j = 1 ∨ j = 2)
+    (hm : m ≤ 339) (hn : n ≤ 339) (heap : RawHeap)
+    (layout : RawHeap.SameLayout storage heap)
+    {a b : Polynomial (ZMod this._p.toNat)}
+    (ha : RawDensePolyRep this heap (buf i) m a)
+    (hb : RawDensePolyRep this heap (buf j) n b) :
+    DenseGcdOrderedReady this cfg (Fact.out : Nat.Prime this._p.toNat).one_lt
+      HgcdMat.uninit matrix (buf 0) (buf i) (buf j) (buf 3) (buf 4) default
+      (buf 5) (buf 6) (buf 7) default default default default default m n heap a b := by
+  have small : ¬ denseGcdCutoff ≤ n := by unfold denseGcdCutoff; omega
+  have live (k : Nat) (hk : k < 7) := (layout _ _).mp (valid k 339 hk le_rfl)
+  refine {
+    capacity := 339
+    initialDivrem := fun h => (small h).elim
+    initialHgcd := fun h => (small h).elim
+    loopDivrem := fun h => (small h).elim
+    loopEuclid := fun h => (small h).elim
+    loopHgcd := fun h => (small h).elim
+    leftRep := ha
+    rightRep := hb
+    validGLarge := (layout _ _).mp (valid 0 m (by decide) hm)
+    validGSmall := (layout _ _).mp (valid 0 n (by decide) hn)
+    gLargeRegion := by simp [buf]; omega
+    gSmallRegion := by simp [buf]; omega
+    euclid := ?_
+    lenLargeCapacity := hm
+    lenSmallCapacity := hn
+    capacityBound := by decide }
+  refine ⟨live 0 (by decide),
+    ⟨live 5 (by decide), (layout _ _).mp words, live 3 (by decide), live 4 (by decide),
+      live 6 (by decide), ?_⟩, ?_, ?_, ?_, ?_, ?_, ?_, ?_⟩
+  · constructor <;> decide
+  all_goals simp [buf] <;> omega
+
+variable (a b : SparsePolyZp)
+
+/-- Construct the actual physical package for every pair fitting the small buffers. -/
+noncomputable def raw (ha : sparseDenseLength a ≤ 339) (hb : sparseDenseLength b ≤ 339)
+    (cfg : DensePreinvConfigured this) : RawGCDWorkspace this a b where
+  M := HgcdMat.uninit
+  hM := matrix
+  resultPtr := buf 0
+  leftPtr := buf 1
+  rightPtr := buf 2
+  aBuf := buf 3
+  bBuf := buf 4
+  J := default
+  Q := buf 5
+  R := buf 6
+  W3 := buf 7
+  W := default
+  scratch := default
+  euclidQ := default
+  euclidR := default
+  euclidW3 := default
+  heap := storage
+  hcfg := cfg
+  hp := (Fact.out : Nat.Prime this._p.toNat).one_lt
+  loopDecrease := by unfold denseGcdCutoff; omega
+  leftValid := valid 1 _ (by decide) ha
+  rightValid := valid 2 _ (by decide) hb
+  leftBound := by omega
+  rightBound := by omega
+  inputsDisjoint := by intro _ _ _ _; exact Or.inl (by decide)
+  readyAB := fun heap layout x y =>
+    ordered this cfg 1 2 _ _ (Or.inl rfl) (Or.inr rfl) ha hb heap layout x y
+  readyBA := fun heap layout x y =>
+    ordered this cfg 2 1 _ _ (Or.inr rfl) (Or.inl rfl) hb ha heap layout y x
+
+noncomputable def yun (ha : sparseDenseLength a ≤ 339) (hb : sparseDenseLength b ≤ 339)
+    (cfg : DensePreinvConfigured this) : YunRawGCDWorkspace this cfg a b :=
+  let w := raw this a b ha hb cfg
+  { M := w.M, hM := w.hM, resultPtr := w.resultPtr, leftPtr := w.leftPtr,
+    rightPtr := w.rightPtr, aBuf := w.aBuf, bBuf := w.bBuf, J := w.J,
+    Q := w.Q, R := w.R, W3 := w.W3, W := w.W, scratch := w.scratch,
+    euclidQ := w.euclidQ, euclidR := w.euclidR, euclidW3 := w.euclidW3,
+    heap := w.heap, loopDecrease := w.loopDecrease,
+    leftValid := w.leftValid, rightValid := w.rightValid, disjoint := w.inputsDisjoint,
+    readyAB := w.readyAB, readyBA := w.readyBA }
+
+def x : SparsePolyZp := #[(⟨1⟩, ⟨1, 7⟩)]
+def xOne : SparsePolyZp := #[(⟨1⟩, ⟨1, 7⟩), (⟨0⟩, ⟨1, 7⟩)]
+
+def seven := StrictSelectPrime.freshPhysical 7 (by decide)
+private instance : Fact (Nat.Prime seven.dense._p.toNat) := ⟨seven.prime⟩
+
+/-- Both allocation packages are used to execute the checked nonzero branch
+on X and X + 1 over the field of seven elements. -/
+theorem nonzero_gcd_witness :
+    ∃ (w : RawGCDWorkspace seven.dense x xOne)
+      (y : YunRawGCDWorkspace seven.dense seven.configured x xOne),
+      strictGCDIR seven.dense x xOne w = .ok (polynomial_GCD x xOne) ∧
+      ∃ out, yunRawGCDIR seven.dense seven.configured x xOne y = .ok out ∧
+        out.output = some (polynomial_GCD x xOne) := by
+  have hx : SparsePolyZp.Canonical seven.dense._p.toNat x := by
+    change SparsePolyZp.Canonical 7 x
+    simp [x, SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr, SparsePolyZp.AllReduced,
+      Zp.Reduced]
+  have hy : SparsePolyZp.Canonical seven.dense._p.toNat xOne := by
+    change SparsePolyZp.Canonical 7 xOne
+    simp [xOne, SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr, SparsePolyZp.AllReduced,
+      Zp.Reduced]
+  have nx := StrictHensel.sparsePolyZpToPoly_ne_zero_of_canonical_nonempty _ x hx (by decide)
+  have ny := StrictHensel.sparsePolyZpToPoly_ne_zero_of_canonical_nonempty _ xOne hy (by decide)
+  exact ⟨raw seven.dense x xOne (by decide) (by decide) seven.configured,
+    yun seven.dense x xOne (by decide) (by decide) seven.configured,
+    Pass8Dispatch.gcd_eq_dense _ _ _ hx hy nx ny _,
+    Pass8Dispatch.gcd_eq_yun _ _ _ hx hy nx ny seven.configured _ (by decide) (by decide)⟩
+
+end Refinement.GCDWitness

@@ -20358,13 +20358,14 @@ structure YunRawGCDWorkspace
   euclidR : RawPtr UInt64
   euclidW3 : RawPtr Word3
   heap : RawHeap
-  loopDecrease : Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
+  loopDecrease : denseGcdCutoff ≤ min (sparseDenseLength left) (sparseDenseLength right) →
+    Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
     this M hM W scratch
   leftValid : heap.ValidU64Slice leftPtr (sparseDenseLength left)
   rightValid : heap.ValidU64Slice rightPtr (sparseDenseLength right)
   disjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
     (sparseDenseLength right) leftPtr (sparseDenseLength left)
-  readyAB : ∀ finalHeap,
+  readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
     RawDensePolyRep this finalHeap leftPtr (sparseDenseLength left)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
@@ -20375,7 +20376,7 @@ structure YunRawGCDWorkspace
       (sparseDenseLength left) (sparseDenseLength right) finalHeap
       (SparsePolyZp.toPoly this._p.toNat left)
       (SparsePolyZp.toPoly this._p.toNat right)
-  readyBA : ∀ finalHeap,
+  readyBA : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
     RawDensePolyRep this finalHeap leftPtr (sparseDenseLength left)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)

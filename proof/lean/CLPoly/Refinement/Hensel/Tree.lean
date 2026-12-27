@@ -744,8 +744,7 @@ theorem sparsePolyZpToPoly_ne_zero_of_canonical_nonempty
 /-- The constructor stores the leading degree plus one in a machine word.
 Every prefix encountered by the product loops divides the full product. -/
 def TreeProductFits (p : Nat) (factors : Array SparsePolyZp) : Prop :=
-  (factors.toList.map (CLPoly.Math.SparsePolyZp.toPoly p)).prod.natDegree + 1 <
-    CLPoly.Impl.StrictWordArithmetic.limbBase
+  (factors.toList.map (CLPoly.Math.SparsePolyZp.toPoly p)).prod.natDegree + 1 < 2 ^ 63
 
 private theorem range_eq_list (p : Nat) (factors : Array SparsePolyZp) (stop start : Nat) :
     henselFactorRangeProduct p factors stop start =
@@ -771,7 +770,7 @@ theorem range_dvd_product (p : Nat) (factors : Array SparsePolyZp)
 private theorem lengthFits_of_dvd (p : Nat) [Fact (Nat.Prime p)]
     (a : SparsePolyZp) (ha : CLPoly.Math.SparsePolyZp.Canonical p a)
     (hne : 0 < a.size) (g : Polynomial (ZMod p)) (hg : g ≠ 0)
-    (hfit : g.natDegree + 1 < CLPoly.Impl.StrictWordArithmetic.limbBase)
+    (hfit : g.natDegree + 1 < 2 ^ 63)
     (hd : CLPoly.Math.SparsePolyZp.toPoly p a ∣ g) :
     StrictDDF.LengthFits a := by
   have h := StrictDDF.canonical_term_degree_le_natDegree p a ha a[0]
@@ -779,7 +778,7 @@ private theorem lengthFits_of_dvd (p : Nat) [Fact (Nat.Prime p)]
   have hl := h.trans (Polynomial.natDegree_le_of_dvd hd hg)
   unfold StrictDDF.LengthFits CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
   rw [dif_pos hne]
-  exact lt_of_le_of_lt (Nat.add_le_add_right hl 1) hfit
+  exact lt_of_le_of_lt (Nat.add_le_add_right hl 1) (hfit.trans (by decide))
 
 private theorem strictHenselTreeProductLoopRawIR_refines
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]

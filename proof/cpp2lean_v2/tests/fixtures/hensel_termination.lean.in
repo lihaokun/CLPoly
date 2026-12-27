@@ -192,11 +192,13 @@ def __mignotte_bound_upoly_raw_ir (f : SparsePolyZZ) : RawExec ZZ :=
   match f[0]? with
   | none => .error .assertionFailure
   | some leading =>
-      let n : Int64 := Int64.ofInt leading.1.deg
-      let binomial := __binomial_raw_ir n (CheckedInt.half64 n).val
-      let normSquare := __upoly_norm_l2_sq_upoly_raw_ir f
-      let norm := __isqrt_ceil_raw_ir normSquare
-      .ok (binomial * norm)
+      if leading.1.deg < 2 ^ 63 then
+        let n : Int64 := Int64.ofInt leading.1.deg
+        let binomial := __binomial_raw_ir n (CheckedInt.half64 n).val
+        let normSquare := __upoly_norm_l2_sq_upoly_raw_ir f
+        let norm := __isqrt_ceil_raw_ir normSquare
+        .ok (binomial * norm)
+      else .error .arithmeticOverflow
 
 /-- Concrete mutable state of the source extended-Euclidean loop used by
 `__hensel_tree_build_recursive`. -/

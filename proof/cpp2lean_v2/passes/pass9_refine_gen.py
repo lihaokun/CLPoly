@@ -142,7 +142,11 @@ theorem {theorem_name}
         ((18446744073709551615 : UInt64) - 58).toNat
       else (2 : UInt64).toNat))
     (hhenselInvariant : ∀ (selection : PrimeSelectionResult)
-      (hp : Nat.Prime selection.prime.toNat) (aTarget : Int32),
+      (hp : Nat.Prime selection.prime.toNat),
+      StrictFactorZZ.concreteSelectPrime engine provider initialRng f useLargePrime = .ok selection →
+      StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
+      StrictSelectPrime.SelectionPhysical selection → 2 ≤ selection.factors.size →
+      ∀ aTarget : Int32,
       let candidate := provider.physical selection.prime hp
       @StrictHensel.HenselLiftRuntimeReadiness candidate.dense
         StrictHensel.concreteDivmodTermination candidate.mul
@@ -174,18 +178,18 @@ theorem {theorem_name}
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
-    (hbound : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength source ≤ 2 ^ 63) :
+    (hbound : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength source < 2 ^ 63) :
     ∃ factors,
       Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir
           (StrictSquarefreeEntry.strictSQFRawOps this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound⟩) = .ok factors ∧
+            hbound.le⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
         SparsePolyZp.Canonical this._p.toNat item.1 := by
   exact {proof_theorem} this hcfg source hcanonical hmonic
-    hnonempty hpositive hbound
+    hnonempty hpositive hbound.le
 """
     if contract["kind"] == "strict_ddf_zp":
         return f"""/-- Generated public contract for the original C++ `__ddf_Zp` entry.

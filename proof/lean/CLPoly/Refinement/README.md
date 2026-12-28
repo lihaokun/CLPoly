@@ -105,7 +105,7 @@ including their operands and location, before any representation change.
 Other adapters consume the markers at the relevant expression. The final
 generated modules reject any leftover marker.
 The inventory separates 68 diagnostic roots from 55 independent routes.
-Of those 55, 39 contribute 278 MIR conditions including the two powmod
+Of those 55, 40 contribute 303 MIR conditions including the two powmod
 divisors. Each has a lowering index. For the twelve recombination helpers,
 the [complete templates](../../../cpp2lean_v2/tests/fixtures/recombine)
 include the nested lambda loops. The final section of the inventory tracks
@@ -165,8 +165,9 @@ any cursor if no earlier attempt succeeds. This deterministic stream
 witnesses existence only. MT19937 termination and distribution remain open.
 
 [DDF](DDF.lean) constructs four disjoint regions of the abstract heap.
-Nonempty multiplication checks that the longer dense length fits a word
-before allocation. An oversized length returns `.arithmeticOverflow`.
+For nonempty multiplication the two dense input lengths and the product
+length $m+n-1$ must be strictly below $2^{63}$. The product and longer
+operand are checked before allocation. Failure returns `.arithmeticOverflow`.
 The standalone Hensel tree contract requires `TreeProductFits`, and the
 lift invariant requires it after adjusting the first factor. Every partial
 product divides the full product. At the integer entry the adjusted product
@@ -187,16 +188,23 @@ runtime readiness for $X^2+X$ with factors $X$ and $X+1$ modulo 7. At
 exponent one the initial modulus exceeds the target 6, so this instance
 covers tree construction and extraction without a squaring step.
 
-[ProviderWitness](ProviderWitness.lean) also supplies both GCD workspaces
-for canonical nonzero inputs of dense length at most 339 under the stated
-field assumptions. The `nonzero_gcd_witness` theorem applies the two
-physical dispatch bridges to $X$ and $X+1$ modulo 7. Construction and
-dynamic providers preserve heap layout. Large inputs still need the
-conditional HGCD workspace and decrease hypotheses.
+[ProviderWitness](ProviderWitness.lean) constructs both GCD workspaces when
+both lengths are at most 340 and the smaller length is below the Euclid
+cutoff of 340. Only the selected order needs a ready workspace. The two
+public dispatch theorems apply to $X^{339}$ and $X$ modulo 7. A separate
+witness runs the checked HGCD base case with lengths $(340,2)$.
+
+Recursive HGCD workspaces are indexed by the parent's split and middle
+division. The base case requires no descendants. The general recursive
+allocation and decrease hypotheses have no general construction here.
+The legacy `YunRawGCDWorkspaceProvider` quantifies over all pairs, so
+`strictSquarefreeZpIR_refines_sqfZp` may be vacuous. Neither is used to
+justify the audited factorization entries. See the [scope and regression
+cases](../../../../docs/fixes/cpp2lean-fix-round4.md).
 
 The sparse-to-dense SQF entry and Hensel tree product lengths must be
-strictly below $2^{63}$. [Hensel step](Hensel/Step.lean) checks the sum
-of degrees for each pair of terms in the intermediate products, including
+strictly below $2^{63}$. [Hensel step](Hensel/Step.lean) requires a bound on the sum
+of degrees as a precondition for each pair of terms in the intermediate products, including
 the correction and Bézout phases, before collecting or cancelling terms.
 The native constructors reject an unrepresentable length or product
 degree with `std::overflow_error`.
@@ -254,7 +262,7 @@ The main implementation files are organized by responsibility:
   inputs including zero on either side. The public wrapper handles empty
   inputs before obtaining a workspace. A nonempty survivor executes the
   generated inverse and the sparse monic loop. Two nonempty operands
-  require valid workspaces, and Yun requires lengths at most $2^{63}$.
+  require valid workspaces and dense lengths strictly below $2^{63}$.
   The zero-left theorem applies directly to the DDF and EDF binding.
   The factorization proofs still use the sparse binding at individual
   call sites and do not construct the dense workspaces there. For a nonempty

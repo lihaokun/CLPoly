@@ -85,8 +85,28 @@ theorem oversized_singleton (this : DenseUPolyZp) (provider : RawMulWorkspacePro
   intro big
   apply strictMulIR_overflow this big big provider (by simp [big]) (by simp [big])
   left
-  change ¬ (2 ^ 64 + 1 < (2 ^ 64 : ℕ))
+  change ¬ (2 ^ 64 + 1 < (2 ^ 63 : ℕ))
   decide
+
+/-- The signed boundary faults before the constructor touches any buffer. -/
+theorem constructor_at_limit (ptr : RawPtr UInt64) (heap : RawHeap) :
+    let a : SparsePolyZp := #[(⟨2 ^ 63 - 1⟩, ⟨1, 7⟩)]
+    CLPoly.Impl.StrictPolynomialGCDRefinement.sparse_upoly_zp_dense_constructor_raw_ir
+      ptr a heap = .error .arithmeticOverflow := by
+  intro a
+  rw [CLPoly.Impl.StrictPolynomialGCDRefinement.sparse_upoly_zp_dense_constructor_raw_ir,
+    if_neg (by decide)]
+
+/-- X^(2^63-2) and X fit individually, but their product does not. -/
+theorem product_at_limit (this : DenseUPolyZp) (provider : RawMulWorkspaceProvider this) :
+    let a : SparsePolyZp := #[(⟨2 ^ 63 - 2⟩, ⟨1, this._p⟩)]
+    let b : SparsePolyZp := #[(⟨1⟩, ⟨1, this._p⟩)]
+    LengthFits a ∧ LengthFits b ∧
+      strictMulIR this a b provider = .error .arithmeticOverflow := by
+  intro a b
+  refine ⟨?_, ?_, strictMulIR_product_overflow this a b provider
+    (by simp [a]) (by simp [b]) ?_⟩
+  all_goals simp [LengthFits, CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength, a, b]
 
 end Refinement.StrictDDF
 
@@ -120,14 +140,14 @@ private def buf {α : Type} (i : Nat) : RawPtr α := ⟨some i, 0⟩
 -- Seven disjoint regions: output, two inputs, two rotating Euclid buffers,
 -- quotient and remainder. The eighth region is a three-limb vector.
 private def storage : RawHeap :=
-  ⟨Array.replicate 8 (Array.replicate (3 * 339) 0)⟩
+  ⟨Array.replicate 8 (Array.replicate (3 * 340) 0)⟩
 
-private theorem valid (i n : Nat) (hi : i < 7) (hn : n ≤ 339) :
+private theorem valid (i n : Nat) (hi : i < 8) (hn : n ≤ 340) :
     storage.ValidU64Slice (buf i) n := by
   refine ⟨i, rfl, by simp [storage]; omega, ?_⟩
   simp [buf, storage]; omega
 
-private theorem words : storage.ValidWord3Slice (buf 7) 339 := by
+private theorem words : storage.ValidWord3Slice (buf 7) 340 := by
   refine ⟨7, rfl, by decide, ?_⟩
   simp [buf, storage, RawPtr.reinterpret]
 
@@ -137,7 +157,7 @@ private theorem matrix : HgcdMat.uninit.Valid := by
 variable (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)] (cfg : DensePreinvConfigured this)
 
 private def ordered (i j m n : Nat) (hi : i = 1 ∨ i = 2) (hj : j = 1 ∨ j = 2)
-    (hm : m ≤ 339) (hn : n ≤ 339) (heap : RawHeap)
+    (hm : m ≤ 340) (hn : n ≤ 340) (hs : n < denseGcdCutoff) (heap : RawHeap)
     (layout : RawHeap.SameLayout storage heap)
     {a b : Polynomial (ZMod this._p.toNat)}
     (ha : RawDensePolyRep this heap (buf i) m a)
@@ -145,10 +165,10 @@ private def ordered (i j m n : Nat) (hi : i = 1 ∨ i = 2) (hj : j = 1 ∨ j = 2
     DenseGcdOrderedReady this cfg (Fact.out : Nat.Prime this._p.toNat).one_lt
       HgcdMat.uninit matrix (buf 0) (buf i) (buf j) (buf 3) (buf 4) default
       (buf 5) (buf 6) (buf 7) default default default default default m n heap a b := by
-  have small : ¬ denseGcdCutoff ≤ n := by unfold denseGcdCutoff; omega
-  have live (k : Nat) (hk : k < 7) := (layout _ _).mp (valid k 339 hk le_rfl)
+  have small : ¬ denseGcdCutoff ≤ n := Nat.not_le_of_gt hs
+  have live (k : Nat) (hk : k < 7) := (layout _ _).mp (valid k 340 (by omega) le_rfl)
   refine {
-    capacity := 339
+    capacity := 340
     initialDivrem := fun h => (small h).elim
     initialHgcd := fun h => (small h).elim
     loopDivrem := fun h => (small h).elim
@@ -172,8 +192,9 @@ private def ordered (i j m n : Nat) (hi : i = 1 ∨ i = 2) (hj : j = 1 ∨ j = 2
 
 variable (a b : SparsePolyZp)
 
-/-- Construct the actual physical package for every pair fitting the small buffers. -/
-noncomputable def raw (ha : sparseDenseLength a ≤ 339) (hb : sparseDenseLength b ≤ 339)
+/-- Construct the actual physical package for Euclid pairs fitting the buffers. -/
+noncomputable def raw (ha : sparseDenseLength a ≤ 340) (hb : sparseDenseLength b ≤ 340)
+    (hs : min (sparseDenseLength a) (sparseDenseLength b) < denseGcdCutoff)
     (cfg : DensePreinvConfigured this) : RawGCDWorkspace this a b where
   M := HgcdMat.uninit
   hM := matrix
@@ -194,20 +215,23 @@ noncomputable def raw (ha : sparseDenseLength a ≤ 339) (hb : sparseDenseLength
   heap := storage
   hcfg := cfg
   hp := (Fact.out : Nat.Prime this._p.toNat).one_lt
-  loopDecrease := by unfold denseGcdCutoff; omega
+  loopDecrease := fun h => (Nat.not_le_of_gt hs h).elim
   leftValid := valid 1 _ (by decide) ha
   rightValid := valid 2 _ (by decide) hb
   leftBound := by omega
   rightBound := by omega
   inputsDisjoint := by intro _ _ _ _; exact Or.inl (by decide)
-  readyAB := fun heap layout x y =>
-    ordered this cfg 1 2 _ _ (Or.inl rfl) (Or.inr rfl) ha hb heap layout x y
-  readyBA := fun heap layout x y =>
-    ordered this cfg 2 1 _ _ (Or.inr rfl) (Or.inl rfl) hb ha heap layout y x
+  readyAB := fun heap layout x y horder =>
+    ordered this cfg 1 2 _ _ (Or.inl rfl) (Or.inr rfl) ha hb
+      (by omega) heap layout x y
+  readyBA := fun heap layout x y horder =>
+    ordered this cfg 2 1 _ _ (Or.inr rfl) (Or.inl rfl) hb ha
+      (by omega) heap layout y x
 
-noncomputable def yun (ha : sparseDenseLength a ≤ 339) (hb : sparseDenseLength b ≤ 339)
+noncomputable def yun (ha : sparseDenseLength a ≤ 340) (hb : sparseDenseLength b ≤ 340)
+    (hs : min (sparseDenseLength a) (sparseDenseLength b) < denseGcdCutoff)
     (cfg : DensePreinvConfigured this) : YunRawGCDWorkspace this cfg a b :=
-  let w := raw this a b ha hb cfg
+  let w := raw this a b ha hb hs cfg
   { M := w.M, hM := w.hM, resultPtr := w.resultPtr, leftPtr := w.leftPtr,
     rightPtr := w.rightPtr, aBuf := w.aBuf, bBuf := w.bBuf, J := w.J,
     Q := w.Q, R := w.R, W3 := w.W3, W := w.W, scratch := w.scratch,
@@ -240,9 +264,76 @@ theorem nonzero_gcd_witness :
       Zp.Reduced]
   have nx := StrictHensel.sparsePolyZpToPoly_ne_zero_of_canonical_nonempty _ x hx (by decide)
   have ny := StrictHensel.sparsePolyZpToPoly_ne_zero_of_canonical_nonempty _ xOne hy (by decide)
-  exact ⟨raw seven.dense x xOne (by decide) (by decide) seven.configured,
-    yun seven.dense x xOne (by decide) (by decide) seven.configured,
+  exact ⟨raw seven.dense x xOne (by decide) (by decide) (by decide) seven.configured,
+    yun seven.dense x xOne (by decide) (by decide) (by decide) seven.configured,
     Pass8Dispatch.gcd_eq_dense _ _ _ hx hy nx ny _,
     Pass8Dispatch.gcd_eq_yun _ _ _ hx hy nx ny seven.configured _ (by decide) (by decide)⟩
+
+def deg339 : SparsePolyZp := #[(⟨339⟩, ⟨1, 7⟩)]
+
+private theorem canonical339 : SparsePolyZp.Canonical seven.dense._p.toNat deg339 := by
+    change SparsePolyZp.Canonical 7 deg339
+    simp [deg339, SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr,
+      SparsePolyZp.AllReduced, Zp.Reduced]
+
+private theorem canonicalX : SparsePolyZp.Canonical seven.dense._p.toNat x := by
+    change SparsePolyZp.Canonical 7 x
+    simp [x, SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr,
+      SparsePolyZp.AllReduced, Zp.Reduced]
+
+/-- The long input reaches the cutoff, but the short one selects Euclid.
+Both public dispatch theorems run on concrete, disjoint allocations. -/
+theorem asymmetric_public_gcd_witness :
+    ∃ (w : RawGCDWorkspace seven.dense deg339 x)
+      (y : YunRawGCDWorkspace seven.dense seven.configured deg339 x),
+      Pass8Dispatch.publicGCD seven.dense deg339 x
+        (fun _ _ => strictGCDIR seven.dense deg339 x w) = .ok (polynomial_GCD deg339 x) ∧
+      Pass8Dispatch.publicGCD seven.dense deg339 x
+        (fun _ _ => Pass8Dispatch.yunOutput seven.dense deg339 x seven.configured y) =
+          .ok (polynomial_GCD deg339 x) := by
+  let w := raw seven.dense deg339 x (by decide) (by decide) (by decide) seven.configured
+  let y := yun seven.dense deg339 x (by decide) (by decide) (by decide) seven.configured
+  exact ⟨w, y, Pass8Dispatch.gcd_eq_dense_public _ _ _ canonical339 canonicalX (fun _ _ => w),
+    Pass8Dispatch.gcd_eq_yun_public _ _ _ canonical339 canonicalX seven.configured (fun _ _ => y)
+      (fun _ _ => by decide)⟩
+
+open CLPoly.Impl.StrictGCDHGCDRefinement CLPoly.Impl.StrictHGCDRawRefinement
+open Generated.StrictHGCD
+
+private def baseMatrix : HgcdMat := { poly := #[buf 0, buf 5, buf 6, buf 7] }
+
+/-- Independently exercise the checked HGCD base case at length 340.
+The old universal child requirement was contradictory even on this arm. -/
+theorem hgcd_base_witness :
+    ∃ heap result, hgcdRecursiveCallChecked seven.dense baseMatrix (by exact ⟨rfl, rfl⟩) true
+      (buf 3) (buf 4) (buf 1) (buf 2) 340 2 default default heap = .ok result := by
+  obtain ⟨_, heap, _, _, layout, ha, hb⟩ := two_sparse_dense_constructors_result
+    seven.dense (buf 1) (buf 2) deg339 x storage (by decide)
+    (valid 1 340 (by decide) le_rfl) (valid 2 2 (by decide) (by decide))
+    canonical339 canonicalX (by decide) (by decide) (fun _ _ _ _ => Or.inl (by decide))
+  have live (i n : Nat) (hi : i < 8) (hn : n ≤ 340) :=
+    (layout _ _).mp (valid i n hi hn)
+  have hbase : 2 < 340 / 2 + 1 := by decide
+  let ws : HgcdRecursiveInvocationTotalWorkspace seven.dense baseMatrix (by exact ⟨rfl, rfl⟩)
+      true (buf 3) (buf 4) (buf 1) (buf 2) 340 2 default default heap
+      (SparsePolyZp.toPoly seven.dense._p.toNat deg339)
+      (SparsePolyZp.toPoly seven.dense._p.toNat x) seven.configured seven.prime.one_lt
+      (by decide) := by
+    refine ⟨by decide, fun _ => ?_, fun h => (h hbase).elim, fun h => (h hbase).elim,
+      fun h => (h hbase).elim⟩
+    refine ⟨live 0 1 (by decide) (by decide), live 7 1 (by decide) (by decide), ?_,
+      live 3 340 (by decide) le_rfl, live 4 2 (by decide) (by decide),
+      ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ?_, ha, hb⟩
+    all_goals try exact fun _ _ _ _ => Or.inl (by decide)
+    all_goals intro i; fin_cases i
+    all_goals try exact fun _ _ _ _ => Or.inl (by decide)
+    all_goals simp [hgcdMatPtr, baseMatrix, identityEntryLen]; apply live <;> decide
+  obtain ⟨out, _, _, _, run, _⟩ := hgcdRecursiveCallChecked_succeeds_wf seven.dense
+    seven.configured seven.prime.one_lt baseMatrix (by exact ⟨rfl, rfl⟩) true (buf 3) (buf 4)
+    (buf 1) (buf 2) 340 2 default default heap _ _ (by decide) ws (by
+      rw [HgcdRecursiveInvocationTotalWorkspaceProviderBelow]
+      intro h
+      exact (h hbase).elim)
+  exact ⟨heap, out, run⟩
 
 end Refinement.GCDWitness

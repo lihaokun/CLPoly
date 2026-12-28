@@ -139,13 +139,13 @@ theorem __squarefree_Zp_raw_ir_refines_sqfZp
       Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir
           (StrictSquarefreeEntry.strictSQFRawOps this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound.le⟩) = .ok factors ∧
+            hbound⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
         SparsePolyZp.Canonical this._p.toNat item.1 := by
   exact Refinement.StrictSquarefreeEntry.__squarefree_Zp_raw_ir_refines_sqfZp this hcfg source hcanonical hmonic
-    hnonempty hpositive hbound.le
+    hnonempty hpositive hbound
 
 /-- Generated public contract for the original C++ `__ddf_Zp` entry.
 The executable side is the strict, well-founded L1 semantics; the result is

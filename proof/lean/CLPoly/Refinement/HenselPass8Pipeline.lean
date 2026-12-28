@@ -10,6 +10,7 @@ open Generated.StrictHensel
 open Generated.Pass8HenselPipeline (eeaBody eeaFinish)
 open CLPoly.Math
 open HenselPass8Helpers
+open CLPoly.Impl.StrictPolynomialGCDRefinement (sparseDenseLength)
 
 /-- The source midpoint fits in signed 32-bit arithmetic throughout and
 agrees with the midpoint used by the Strict interval measure. -/
@@ -35,13 +36,14 @@ theorem treeMul_eq_source
     (provider : StrictDDF.RawMulWorkspaceProvider this)
     (left right : SparsePolyZp)
     (hl : StrictDDF.LengthFits left) (hr : StrictDDF.LengthFits right)
+    (hprod : sparseDenseLength left + sparseDenseLength right - 1 < 2 ^ 63)
     (hleft : SparsePolyZp.Canonical this._p.toNat left)
     (hright : SparsePolyZp.Canonical this._p.toNat right) :
     (StrictHensel.strictHenselTreeBuildRawOps this provider).mul left right =
       .ok (left * right) := by
   have hp := (Fact.out : Nat.Prime this._p.toNat).pos
   obtain ⟨product, hrun, hcanonical, hproduct⟩ :=
-    StrictDDF.strictMulIR_refines_mul this hcfg left right provider hl hr hleft hright
+    StrictDDF.strictMulIR_refines_mul this hcfg left right provider hl hr hprod hleft hright
   have heq := SparsePolyZp.toPoly_inj_canonical _ _ _ hcanonical
     (SparsePolyZp.Canonical.mul _ hp _ _ hleft hright)
     (hproduct.trans (SparsePolyZp.toPoly_mul _ hp _ _ hleft.1 hright.1).symm)

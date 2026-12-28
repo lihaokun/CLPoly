@@ -183,13 +183,13 @@ theorem {theorem_name}
       Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir
           (StrictSquarefreeEntry.strictSQFRawOps this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound.le⟩) = .ok factors ∧
+            hbound⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
         SparsePolyZp.Canonical this._p.toNat item.1 := by
   exact {proof_theorem} this hcfg source hcanonical hmonic
-    hnonempty hpositive hbound.le
+    hnonempty hpositive hbound
 """
     if contract["kind"] == "strict_ddf_zp":
         return f"""/-- Generated public contract for the original C++ `__ddf_Zp` entry.

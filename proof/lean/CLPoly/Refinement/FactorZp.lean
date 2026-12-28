@@ -304,7 +304,7 @@ structure SQFReady (this : DenseUPolyZp) (source : SparsePolyZp) : Prop where
   nonempty : 0 < source.size
   degreePositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree
   denseBound : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
-    source ≤ 2 ^ 63
+    source < 2 ^ 63
   sourceDegreeBound :
     (SparsePolyZp.toPoly this._p.toNat source).natDegree < 2 ^ 62
 
@@ -1011,7 +1011,7 @@ theorem __factor_Zp_raw_ir_refines_FactorZpCorrect
       hmonicSize, hmonicDegree⟩
   have hmonicNonempty : 0 < monic.size := by omega
   have hmonicDenseBound :
-      CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength monic ≤
+      CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength monic <
         2 ^ 63 := by
     rw [sparseDenseLength_eq_natDegree_add_one this._p.toNat monic
       hmonicCanonical hmonicNonempty, hmonicDegree]

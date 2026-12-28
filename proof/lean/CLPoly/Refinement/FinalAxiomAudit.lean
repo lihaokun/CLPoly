@@ -13,9 +13,14 @@ import CLPoly.Refinement.ProviderWitness
 import CLPoly.Refinement.Pass8GCD
 
 #print axioms Refinement.GCDWitness.nonzero_gcd_witness
+#print axioms Refinement.GCDWitness.asymmetric_public_gcd_witness
+#print axioms Refinement.GCDWitness.hgcd_base_witness
 #print axioms Refinement.StrictDDF.rawMulWorkspaceProvider_nonempty
 #print axioms Refinement.StrictDDF.strictMulIR_overflow
+#print axioms Refinement.StrictDDF.strictMulIR_product_overflow
 #print axioms Refinement.StrictDDF.oversized_singleton
+#print axioms Refinement.StrictDDF.product_at_limit
+#print axioms Refinement.StrictDDF.constructor_at_limit
 #print axioms Refinement.StrictDDF.strictMulIR_refines_mul
 #print axioms Refinement.StrictHensel.ProductDegreesFit.signed
 #print axioms Refinement.StrictHensel.range_dvd_product

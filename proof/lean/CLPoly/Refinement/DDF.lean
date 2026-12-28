@@ -53,8 +53,8 @@ structure RawGCDWorkspace (this : DenseUPolyZp)
     this M hM W scratch
   leftValid : heap.ValidU64Slice leftPtr (sparseDenseLength left)
   rightValid : heap.ValidU64Slice rightPtr (sparseDenseLength right)
-  leftBound : sparseDenseLength left ≤ 2 ^ 63
-  rightBound : sparseDenseLength right ≤ 2 ^ 63
+  leftBound : sparseDenseLength left < 2 ^ 63
+  rightBound : sparseDenseLength right < 2 ^ 63
   inputsDisjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
     (sparseDenseLength right) leftPtr (sparseDenseLength left)
   readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
@@ -62,6 +62,7 @@ structure RawGCDWorkspace (this : DenseUPolyZp)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
         (SparsePolyZp.toPoly this._p.toNat right) →
+    sparseDenseLength right ≤ sparseDenseLength left →
     DenseGcdOrderedReady this hcfg hp M hM resultPtr leftPtr rightPtr aBuf
       bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
       (sparseDenseLength left) (sparseDenseLength right) finalHeap
@@ -72,6 +73,7 @@ structure RawGCDWorkspace (this : DenseUPolyZp)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
         (SparsePolyZp.toPoly this._p.toNat right) →
+    sparseDenseLength left < sparseDenseLength right →
     DenseGcdOrderedReady this hcfg hp M hM resultPtr rightPtr leftPtr aBuf
       bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
       (sparseDenseLength right) (sparseDenseLength left) finalHeap
@@ -238,9 +240,10 @@ structure RawMulWorkspace (this : DenseUPolyZp)
     CLPoly.Impl.StrictWordArithmetic.limbBase
 
 /-- Actual sparse→dense, generated `_mul`, dense→sparse execution.  Callers
-order operands by dense length before choosing this entry. -/
+validate the product length and order operands before choosing this entry. -/
 def strictMulOrderedIR (this : DenseUPolyZp)
-    (left right : SparsePolyZp) (workspace : RawMulWorkspace this left right) :
+    (left right : SparsePolyZp) (workspace : RawMulWorkspace this left right)
+    (_hprod : sparseDenseLength left + sparseDenseLength right - 1 < 2 ^ 63) :
     RawExec SparsePolyZp :=
   match sparse_upoly_zp_dense_constructor_raw_ir workspace.leftPtr left
       workspace.heap with
@@ -265,13 +268,16 @@ theorem strictMulOrderedIR_refines_mul
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (left right : SparsePolyZp)
     (workspace : RawMulWorkspace this left right)
+    (hl : sparseDenseLength left < 2 ^ 63)
+    (hr : sparseDenseLength right < 2 ^ 63)
+    (hprod : sparseDenseLength left + sparseDenseLength right - 1 < 2 ^ 63)
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
     (hleftNonempty : 0 < left.size)
     (hrightNonempty : 0 < right.size)
     (horder : sparseDenseLength right ≤ sparseDenseLength left) :
     ∃ product,
-      strictMulOrderedIR this left right workspace = .ok product ∧
+      strictMulOrderedIR this left right workspace hprod = .ok product ∧
       SparsePolyZp.Canonical this._p.toNat product ∧
       SparsePolyZp.toPoly this._p.toNat product =
         SparsePolyZp.toPoly this._p.toNat left *
@@ -282,13 +288,13 @@ theorem strictMulOrderedIR_refines_mul
     simpa using congrArg UInt64.toNat hzero
   rcases sparse_upoly_zp_dense_constructor_raw_ir_result this
       workspace.leftPtr left workspace.heap hpNonzero workspace.leftValid
-      hleftCanonical with ⟨leftHeap, hleftRun, hleftLayout, hleftRep⟩
+      hl hleftCanonical with ⟨leftHeap, hleftRun, hleftLayout, hleftRep⟩
   have hrightValid' : leftHeap.ValidU64Slice workspace.rightPtr
       (sparseDenseLength right) :=
     (hleftLayout workspace.rightPtr _).mp workspace.rightValid
   rcases sparse_upoly_zp_dense_constructor_raw_ir_result this
       workspace.rightPtr right leftHeap hpNonzero hrightValid'
-      hrightCanonical with
+      hr hrightCanonical with
     ⟨inputHeap, hrightRun, hrightLayout, hrightRep⟩
   have hleftDense :=
     sparse_upoly_zp_dense_constructor_raw_ir_preserves_rawDense this
@@ -340,7 +346,7 @@ theorem strictMulOrderedIR_refines_mul
 The longer input is passed first. -/
 structure RawMulWorkspaceProvider (this : DenseUPolyZp) where
   workspace : ∀ (left right : SparsePolyZp), 0 < left.size →
-    0 < right.size → sparseDenseLength left < CLPoly.Impl.StrictWordArithmetic.limbBase →
+    0 < right.size → sparseDenseLength left < 2 ^ 63 →
     RawMulWorkspace this left right
 
 /-- Four fresh regions in the model. Their contents carry no information
@@ -365,34 +371,37 @@ def freshMulProvider (this : DenseUPolyZp) : RawMulWorkspaceProvider this where
       outputScratchDisjoint := fun _ _ _ _ => Or.inl (by decide)
       scratchLeftDisjoint := fun _ _ _ _ => Or.inl (by decide)
       scratchRightDisjoint := fun _ _ _ _ => Or.inl (by decide)
-      leftLengthWord := hword }
+      leftLengthWord := hword.trans (by decide) }
 
 theorem rawMulWorkspaceProvider_nonempty (this : DenseUPolyZp) :
     Nonempty (RawMulWorkspaceProvider this) := ⟨freshMulProvider this⟩
 
 def LengthFits (poly : SparsePolyZp) : Prop :=
-  sparseDenseLength poly < CLPoly.Impl.StrictWordArithmetic.limbBase
+  sparseDenseLength poly < 2 ^ 63
 
 instance (poly : SparsePolyZp) : Decidable (LengthFits poly) := by
   unfold LengthFits
   infer_instance
 
-/-- Short circuit zero products before checking the larger input length.
+/-- Short circuit zero products before checking the product and input lengths.
 An out-of-domain length never reaches the allocator. -/
 def strictMulIR (this : DenseUPolyZp) (left right : SparsePolyZp)
     (provider : RawMulWorkspaceProvider this) : RawExec SparsePolyZp :=
   if hleft : 0 < left.size then
     if hright : 0 < right.size then
-      if sparseDenseLength right ≤ sparseDenseLength left then
-        if fits : LengthFits left then
-          strictMulOrderedIR this left right
-            (provider.workspace left right hleft hright fits)
-        else .error .arithmeticOverflow
-      else
-        if fits : LengthFits right then
-          strictMulOrderedIR this right left
-            (provider.workspace right left hright hleft fits)
-        else .error .arithmeticOverflow
+      if hprod : sparseDenseLength left + sparseDenseLength right - 1 < 2 ^ 63 then
+        if sparseDenseLength right ≤ sparseDenseLength left then
+          if fits : LengthFits left then
+            strictMulOrderedIR this left right
+              (provider.workspace left right hleft hright fits) hprod
+          else .error .arithmeticOverflow
+        else
+          if fits : LengthFits right then
+            strictMulOrderedIR this right left
+              (provider.workspace right left hright hleft fits)
+              (by rwa [Nat.add_comm])
+          else .error .arithmeticOverflow
+      else .error .arithmeticOverflow
     else
       .ok #[]
   else
@@ -405,10 +414,17 @@ theorem strictMulIR_overflow (this : DenseUPolyZp)
     strictMulIR this left right provider = .error .arithmeticOverflow := by
   unfold strictMulIR
   rw [dif_pos hl, dif_pos hr]
-  unfold LengthFits at *
   split
-  · rw [dif_neg (by omega)]
-  · rw [dif_neg (by omega)]
+  · unfold LengthFits at *
+    split <;> rw [dif_neg (by omega)]
+  · rfl
+
+theorem strictMulIR_product_overflow (this : DenseUPolyZp)
+    (left right : SparsePolyZp) (provider : RawMulWorkspaceProvider this)
+    (hl : 0 < left.size) (hr : 0 < right.size)
+    (bad : 2 ^ 63 ≤ sparseDenseLength left + sparseDenseLength right - 1) :
+    strictMulIR this left right provider = .error .arithmeticOverflow := by
+  rw [strictMulIR, dif_pos hl, dif_pos hr, dif_neg (Nat.not_lt_of_ge bad)]
 
 /-- Semantic refinement on representable dense lengths. -/
 theorem strictMulIR_refines_mul
@@ -416,6 +432,7 @@ theorem strictMulIR_refines_mul
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (left right : SparsePolyZp) (provider : RawMulWorkspaceProvider this)
     (hl : LengthFits left) (hr : LengthFits right)
+    (hprod : sparseDenseLength left + sparseDenseLength right - 1 < 2 ^ 63)
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right) :
     ∃ product,
@@ -428,18 +445,21 @@ theorem strictMulIR_refines_mul
   · by_cases hright : 0 < right.size
     · by_cases horder : sparseDenseLength right ≤ sparseDenseLength left
       · rcases strictMulOrderedIR_refines_mul this hcfg left right
-          (provider.workspace left right hleft hright hl) hleftCanonical
+          (provider.workspace left right hleft hright hl) hl hr hprod hleftCanonical
           hrightCanonical hleft hright horder with
           ⟨product, hrun, hcanonical, hsemantic⟩
-        exact ⟨product, by simp [strictMulIR, hleft, hright, horder, hl, hrun],
+        exact ⟨product, by simp only [strictMulIR, dif_pos hleft, dif_pos hright,
+          dif_pos hprod, if_pos horder, dif_pos hl, hrun],
           hcanonical, hsemantic⟩
       · have hreverse : sparseDenseLength left ≤ sparseDenseLength right :=
           Nat.le_of_not_ge horder
         rcases strictMulOrderedIR_refines_mul this hcfg right left
-            (provider.workspace right left hright hleft hr) hrightCanonical
+            (provider.workspace right left hright hleft hr) hr hl (by rwa [Nat.add_comm])
+            hrightCanonical
             hleftCanonical hright hleft hreverse with
           ⟨product, hrun, hcanonical, hsemantic⟩
-        refine ⟨product, by simp [strictMulIR, hleft, hright, horder, hr, hrun],
+        refine ⟨product, by simp only [strictMulIR, dif_pos hleft, dif_pos hright,
+          dif_pos hprod, if_neg horder, dif_pos hr, hrun],
           hcanonical, ?_⟩
         simpa [mul_comm] using hsemantic
     · have hrightSize : right.size = 0 := Nat.eq_zero_of_not_pos hright

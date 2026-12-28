@@ -108,6 +108,8 @@ class RawTests(unittest.TestCase):
         text = emit(f)
         for bad in (text.replace("add32", "sub32"), text + text, text + "\n-- require x",
                     text + " sorry", text + " @cpp2lean_require",
+                    text + " Array.pop a", text + " UInt32.toInt32 a",
+                    text + " Float.toInt32 a",
                     text.replace("CheckedInt.add32 a b", "pure (a+b)")):
             with self.assertRaises(ValueError):
                 verify_fragment(f, bad)

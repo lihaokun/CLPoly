@@ -2603,32 +2603,65 @@ structure HgcdRecursiveInvocationTotalWorkspace (this : DenseUPolyZp)
       (hgcdRecursiveCallBelowOfCall lenA (hgcdRecursiveCallChecked this))
       M hM computeM A B a b W scratch lenA lenB heap (nonBase hbase)
 
-/-- Hereditary physical nodes for every represented strictly smaller checked
-call.  Polynomial representations are premises, not caller-selected results. -/
+/-- Descendants of this particular invocation, indexed by the physical
+parent.  The two child bundles use the very slices computed by the split
+and middle division.  No storage is requested in the base case. -/
 def HgcdRecursiveInvocationTotalWorkspaceProviderBelow
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
-    (limit : Nat) : Type :=
-  ∀ (childLen : Nat), childLen < limit →
-    ∀ (M : HgcdMat) (hM : M.Valid) (computeM : Bool)
-      (A B a b : RawPtr UInt64) (lenB : Nat)
-      (W scratch : RawPtr UInt64) (heap : RawHeap)
-      (left right : Polynomial (ZMod this._p.toNat))
-      (horder : lenB < childLen),
-    RawDensePolyRep this heap a childLen left →
-    RawDensePolyRep this heap b lenB right →
-    HgcdRecursiveInvocationTotalWorkspace this M hM computeM A B a b
-      childLen lenB W scratch heap left right hcfg hp horder
-
-/-- Restrict a total physical provider to a smaller recursion bound. -/
-def HgcdRecursiveInvocationTotalWorkspaceProviderBelow.mono
-    (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (hcfg : DensePreinvConfigured this) (hp : 1 < this._p.toNat)
-    (large small : Nat) (hlt : small < large)
-    (provider : HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg
-      hp large) :
-    HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg hp small :=
-  fun childLen hchild => provider childLen (hchild.trans hlt)
+    (M : HgcdMat) (hM : M.Valid) (computeM : Bool)
+    (A B a b : RawPtr UInt64) (lenA lenB : Nat)
+    (W scratch : RawPtr UInt64) (heap : RawHeap)
+    (left right : Polynomial (ZMod this._p.toNat))
+    (horder : lenB < lenA)
+    (workspace : HgcdRecursiveInvocationTotalWorkspace this M hM computeM A B
+      a b lenA lenB W scratch heap left right hcfg hp horder)
+    : Type :=
+  let recurse := hgcdRecursiveCallBelowOfCall lenA (hgcdRecursiveCallChecked this)
+  let ws := hgcdRecursiveWorkspace W lenA
+  let high := hgcdRecursiveHighInput a b lenA lenB
+  ∀ hbase : ¬ lenB < lenA / 2 + 1,
+    let package := workspace.nonBase hbase
+    (∀ (ord : high.lenB0 < high.lenA0) (_dec : high.lenA0 < lenA),
+      Σ child : HgcdRecursiveInvocationTotalWorkspace this ws.R
+          (hgcdRecursiveWorkspace_R_valid W lenA) true ws.a3 ws.b3 high.a0 high.b0
+          high.lenA0 high.lenB0 ws.next scratch heap package.inputHighA package.inputHighB
+          hcfg hp ord,
+        HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg hp ws.R
+          (hgcdRecursiveWorkspace_R_valid W lenA) true ws.a3 ws.b3 high.a0 high.b0
+          high.lenA0 high.lenB0 ws.next scratch heap package.inputHighA package.inputHighB
+          ord child) ×
+    (∀ (first : HgcdRecursiveResult)
+        (reconstructed : HgcdRecursiveReconstructPairResult)
+        (middle : HgcdRecursiveMiddleResult)
+        (highC highD : Polynomial (ZMod this._p.toNat))
+        (_hfirst : HgcdFirstDispatchResult this lenA recurse a b W scratch
+          lenA lenB heap first),
+        (
+          let ws := hgcdRecursiveWorkspace W lenA
+          hgcdRecursiveReconstructPair this ws.a2 ws.b2 ws.T0 a b ws.a3 ws.b3
+            scratch (Nat.min lenA (lenA / 2)) (Nat.min lenB (lenA / 2))
+            first.lenA first.lenB (lenA / 2) first.matrix first.valid first.sgn
+            first.heap = .ok reconstructed) →
+        (
+          let ws := hgcdRecursiveWorkspace W lenA
+          hgcdRecursiveMiddle this ws.q ws.d ws.a2 ws.b2 reconstructed.lenA
+            reconstructed.lenB (lenA / 2) ws.W3 reconstructed.heap =
+              .ok middle) →
+        RawDensePolyRep this middle.heap middle.c0 middle.lenC0 highC →
+        RawDensePolyRep this middle.heap middle.d0 middle.lenD0 highD →
+        ∀ (hsecondOrder : middle.lenD0 < middle.lenC0)
+          (hsecondDecrease : middle.lenC0 < lenA),
+        Σ child : HgcdRecursiveInvocationTotalWorkspace this ws.S
+            (hgcdRecursiveWorkspace_S_valid W lenA) true ws.a3 ws.b3 middle.c0 middle.d0
+            middle.lenC0 middle.lenD0 ws.next scratch middle.heap highC highD hcfg hp hsecondOrder,
+          HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg hp ws.S
+            (hgcdRecursiveWorkspace_S_valid W lenA) true ws.a3 ws.b3 middle.c0 middle.d0
+            middle.lenC0 middle.lenD0 ws.next scratch middle.heap highC highD hsecondOrder child)
+termination_by lenA
+decreasing_by
+  · exact _dec
+  · exact hsecondDecrease
 
 /-- The exact generated base arm cannot fault when its physical workspace is
 valid.  The outer theorem uses this result without assuming a successful
@@ -2686,7 +2719,7 @@ theorem hgcdRecursiveCallChecked_succeeds_wf (this : DenseUPolyZp)
     (workspace : HgcdRecursiveInvocationTotalWorkspace this M hM computeM A B
       a b lenA lenB W scratch heap left right hcfg hp horder)
     (provider : HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg
-      hp lenA) :
+      hp M hM computeM A B a b lenA lenB W scratch heap left right horder workspace) :
     ∃ result finalA finalB entries,
       hgcdRecursiveCallChecked this M hM computeM A B a b lenA lenB W scratch
           heap = .ok result ∧
@@ -2694,6 +2727,7 @@ theorem hgcdRecursiveCallChecked_succeeds_wf (this : DenseUPolyZp)
         A B lenA result := by
   let recurse := hgcdRecursiveCallBelowOfCall lenA
     (hgcdRecursiveCallChecked this)
+  rw [HgcdRecursiveInvocationTotalWorkspaceProviderBelow] at provider
   let firstTotal : ∀ hbase : ¬ lenB < lenA / 2 + 1,
       let package := workspace.nonBase hbase
       let ws := hgcdRecursiveWorkspace W lenA
@@ -2710,16 +2744,12 @@ theorem hgcdRecursiveCallChecked_succeeds_wf (this : DenseUPolyZp)
     let package := workspace.nonBase hbase
     let ws := hgcdRecursiveWorkspace W lenA
     let high := hgcdRecursiveHighInput a b lenA lenB
-    let childWorkspace := provider high.lenA0 hchildDecrease ws.R
-      (hgcdRecursiveWorkspace_R_valid W lenA) true ws.a3 ws.b3 high.a0
-      high.b0 high.lenB0 ws.next scratch heap package.inputHighA
-      package.inputHighB hchildOrder package.workspace.iter.leftRep
-      package.workspace.iter.rightRep
+    obtain ⟨childWorkspace, descendants⟩ := (provider hbase).1 hchildOrder hchildDecrease
     rcases hgcdRecursiveCallChecked_succeeds_wf this hcfg hp ws.R
         (hgcdRecursiveWorkspace_R_valid W lenA) true ws.a3 ws.b3 high.a0
         high.b0 high.lenA0 high.lenB0 ws.next scratch heap package.inputHighA
         package.inputHighB hchildOrder childWorkspace
-        (provider.mono this hcfg hp lenA high.lenA0 hchildDecrease) with
+        descendants with
       ⟨result, finalA, finalB, entries, hrun, hInvariant⟩
     exact ⟨result, finalA, finalB, entries,
       by simpa [recurse, hgcdRecursiveCallBelowOfCall] using hrun, hInvariant⟩
@@ -2797,15 +2827,13 @@ theorem hgcdRecursiveCallChecked_succeeds_wf (this : DenseUPolyZp)
       intro first reconstructed middle highC highD _hfirst _hreconstruct
         _hmiddle hC hD hsecondOrder hsecondDecrease
       let ws := hgcdRecursiveWorkspace W lenA
-      let childWorkspace := provider middle.lenC0 hsecondDecrease ws.S
-        (hgcdRecursiveWorkspace_S_valid W lenA) true ws.a3 ws.b3 middle.c0
-        middle.d0 middle.lenD0 ws.next scratch middle.heap highC highD
-        hsecondOrder hC hD
+      obtain ⟨childWorkspace, descendants⟩ := (provider hbase).2 first reconstructed middle
+        highC highD _hfirst _hreconstruct _hmiddle hC hD hsecondOrder hsecondDecrease
       rcases hgcdRecursiveCallChecked_succeeds_wf this hcfg hp ws.S
           (hgcdRecursiveWorkspace_S_valid W lenA) true ws.a3 ws.b3 middle.c0
           middle.d0 middle.lenC0 middle.lenD0 ws.next scratch middle.heap highC
           highD hsecondOrder childWorkspace
-          (provider.mono this hcfg hp lenA middle.lenC0 hsecondDecrease) with
+          descendants with
         ⟨result, finalA, finalB, entries, hrun, hInvariant⟩
       exact ⟨result, finalA, finalB, entries,
         by simpa [recurse, hgcdRecursiveCallBelowOfCall] using hrun, hInvariant⟩
@@ -2919,7 +2947,7 @@ structure GcdHgcdDynamicHgcdWorkspace (this : DenseUPolyZp)
   invocation : HgcdRecursiveInvocationTotalWorkspace this M hM false G J J R
     lenJ lenR W scratch heap divisor remainder hcfg hp horder
   descendants : HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg
-    hp lenJ
+    hp M hM false G J J R lenJ lenR W scratch heap divisor remainder horder invocation
 
 /-- Dynamic physical provider for every represented large-branch state.  It
 contains recursive allocation safety but neither an HGCD result nor a length
@@ -2953,7 +2981,7 @@ structure GcdHgcdInitialHgcdWorkspace (this : DenseUPolyZp)
   invocation : HgcdRecursiveInvocationTotalWorkspace this M hM false G J B R
     lenB lenR W scratch heap divisor remainder hcfg hp horder
   descendants : HgcdRecursiveInvocationTotalWorkspaceProviderBelow this hcfg
-    hp lenB
+    hp M hM false G J B R lenB lenR W scratch heap divisor remainder horder invocation
 
 /-- Dynamic physical provider for the exact first HGCD call reached after the
 entry division. -/

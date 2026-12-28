@@ -778,7 +778,7 @@ private theorem lengthFits_of_dvd (p : Nat) [Fact (Nat.Prime p)]
   have hl := h.trans (Polynomial.natDegree_le_of_dvd hd hg)
   unfold StrictDDF.LengthFits CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
   rw [dif_pos hne]
-  exact lt_of_le_of_lt (Nat.add_le_add_right hl 1) (hfit.trans (by decide))
+  exact lt_of_le_of_lt (Nat.add_le_add_right hl 1) hfit
 
 private theorem strictHenselTreeProductLoopRawIR_refines
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -824,9 +824,6 @@ private theorem strictHenselTreeProductLoopRawIR_refines
     have hr := lengthFits_of_dvd this._p.toNat factors[index] (hfactors _ hfactorMem)
       (hfactorsNonempty _ hfactorMem) _ hfull hfit
       ((dvd_mul_of_dvd_right (dvd_mul_right _ _) _).trans hdvd)
-    rcases StrictDDF.strictMulIR_refines_mul this hcfg product factors[index]
-        mulProvider hl hr hproduct (hfactors factors[index] hfactorMem) with
-      ⟨next, hnextRun, hnextCanonical, hnextPoly⟩
     have hproductPolyNonzero :=
       sparsePolyZpToPoly_ne_zero_of_canonical_nonempty this._p.toNat product
         hproduct hproductNonempty
@@ -834,6 +831,30 @@ private theorem strictHenselTreeProductLoopRawIR_refines
       sparsePolyZpToPoly_ne_zero_of_canonical_nonempty this._p.toNat
         factors[index] (hfactors factors[index] hfactorMem)
         (hfactorsNonempty factors[index] hfactorMem)
+    -- The next prefix still divides the nonzero full product. A bound on
+    -- each operand alone would not bound their sum of degrees.
+    have hnextDvd : CLPoly.Math.SparsePolyZp.toPoly this._p.toNat product *
+        CLPoly.Math.SparsePolyZp.toPoly this._p.toNat factors[index] ∣
+        (factors.toList.map (CLPoly.Math.SparsePolyZp.toPoly this._p.toNat)).prod := by
+      rw [← mul_assoc] at hdvd
+      exact (dvd_mul_right _ _).trans hdvd
+    have hdeg := Polynomial.natDegree_le_of_dvd hnextDvd hfull
+    rw [Polynomial.natDegree_mul hproductPolyNonzero hfactorPolyNonzero] at hdeg
+    have hprod : CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength product +
+        CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength factors[index] - 1 <
+          2 ^ 63 := by
+      have hn := hfactorsNonempty _ hfactorMem
+      have ha := StrictDDF.canonical_term_degree_le_natDegree _ product hproduct
+        product[0] (Array.getElem_mem_toList hproductNonempty)
+      have hb := StrictDDF.canonical_term_degree_le_natDegree _ factors[index]
+        (hfactors _ hfactorMem) factors[index][0] (Array.getElem_mem_toList hn)
+      unfold CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength
+      rw [dif_pos hproductNonempty, dif_pos hn]
+      unfold TreeProductFits at hfit
+      omega
+    rcases StrictDDF.strictMulIR_refines_mul this hcfg product factors[index]
+        mulProvider hl hr hprod hproduct (hfactors factors[index] hfactorMem) with
+      ⟨next, hnextRun, hnextCanonical, hnextPoly⟩
     have hnextPolyNonzero :
         CLPoly.Math.SparsePolyZp.toPoly this._p.toNat next ≠ 0 := by
       rw [hnextPoly]

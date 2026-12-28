@@ -233,7 +233,7 @@ theorem strictSQFStage
           (Refinement.StrictSquarefreeEntry.strictSQFRawOps
             this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound.le⟩) = .ok factors ∧
+            hbound⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
@@ -286,7 +286,7 @@ theorem strictSQFStage_preparesDDF
           (Refinement.StrictSquarefreeEntry.strictSQFRawOps
             this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound.le⟩) = .ok factors ∧
+            hbound⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,
@@ -368,7 +368,7 @@ theorem strictSQFStage_runsDDF
           (Refinement.StrictSquarefreeEntry.strictSQFRawOps
             this hcfg)
           source (fun _ => ⟨hcanonical, hmonic, hnonempty, hpositive,
-            hbound.le⟩) = .ok factors ∧
+            hbound⟩) = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) ∧
       ∀ item ∈ factors.toList,

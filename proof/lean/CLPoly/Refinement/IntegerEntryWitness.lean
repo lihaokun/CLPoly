@@ -124,14 +124,19 @@ theorem integerEntry_nonempty :
       have he := Except.ok.inj (hs.symm.trans h)
       subst s
       simp [hsize]
-  refine ⟨provider, canonical, hn, hd, hb, hrun, ?_⟩
-  apply Refinement.__factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
-    StrictEDF.Fair.engine provider 0 false witnessZZ (by decide) _ canonical
-    monic.isPrimitive hn hd hb _ hrun
-  intro s _ he _ _ hcount
-  have h := Except.ok.inj (hs.symm.trans he)
-  subst s
-  omega
+  have hresult := concreteFactorSquarefree_correct_or_exit StrictEDF.Fair.engine
+    provider 0 false witnessZZ (by decide) canonical hn hd hb monic.isPrimitive
+    (by rw [monic.leadingCoeff]; decide) (by
+      intro s _ he _ _ hcount
+      have h := Except.ok.inj (hs.symm.trans he)
+      subst s
+      omega)
+  dsimp only at hresult
+  rw [hrun] at hresult
+  rcases hresult with ⟨out, heq, hc⟩ | ⟨_, hf, _⟩
+  · cases heq
+    exact ⟨provider, canonical, hn, hd, hb, hrun, hc⟩
+  · contradiction
 
 end Refinement.StrictSelectPrime
 

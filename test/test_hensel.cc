@@ -81,6 +81,9 @@ int main() {
             node.t = make_upoly_zz({{M, -1}, {0, 1}});
             __hensel_step(node, make_upoly_zz({{2, 1}, {1, 1}}), ZZ(5));
         }), true);
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            (void)dense_upoly_zp(make_upoly_zp({{-1, 1}}, 7), 7);
+        }), true);
         CLPOLY_ASSERT_EQ((umonomial(M - 1) * umonomial(1)).deg(), M);
         CLPOLY_ASSERT_EQ(overflow([] { (void)(umonomial(INT64_MIN) * umonomial(-1)); }), true);
     }

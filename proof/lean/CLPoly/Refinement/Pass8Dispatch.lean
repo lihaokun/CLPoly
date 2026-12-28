@@ -26,7 +26,7 @@ theorem gcd_eq_dense (workspace : RawGCDWorkspace this a b) :
 include ha hb hna hnb in
 theorem gcd_eq_yun (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (workspace : YunRawGCDWorkspace this hcfg a b)
-    (hla : sparseDenseLength a ≤ 2 ^ 63) (hlb : sparseDenseLength b ≤ 2 ^ 63) :
+    (hla : sparseDenseLength a < 2 ^ 63) (hlb : sparseDenseLength b < 2 ^ 63) :
     ∃ final, yunRawGCDIR this hcfg a b workspace = .ok final ∧
       final.output = some (polynomial_GCD a b) := by
   obtain ⟨final, result, run, hout, hc, he⟩ :=

@@ -56,7 +56,7 @@ structure EntryInvariant
   monic : (SparsePolyZp.toPoly this._p.toNat f).Monic
   nonempty : 0 < f.size
   positive : 0 < (SparsePolyZp.toPoly this._p.toNat f).natDegree
-  denseBound : sparseDenseLength f ≤ 2 ^ 63
+  denseBound : sparseDenseLength f < 2 ^ 63
 
 noncomputable def sourceYunC
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
@@ -89,8 +89,8 @@ structure YunInvariant
   cCanonical : SparsePolyZp.Canonical this._p.toNat c
   wMonic : (SparsePolyZp.toPoly this._p.toNat w).Monic
   cMonic : (SparsePolyZp.toPoly this._p.toNat c).Monic
-  wBound : sparseDenseLength w ≤ 2 ^ 63
-  cBound : sparseDenseLength c ≤ 2 ^ 63
+  wBound : sparseDenseLength w < 2 ^ 63
+  cBound : sparseDenseLength c < 2 ^ 63
   multiplicityBudget : multiplicity.toNat +
       Generated.StrictSquarefreeZp.squarefreeMeasure w +
       Generated.StrictSquarefreeZp.squarefreeMeasure c < UInt64.size
@@ -162,7 +162,7 @@ theorem derivativeZeroStep
       rw [← Array.getElem_toList hi]
       exact htermEq
     rw [← heq]
-    exact lt_trans (Nat.lt_of_lt_of_le
+    exact lt_trans (Nat.lt_trans
       (sparse_degree_lt_denseLength this._p.toNat f hinvariant.canonical
         index hi) hinvariant.denseBound) (by norm_num [UInt64.size])
   have hderivativeEq : derivativeIR this hcfg.1 f = #[] := by
@@ -263,7 +263,7 @@ private theorem pass8SqfPreparesYun
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63) :
+    (hbound : sparseDenseLength source < 2 ^ 63) :
     let derivative := derivativeIR this hcfg.1 source
     ∃ c w,
       StrictDDF.strictDDFGCDIR source derivative = .ok c ∧
@@ -273,8 +273,8 @@ private theorem pass8SqfPreparesYun
       SparsePolyZp.Canonical this._p.toNat w ∧
       (SparsePolyZp.toPoly this._p.toNat c).Monic ∧
       (SparsePolyZp.toPoly this._p.toNat w).Monic ∧
-      sparseDenseLength c ≤ 2 ^ 63 ∧
-      sparseDenseLength w ≤ 2 ^ 63 ∧
+      sparseDenseLength c < 2 ^ 63 ∧
+      sparseDenseLength w < 2 ^ 63 ∧
       1 + Generated.squarefreeMeasure w +
         Generated.squarefreeMeasure c < UInt64.size ∧
       SparsePolyZp.toPoly this._p.toNat c = normalize
@@ -293,7 +293,7 @@ private theorem pass8SqfPreparesYun
       rw [← Array.getElem_toList hi]
       exact htermEq
     rw [← htermArray]
-    exact lt_trans (lt_of_lt_of_le
+    exact lt_trans (lt_trans
       (sparse_degree_lt_denseLength this._p.toNat source hcanonical index hi) hbound)
       (by norm_num [UInt64.size])
   let derivative := derivativeIR this hcfg.1 source
@@ -320,7 +320,7 @@ private theorem pass8SqfPreparesYun
       (SparsePolyZp.toPoly this._p.toNat c) hmonic hcMonic hcDvdSource
   have hwSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat w
     hwMonic.ne_zero
-  have hcBound : sparseDenseLength c ≤ 2 ^ 63 := by
+  have hcBound : sparseDenseLength c < 2 ^ 63 := by
     have hcDegree : (SparsePolyZp.toPoly this._p.toNat c).natDegree ≤
         (SparsePolyZp.toPoly this._p.toNat source).natDegree :=
       Polynomial.natDegree_le_of_dvd hcDvdSource hmonic.ne_zero
@@ -452,8 +452,8 @@ theorem yunRawStep_prepares
       (SparsePolyZp.toPoly this._p.toNat y).Monic ∧
       (SparsePolyZp.toPoly this._p.toNat zRaw).Monic ∧
       (SparsePolyZp.toPoly this._p.toNat cRaw).Monic ∧
-      sparseDenseLength y ≤ 2 ^ 63 ∧
-      sparseDenseLength cRaw ≤ 2 ^ 63 ∧
+      sparseDenseLength y < 2 ^ 63 ∧
+      sparseDenseLength cRaw < 2 ^ 63 ∧
       Generated.StrictSquarefreeZp.squarefreeMeasure y +
           Generated.StrictSquarefreeZp.squarefreeMeasure cRaw <
         Generated.StrictSquarefreeZp.squarefreeMeasure w +
@@ -1044,7 +1044,7 @@ theorem generatedSQFDerivativeZero_refines
       rw [← Array.getElem_toList hi]
       exact htermEq
     rw [← heq]
-    exact lt_trans (Nat.lt_of_lt_of_le
+    exact lt_trans (Nat.lt_trans
       (sparse_degree_lt_denseLength this._p.toNat source hentry.canonical
         index hi) hentry.denseBound) (by norm_num [UInt64.size])
   have hderivativeEq : derivativeIR this hcfg.1 source = #[] :=
@@ -1157,7 +1157,7 @@ theorem generatedSQFNonzeroDerivative_refines
       rw [← Array.getElem_toList hi]
       exact htermEq
     rw [← heq]
-    exact lt_trans (Nat.lt_of_lt_of_le
+    exact lt_trans (Nat.lt_trans
       (sparse_degree_lt_denseLength this._p.toNat source hentry.canonical
         index hi) hentry.denseBound) (by norm_num [UInt64.size])
   have hderivativeSemantic := derivativeIR_toPoly this source hcfg
@@ -1375,7 +1375,7 @@ theorem __squarefree_Zp_raw_ir_refines_sqfZp
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63) :
+    (hbound : sparseDenseLength source < 2 ^ 63) :
     ∃ factors,
       Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir
           (strictSQFRawOps this hcfg) source

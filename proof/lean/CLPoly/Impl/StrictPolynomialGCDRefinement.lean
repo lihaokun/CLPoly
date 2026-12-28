@@ -225,9 +225,9 @@ theorem dense_upoly_zp_gcd_raw_ir_refines (this : DenseUPolyZp)
       Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
       this M hM W scratch)
     (heap : RawHeap) (left right : Polynomial (ZMod this._p.toNat))
-    (readyAB : DenseGcdOrderedReady this hcfg hp M hM G A B aBuf bBuf J Q R
+    (readyAB : lenB ≤ lenA → DenseGcdOrderedReady this hcfg hp M hM G A B aBuf bBuf J Q R
       W3 W scratch euclidQ euclidR euclidW3 lenA lenB heap left right)
-    (readyBA : DenseGcdOrderedReady this hcfg hp M hM G B A aBuf bBuf J Q R
+    (readyBA : lenA < lenB → DenseGcdOrderedReady this hcfg hp M hM G B A aBuf bBuf J Q R
       W3 W scratch euclidQ euclidR euclidW3 lenB lenA heap right left) :
     ∃ out result,
       dense_upoly_zp_gcd_raw_ir this M hM G A B aBuf bBuf J Q R W3 W scratch
@@ -237,7 +237,7 @@ theorem dense_upoly_zp_gcd_raw_ir_refines (this : DenseUPolyZp)
   by_cases hswap : lenA < lenB
   · rcases dense_upoly_zp_gcd_ordered_raw_ir_refines_of_ready this hcfg hp
         M hM G B A aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
-        lenB lenA (fun hlarge => loopDecrease (by omega)) heap right left readyBA with
+        lenB lenA (fun hlarge => loopDecrease (by omega)) heap right left (readyBA hswap) with
       ⟨out, result, hrun, hresult, hgcd⟩
     exact ⟨out, result, by
       simpa [dense_upoly_zp_gcd_raw_ir, hswap] using hrun,
@@ -255,7 +255,7 @@ theorem dense_upoly_zp_gcd_raw_ir_refines (this : DenseUPolyZp)
         exact hgcd⟩
   · rcases dense_upoly_zp_gcd_ordered_raw_ir_refines_of_ready this hcfg hp
         M hM G A B aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
-        lenA lenB (fun hlarge => loopDecrease (by omega)) heap left right readyAB with
+        lenA lenB (fun hlarge => loopDecrease (by omega)) heap left right (readyAB (Nat.le_of_not_gt hswap)) with
       ⟨out, result, hrun, hresult, hgcd⟩
     exact ⟨out, result, by
       simpa [dense_upoly_zp_gcd_raw_ir, hswap] using hrun,
@@ -769,7 +769,9 @@ theorem sparse_degree_lt_denseLength (p : Nat) (sparse : SparsePolyZp)
 /-- Object-level constructor entry with its source-derived vector length. -/
 def sparse_upoly_zp_dense_constructor_raw_ir (ptr : RawPtr UInt64)
     (sparse : SparsePolyZp) (heap : RawHeap) : RawExec RawHeap :=
-  sparse_upoly_zp_to_dense_raw_ir ptr (sparseDenseLength sparse) sparse heap
+  if sparseDenseLength sparse < 2 ^ 63 then
+    sparse_upoly_zp_to_dense_raw_ir ptr (sparseDenseLength sparse) sparse heap
+  else .error .arithmeticOverflow
 
 /-- The actual sparse-term loop cannot fault when the target allocation is
 valid and every source degree lies inside the constructor length. -/
@@ -1022,7 +1024,10 @@ theorem sparse_upoly_zp_dense_constructor_raw_ir_preserves_prefix
   apply sparse_upoly_zp_to_dense_raw_ir_preserves_prefix ptr guard
     (sparseDenseLength sparse) guardLength sparse heap heap' hvalid
     (sparse_degree_lt_denseLength p sparse hcanonical) hdisjoint
-  simpa [sparse_upoly_zp_dense_constructor_raw_ir] using hrun
+  unfold sparse_upoly_zp_dense_constructor_raw_ir at hrun
+  split at hrun
+  · exact hrun
+  · contradiction
 
 /-- The first sparse term's concrete coefficient write remains observable at
 the end of the iterator because canonical later degrees are strictly lower. -/
@@ -1515,6 +1520,7 @@ theorem sparse_upoly_zp_dense_constructor_raw_ir_result
     (this : DenseUPolyZp) (ptr : RawPtr UInt64) (sparse : SparsePolyZp)
     (heap : RawHeap) (hmodulus : this._p ≠ 0)
     (hvalid : heap.ValidU64Slice ptr (sparseDenseLength sparse))
+    (hfits : sparseDenseLength sparse < 2 ^ 63)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat sparse) :
     ∃ heap', sparse_upoly_zp_dense_constructor_raw_ir ptr sparse heap =
         .ok heap' ∧
@@ -1527,7 +1533,7 @@ theorem sparse_upoly_zp_dense_constructor_raw_ir_result
         (sparseDenseLength sparse) sparse heap hmodulus hvalid hcanonical
         hnonempty hlength with ⟨heap', hrun, hlayout, hdense⟩
     exact ⟨heap', by
-      simpa [sparse_upoly_zp_dense_constructor_raw_ir] using hrun,
+      simpa only [sparse_upoly_zp_dense_constructor_raw_ir, if_pos hfits] using hrun,
       hlayout, hcanonical, hdense⟩
   · have hsize : sparse.size = 0 := Nat.eq_zero_of_not_pos hnonempty
     have hsparse : sparse = #[] := by
@@ -1560,8 +1566,12 @@ theorem sparse_upoly_zp_dense_constructor_raw_ir_preserves_rawDense
       .ok heap') :
     RawHeap.SameLayout heap heap' ∧
       RawDensePolyRep this heap' guard guardLength guardPoly := by
+  have hfits : sparseDenseLength sparse < 2 ^ 63 := by
+    by_contra h
+    rw [sparse_upoly_zp_dense_constructor_raw_ir, if_neg h] at hrun
+    contradiction
   rcases sparse_upoly_zp_dense_constructor_raw_ir_result this ptr sparse heap
-      hmodulus hvalid hcanonical with ⟨resultHeap, hrunResult, hlayout, _⟩
+      hmodulus hvalid hfits hcanonical with ⟨resultHeap, hrunResult, hlayout, _⟩
   have heq : resultHeap = heap' :=
     Except.ok.inj (hrunResult.symm.trans hrun)
   subst resultHeap
@@ -1581,6 +1591,8 @@ theorem two_sparse_dense_constructors_result
     (hrightValid : heap.ValidU64Slice rightPtr (sparseDenseLength right))
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
+    (hleftBound : sparseDenseLength left < 2 ^ 63)
+    (hrightBound : sparseDenseLength right < 2 ^ 63)
     (hdisjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
       (sparseDenseLength right) leftPtr (sparseDenseLength left)) :
     ∃ leftHeap finalHeap,
@@ -1594,12 +1606,12 @@ theorem two_sparse_dense_constructors_result
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
         (SparsePolyZp.toPoly this._p.toNat right) := by
   rcases sparse_upoly_zp_dense_constructor_raw_ir_result this leftPtr left
-      heap hmodulus hleftValid hleftCanonical with
+      heap hmodulus hleftValid hleftBound hleftCanonical with
     ⟨leftHeap, hrunLeft, hlayoutLeft, hleftRep⟩
   have hrightValid' :=
     (hlayoutLeft rightPtr (sparseDenseLength right)).mp hrightValid
   rcases sparse_upoly_zp_dense_constructor_raw_ir_result this rightPtr right
-      leftHeap hmodulus hrightValid' hrightCanonical with
+      leftHeap hmodulus hrightValid' hrightBound hrightCanonical with
     ⟨finalHeap, hrunRight, hlayoutRight, hrightRep⟩
   have hleftPreserved :=
     sparse_upoly_zp_dense_constructor_raw_ir_preserves_rawDense this rightPtr
@@ -1732,8 +1744,8 @@ theorem rawDense_gcd_degree_guard_safe (this : DenseUPolyZp)
     (hright : RawDensePolyRep this inputHeap rightPtr rightLength right)
     (hresult : RawDensePolyRep this resultHeap resultPtr resultLength result)
     (hleftNonzero : left ≠ 0) (hrightNonzero : right ≠ 0)
-    (hleftBound : leftLength ≤ 2 ^ 63)
-    (hrightBound : rightLength ≤ 2 ^ 63)
+    (hleftBound : leftLength < 2 ^ 63)
+    (hrightBound : rightLength < 2 ^ 63)
     (hgcd : normalize (EuclideanDomain.gcd left right) = normalize result) :
     ¬Int64.ofNat (Nat.min (leftLength - 1) (rightLength - 1)) <
       Int64.ofNat (resultLength - 1) := by
@@ -2064,12 +2076,14 @@ theorem polynomial_GCD_nonempty_raw_ir_refines_of_runs
     (hrunRight : sparse_upoly_zp_dense_constructor_raw_ir rightPtr right
       leftHeap = .ok finalHeap)
     (hleftNonzero : SparsePolyZp.toPoly this._p.toNat left ≠ 0)
-    (readyAB : DenseGcdOrderedReady this hcfg hp M hM resultPtr leftPtr
+    (readyAB : sparseDenseLength right ≤ sparseDenseLength left →
+      DenseGcdOrderedReady this hcfg hp M hM resultPtr leftPtr
       rightPtr aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
       (sparseDenseLength left) (sparseDenseLength right) finalHeap
       (SparsePolyZp.toPoly this._p.toNat left)
       (SparsePolyZp.toPoly this._p.toNat right))
-    (readyBA : DenseGcdOrderedReady this hcfg hp M hM resultPtr rightPtr
+    (readyBA : sparseDenseLength left < sparseDenseLength right →
+      DenseGcdOrderedReady this hcfg hp M hM resultPtr rightPtr
       leftPtr aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
       (sparseDenseLength right) (sparseDenseLength left) finalHeap
       (SparsePolyZp.toPoly this._p.toNat right)
@@ -2127,6 +2141,8 @@ theorem polynomial_GCD_nonempty_raw_ir_refines
     (hleftCanonical : SparsePolyZp.Canonical this._p.toNat left)
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
     (hleftNonzero : SparsePolyZp.toPoly this._p.toNat left ≠ 0)
+    (hleftBound : sparseDenseLength left < 2 ^ 63)
+    (hrightBound : sparseDenseLength right < 2 ^ 63)
     (hdisjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
       (sparseDenseLength right) leftPtr (sparseDenseLength left))
     (readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
@@ -2134,6 +2150,7 @@ theorem polynomial_GCD_nonempty_raw_ir_refines
           (SparsePolyZp.toPoly this._p.toNat left) →
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
           (SparsePolyZp.toPoly this._p.toNat right) →
+      sparseDenseLength right ≤ sparseDenseLength left →
       DenseGcdOrderedReady this hcfg hp M hM resultPtr leftPtr rightPtr aBuf
         bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
         (sparseDenseLength left) (sparseDenseLength right) finalHeap
@@ -2144,6 +2161,7 @@ theorem polynomial_GCD_nonempty_raw_ir_refines
           (SparsePolyZp.toPoly this._p.toNat left) →
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
           (SparsePolyZp.toPoly this._p.toNat right) →
+      sparseDenseLength left < sparseDenseLength right →
       DenseGcdOrderedReady this hcfg hp M hM resultPtr rightPtr leftPtr aBuf
         bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
         (sparseDenseLength right) (sparseDenseLength left) finalHeap
@@ -2175,7 +2193,7 @@ theorem polynomial_GCD_nonempty_raw_ir_refines
     omega
   rcases two_sparse_dense_constructors_result this leftPtr rightPtr left right
       heap hmodulus hleftValid hrightValid hleftCanonical hrightCanonical
-      hdisjoint with
+      hleftBound hrightBound hdisjoint with
     ⟨leftHeap, finalHeap, hrunLeft, hrunRight, hlayout, hleftRep, hrightRep⟩
   exact polynomial_GCD_nonempty_raw_ir_refines_of_runs this M hM resultPtr
     leftPtr rightPtr aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
@@ -2204,8 +2222,8 @@ theorem polynomial_GCD_nonempty_raw_ir_refines_source_bound
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
     (hleftNonzero : SparsePolyZp.toPoly this._p.toNat left ≠ 0)
     (hrightNonzero : SparsePolyZp.toPoly this._p.toNat right ≠ 0)
-    (hleftBound : sparseDenseLength left ≤ 2 ^ 63)
-    (hrightBound : sparseDenseLength right ≤ 2 ^ 63)
+    (hleftBound : sparseDenseLength left < 2 ^ 63)
+    (hrightBound : sparseDenseLength right < 2 ^ 63)
     (hdisjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
       (sparseDenseLength right) leftPtr (sparseDenseLength left))
     (readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
@@ -2213,6 +2231,7 @@ theorem polynomial_GCD_nonempty_raw_ir_refines_source_bound
           (SparsePolyZp.toPoly this._p.toNat left) →
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
           (SparsePolyZp.toPoly this._p.toNat right) →
+      sparseDenseLength right ≤ sparseDenseLength left →
       DenseGcdOrderedReady this hcfg hp M hM resultPtr leftPtr rightPtr aBuf
         bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
         (sparseDenseLength left) (sparseDenseLength right) finalHeap
@@ -2223,6 +2242,7 @@ theorem polynomial_GCD_nonempty_raw_ir_refines_source_bound
           (SparsePolyZp.toPoly this._p.toNat left) →
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
           (SparsePolyZp.toPoly this._p.toNat right) →
+      sparseDenseLength left < sparseDenseLength right →
       DenseGcdOrderedReady this hcfg hp M hM resultPtr rightPtr leftPtr aBuf
         bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
         (sparseDenseLength right) (sparseDenseLength left) finalHeap
@@ -2240,7 +2260,7 @@ theorem polynomial_GCD_nonempty_raw_ir_refines_source_bound
   apply polynomial_GCD_nonempty_raw_ir_refines this M hM resultPtr leftPtr
     rightPtr aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3 left right
     (polynomialGCDDegreeBound left right) loopDecrease heap hcfg hp hleftValid
-    hrightValid hleftCanonical hrightCanonical hleftNonzero hdisjoint readyAB
+    hrightValid hleftCanonical hrightCanonical hleftNonzero hleftBound hrightBound hdisjoint readyAB
     readyBA
   intro finalHeap hlayout hleftRep hrightRep gcdResult hrun
   rcases dense_upoly_zp_gcd_raw_ir_refines this hcfg hp M hM resultPtr
@@ -2703,8 +2723,8 @@ theorem polynomialGCDPublicNonemptyRawIR_refines
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
     (hleftNonzero : SparsePolyZp.toPoly this._p.toNat left ≠ 0)
     (hrightNonzero : SparsePolyZp.toPoly this._p.toNat right ≠ 0)
-    (hleftBound : sparseDenseLength left ≤ 2 ^ 63)
-    (hrightBound : sparseDenseLength right ≤ 2 ^ 63)
+    (hleftBound : sparseDenseLength left < 2 ^ 63)
+    (hrightBound : sparseDenseLength right < 2 ^ 63)
     (hdisjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
       (sparseDenseLength right) leftPtr (sparseDenseLength left))
     (readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
@@ -2712,6 +2732,7 @@ theorem polynomialGCDPublicNonemptyRawIR_refines
           (SparsePolyZp.toPoly this._p.toNat left) →
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
           (SparsePolyZp.toPoly this._p.toNat right) →
+      sparseDenseLength right ≤ sparseDenseLength left →
       DenseGcdOrderedReady this hcfg hp M hM resultPtr leftPtr rightPtr aBuf
         bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
         (sparseDenseLength left) (sparseDenseLength right) finalHeap
@@ -2722,6 +2743,7 @@ theorem polynomialGCDPublicNonemptyRawIR_refines
           (SparsePolyZp.toPoly this._p.toNat left) →
       RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
           (SparsePolyZp.toPoly this._p.toNat right) →
+      sparseDenseLength left < sparseDenseLength right →
       DenseGcdOrderedReady this hcfg hp M hM resultPtr rightPtr leftPtr aBuf
         bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
         (sparseDenseLength right) (sparseDenseLength left) finalHeap

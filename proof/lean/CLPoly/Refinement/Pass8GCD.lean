@@ -124,7 +124,7 @@ include ha hb in
 theorem gcd_eq_yun_public (hcfg : DensePreinvConfigured this)
     (workspace : 0 < a.size → 0 < b.size → YunRawGCDWorkspace this hcfg a b)
     (bounds : 0 < a.size → 0 < b.size →
-      sparseDenseLength a ≤ 2 ^ 63 ∧ sparseDenseLength b ≤ 2 ^ 63) :
+      sparseDenseLength a < 2 ^ 63 ∧ sparseDenseLength b < 2 ^ 63) :
     publicGCD this a b (fun hl hr => yunOutput this a b hcfg (workspace hl hr)) =
       .ok (polynomial_GCD a b) := by
   apply publicGCD_eq this a b ha hb

@@ -102,6 +102,10 @@ jobs:
             python3 scripts/check_axiom_audit.py "$f" "$out"
           done
 
+      - name: Check Pass 8 path inventory and reject weakened proofs
+        working-directory: proof/lean
+        run: python3 scripts/test_pass8_audit.py
+
       - name: Pin Clang for translator probes
         run: |
           sudo apt-get update

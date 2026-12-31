@@ -36,10 +36,14 @@ jobs:
         run: |
           make -j2 CXX=clang++ CLPoly_BUILD_DIR=_build/ubsan CLPoly_LIB_DIR=lib/ubsan \
             CLPoly_DEB='-std=c++17 -O1 -g -DDEBUG -Wno-parentheses -fsanitize=undefined -fno-sanitize-recover=undefined' \
-            CLPoly_LDFLAGS=-fsanitize=undefined test/test_hensel test/test_recombine test/test_factorize_zp
+            CLPoly_LDFLAGS=-fsanitize=undefined test/test_hensel test/test_recombine test/test_factorize_zp \
+            test/test_monomial test/test_factorize test/test_factorize_bugfix
           _build/ubsan/debug/bin/test_hensel
           _build/ubsan/debug/bin/test_recombine
           _build/ubsan/debug/bin/test_factorize_zp
+          _build/ubsan/debug/bin/test_monomial
+          _build/ubsan/debug/bin/test_factorize
+          _build/ubsan/debug/bin/test_factorize_bugfix
 
   crosscheck:
     # 与 FLINT / NTL 交叉验证 GCD、因式分解等结果

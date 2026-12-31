@@ -1,4 +1,5 @@
 -- Kernel-axiom report for the public strict C++ L1 → Lean L2 contracts.
+import CLPoly.Refinement.Pass8RequirementTypes
 import CLPoly.Refinement.Generated
 import CLPoly.Refinement.CheckedArithmetic
 import CLPoly.Refinement.HenselPass8Divmod
@@ -480,3 +481,80 @@ import CLPoly.Refinement.Pass8GCD
 #print axioms Refinement.VanHoeijPass8Pipeline.evidence
 #print axioms Refinement.VanHoeijPass8Pipeline.lllFactorize_eq
 #print axioms Refinement.VanHoeijPass8Pipeline.concrete_lllFactorize_succeeds
+
+-- Path preconditions and packing arithmetic.
+#print axioms Refinement.Pass8Requirements.makeMonicHead
+#print axioms Refinement.Pass8Requirements.ddfHead
+#print axioms Refinement.Pass8Requirements.powmodHead
+#print axioms Refinement.Pass8Requirements.twiceDegree
+#print axioms Refinement.Pass8Requirements.outputDegree
+#print axioms Refinement.Pass8Requirements.sqfHead
+#print axioms Refinement.Pass8Requirements.rootHead
+#print axioms Refinement.Pass8Requirements.rootPrime
+#print axioms Refinement.Pass8Requirements.rootDegree
+#print axioms Refinement.Pass8Requirements.rootQuotient
+#print axioms Refinement.Pass8Requirements.exponentDivisor
+#print axioms Refinement.Pass8Requirements.constantHead
+#print axioms Refinement.Pass8Requirements.selectionHead
+#print axioms Refinement.Pass8Requirements.preinverse
+#print axioms Refinement.Pass8Requirements.firstRemainder
+#print axioms Refinement.Pass8Requirements.quotient
+#print axioms Refinement.Pass8Requirements.nextRemainder
+#print axioms Refinement.Pass8Requirements.modulus
+#print axioms Refinement.Pass8Requirements.mulCarry
+#print axioms Refinement.Pass8Requirements.highCarry
+#print axioms Refinement.Pass8Requirements.lowCarry
+#print axioms Refinement.Pass8Requirements.divisorHead
+#print axioms Refinement.Pass8Requirements.remainderHead
+#print axioms Refinement.Pass8Requirements.divisorOnly
+#print axioms Refinement.Pass8Requirements.divisorAhead
+#print axioms Refinement.Pass8Requirements.rangeAccess
+#print axioms Refinement.Pass8Requirements.edfHead
+#print axioms Refinement.Pass8Requirements.sortHead
+#print axioms Refinement.Pass8Requirements.iotaStep
+#print axioms Refinement.Pass8Requirements.mergeAccess
+#print axioms Refinement.Pass8Requirements.mergeWords
+#print axioms Refinement.Pass8Requirements.ddfLoopPath
+#print axioms Refinement.Pass8Requirements.ddfEntry
+#print axioms Refinement.Pass8Requirements.rootPath
+#print axioms Refinement.Pass8Requirements.yunPath
+#print axioms Refinement.Pass8Requirements.sqfStatePath
+#print axioms Refinement.Pass8Requirements.sqfEntry
+#print axioms Refinement.Pass8Requirements.edfStateCalls
+#print axioms Refinement.Pass8Requirements.factorEntry
+#print axioms Refinement.Pass8Requirements.inverseLoop
+#print axioms Refinement.Pass8Requirements.inverseEntry
+#print axioms Refinement.Pass8Requirements.preinverseEntry
+#print axioms Refinement.Pass8Requirements.multiplyEntry
+#print axioms Refinement.Pass8Requirements.reductionEntry
+#print axioms Refinement.Pass8Requirements.wordCalls
+#print axioms Refinement.Pass8Requirements.gcdEntry
+#print axioms Refinement.Pass8Requirements.selectionPath
+#print axioms Refinement.Pass8Requirements.selectionEntry
+#print axioms Refinement.Pass8Requirements.mergeCalls
+#print axioms Refinement.Pass8Requirements.outerCalls
+#print axioms Refinement.Pass8Requirements.henselCalls
+#print axioms Refinement.Pass8Requirements.henselEntry
+#print axioms Refinement.Pass8Requirements.bindSuccess
+#print axioms Refinement.Pass8Requirements.stepCalls
+#print axioms Refinement.Pass8Requirements.treeCalls
+#print axioms Refinement.Pass8Requirements.liftRounds
+#print axioms Refinement.Pass8Requirements.liftCalls
+#print axioms Refinement.Pass8Requirements.retryCalls
+#print axioms Refinement.Pass8Requirements.factorZZEntry
+#print axioms Refinement.Pass8Requirements.divremCalls
+#print axioms Refinement.Pass8Requirements.euclidCalls
+#print axioms Refinement.Pass8Requirements.euclidEntryCalls
+#print axioms Refinement.Pass8Requirements.iterCalls
+#print axioms Refinement.Pass8Requirements.middleCalls
+#print axioms Refinement.Pass8Requirements.iterEntryCalls
+#print axioms Refinement.Pass8Requirements.recursiveCalls
+#print axioms Refinement.Pass8Requirements.driverCalls
+#print axioms Refinement.Pass8Requirements.orderedCalls
+#print axioms Refinement.Pass8Requirements.gcdPathEntry
+#print axioms Refinement.Pass8Requirements.componentCalls
+#print axioms Refinement.Pass8Requirements.candidateParts
+#print axioms Refinement.Pass8Requirements.candidateCalls
+#print axioms Refinement.Pass8Requirements.candidateRounds
+#print axioms Refinement.Pass8Requirements.selectionCandidates
+#print axioms Refinement.Pass8Requirements.packingShiftBounds

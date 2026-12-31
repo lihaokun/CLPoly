@@ -22,6 +22,11 @@ ERROR_RE = re.compile(r"(^|:\s?)error:", re.MULTILINE)
 
 # Keep critical bridges independently of both the audit file and its log.
 REQUIRED = {
+    "Refinement.Pass8Requirements." + theorem for theorem in (
+        "packingShiftBounds", "ddfEntry", "factorEntry", "selectionCandidates",
+        "henselEntry", "factorZZEntry", "gcdPathEntry",
+    )
+} | {
     "Refinement.Pass8Dispatch." + theorem for theorem in (
         "gcd_eq_dense", "gcd_eq_yun", "gcdEarly_refines", "publicGCD_eq",
         "gcd_zero_left", "gcd_eq_dense_public", "gcd_eq_yun_public",

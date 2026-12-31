@@ -266,5 +266,59 @@ int main() {
         CLPOLY_ASSERT_TRUE(m_empty.begin() == m_empty.end());
     }
 
+    CLPOLY_TEST("lex_single_field_round_trip");
+    {
+        lex order;
+        const std::list<variable> vars{x};
+        basic_monomial<lex> src{{x, 4294967297LL}}, dst;
+        const auto packed = __monomial_compression(src, vars);
+        CLPOLY_ASSERT_EQ(packed, uint64_t(4294967297LL));
+        __monomial_decompression(packed, dst, vars, &order);
+        CLPOLY_ASSERT_EQ(dst.deg(x), src.deg(x));
+        __monomial_decompression(0, dst, vars, &order);
+        CLPOLY_ASSERT_TRUE(dst.empty());
+        CLPOLY_ASSERT_EQ(__monomial_compression_div_mold(&order, 1), uint64_t(1) << 63);
+    }
+    CLPOLY_TEST("lex_full_width_and_unused_bits");
+    {
+        lex order;
+        basic_monomial<lex> src{{x, 3}, {y, 5}}, dst;
+        for (const auto& vars : {std::list<variable>{x,y}, std::list<variable>{x,y,z}})
+        {
+            const auto packed = __monomial_compression(src, vars);
+            const unsigned width = 64 / vars.size();
+            const uint64_t expected = (uint64_t(3) << width) + 5;
+            CLPOLY_ASSERT_EQ(packed, vars.size() == 2 ? expected : expected << width);
+            __monomial_decompression(packed, dst, vars, &order);
+            CLPOLY_ASSERT_EQ(dst.deg(x), 3);
+            CLPOLY_ASSERT_EQ(dst.deg(y), 5);
+            CLPOLY_ASSERT_EQ(dst.deg(z), 0);
+        }
+    }
+    CLPOLY_TEST("grlex_full_width_and_field_limits");
+    {
+        grlex order;
+        const std::list<variable> vars{x,y,z};
+        monomial src{{x, 2}, {z, 7}}, dst;
+        const auto packed = __monomial_compression(src, vars);
+        __monomial_decompression(packed, dst, vars, &order);
+        CLPOLY_ASSERT_EQ(packed, (uint64_t(9) << 48) + (uint64_t(2) << 32) + 7);
+        CLPOLY_ASSERT_EQ(dst.deg(), 9);
+        CLPOLY_ASSERT_EQ(dst.deg(x), 2);
+        CLPOLY_ASSERT_EQ(dst.deg(z), 7);
+        CLPOLY_ASSERT_EQ(__monomial_compression_div_mold(&order, 1), uint64_t(1) << 63);
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(1, UINT64_MAX, 0, true));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(1, INT64_MAX, 1, false));
+        CLPOLY_ASSERT_TRUE(detail::monomial_fields_fit(1, INT64_MAX, 1, true));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(0, 0, 0, false));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(65, 1, 0, true));
+        CLPOLY_ASSERT_TRUE(detail::monomial_fields_fit(64, 1, 0, false));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(64, 1, 1, false));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(64, 1, 0, true));
+        CLPOLY_ASSERT_TRUE(detail::monomial_fields_fit(2, UINT32_MAX - 1, 1, false));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(2, UINT32_MAX, 1, false));
+        CLPOLY_ASSERT_FALSE(detail::monomial_fields_fit(2, uint64_t(1) << 31, 1, true));
+    }
+
     return clpoly_test::test_summary();
 }

@@ -6,6 +6,8 @@
  */
 #ifndef CLPOLY_MONOMIAL_ORDER_HH
 #define CLPOLY_MONOMIAL_ORDER_HH
+#include <algorithm>
+#include <cstdint>
 #include <functional>
 #include <cassert>
 #include <map>
@@ -200,6 +202,21 @@ namespace clpoly{
         return 0;
     }
      
+    namespace detail {
+    // A division needs the top bit of each field for the borrow test.
+    // A single variable uses one whole word, including in grlex.
+    inline bool monomial_fields_fit(size_t fields, uint64_t a, uint64_t b, bool division)
+    {
+        if (fields == 0 || fields > 64) return false;
+        if (fields == 1)
+            return a <= INT64_MAX && b <= INT64_MAX && (division || b <= INT64_MAX - a);
+        const unsigned width = 64 / fields;
+        if (division) return std::max(a, b) < (uint64_t(1) << (width - 1));
+        const uint64_t limit = uint64_t(1) << width;
+        return a < limit && b < limit - a;
+    }
+    } // namespace detail
+
     /*grlex*/
     template<class Tc1,class Tc2, class var_comp>
     bool __is_monomial_can_compression(
@@ -221,11 +238,10 @@ namespace clpoly{
         vars.clear();
         __pair_vec_variables(v1_,vars);
         __pair_vec_variables(v2_,vars);
-        if (delta)
-            if (vars.size()>1 && std::max(v1_.begin()->first.deg(),v2_.begin()->first.deg())>=(uint64_t(1)<<(64/(vars.size()+1)-1))) return false;
-        else
-            if (vars.size()>1 && v1_.begin()->first.deg()+v2_.begin()->first.deg()>=(uint64_t(1)<<(64/(vars.size()+1)))) return false;
-        return true;
+        if (vars.size() >= 64 || v1_.empty() || v2_.empty()) return false;
+        const size_t fields = vars.size() > 1 ? vars.size() + 1 : vars.size();
+        return detail::monomial_fields_fit(fields, v1_.front().first.deg(),
+                                   v2_.front().first.deg(), delta != 0);
     }
     template<class var_comp>
     inline uint64_t __monomial_compression(const basic_monomial<grlex_<var_comp>> & m,const std::list<variable>& vars)
@@ -260,13 +276,14 @@ namespace clpoly{
     {
         m.clear();
         m.comp(comp_ptr);
-        if (!mc || vars.empty()) return void();
+        if (!mc || vars.empty() || vars.size() >= 64) return;
         m.reserve(vars.size());
         if (vars.size()>1)
         {
             unsigned int l=64/(vars.size()+1);
             unsigned int ll=l*vars.size();
-            uint64_t mod=(uint64_t(1)<<(l*(vars.size()+1)))-(uint64_t(1)<<ll);
+            // Form the mask without ever shifting by the total packed width.
+            const uint64_t mod = (UINT64_MAX >> (64 - l)) << ll;
             m.deg()=(mc & mod)>>ll;
             uint64_t part;
             for (auto &i:vars)
@@ -285,6 +302,8 @@ namespace clpoly{
     template<class var_comp>
     inline uint64_t __monomial_compression_div_mold(const grlex_<var_comp>* m,size_t vars_size)
     {
+        if (vars_size == 1) return uint64_t(1) << 63;
+        if (vars_size == 0 || vars_size >= 64) return 0;
         unsigned int l=64/(vars_size+1);
         uint64_t mold=0;
         for (unsigned int i=0;i<=vars_size;++i)
@@ -443,17 +462,15 @@ namespace clpoly{
         vars.clear();
         __pair_vec_variables(v1_,vars);
         __pair_vec_variables(v2_,vars);
-        if (delta)
-            if (vars.size()>1  && std::max(deg1,deg2)>=(uint64_t(1)<<(64/vars.size()-1))) return false;
-        else    
-            if (vars.size()>1  && deg1+deg2>=(uint64_t(1)<<(64/vars.size()))) return false;
-        return true;
+        return detail::monomial_fields_fit(vars.size(), deg1, deg2, delta != 0);
     }
     template<class var_order>
     inline uint64_t __monomial_compression(const basic_monomial<lex_<var_order>> & m,const std::list<variable>& vars)
     {
         uint64_t mc=0;
         if (m.empty() || vars.empty() )return mc;
+        if (vars.size() == 1)
+            return m.front().first == vars.front() ? m.front().second : 0;
         unsigned int l=64/(vars.size());
         auto m_ptr=m.begin();
         for (auto &i:vars)
@@ -472,16 +489,16 @@ namespace clpoly{
     {
         m.clear();
         m.comp(comp_ptr);
-        if (!mc || vars.empty()) return void();
+        if (!mc || vars.empty() || vars.size() > 64) return;
         m.reserve(vars.size());
-        unsigned int l=64/(vars.size());
-        unsigned int ll=l*(vars.size()-1);
-        uint64_t mod;
-        if (l==64)
-            mod=-1;
-        else
-            mod=(uint64_t(1)<<(l*(vars.size())))-(uint64_t(1)<<ll);
-        uint64_t deg;
+        if (vars.size() == 1)
+        {
+            m.push_back({vars.front(), mc});
+            return;
+        }
+        const unsigned l = 64 / vars.size();
+        const unsigned ll = l * (vars.size() - 1);
+        const uint64_t mod = (UINT64_MAX >> (64 - l)) << ll;
         uint64_t part;
         for (auto &i:vars)
         {
@@ -496,6 +513,7 @@ namespace clpoly{
     template<class var_order>
     inline uint64_t __monomial_compression_div_mold(const lex_<var_order>* comp,size_t vars_size)
     {
+        if (vars_size == 0 || vars_size > 64) return 0;
         unsigned int l=64/(vars_size);
         uint64_t mold=0;
         for (unsigned int i=0;i<vars_size;++i)

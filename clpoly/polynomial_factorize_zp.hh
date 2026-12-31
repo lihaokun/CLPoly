@@ -92,6 +92,8 @@ namespace clpoly{
     {
         std::uniform_int_distribution<uint64_t> dist(0, (uint64_t)(p - 1));
         upolynomial_<Zp> result;
+        // Avoid subtracting one from INT64_MIN before the first loop test.
+        if (max_deg <= 0) return result;
         for (int64_t d = max_deg - 1; d >= 0; --d)
         {
             uint64_t c = dist(rng);

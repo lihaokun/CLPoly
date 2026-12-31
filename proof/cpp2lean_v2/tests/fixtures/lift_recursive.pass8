@@ -1,0 +1,31 @@
+partial def __hensel_lift_recursive_upoly_ir (nodes : Array HenselNode) (idx : Int32) (target : SparsePolyZZ) (m : ZZ) : Array HenselNode :=
+  let bb_6 := fun nodes_5 =>
+    nodes_5
+  let bb_3 := fun idx m nodes_3 =>
+    @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_3))
+    if ((nodes_3[((idx).toInt64.toUInt64).toNat]!).right != (- (1 : Int32))) then
+      @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+      @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+      @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_3))
+      @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_3))
+      let nodes_4 : Array HenselNode := (__hensel_lift_recursive_upoly_ir nodes_3 (nodes_3[((idx).toInt64.toUInt64).toNat]!).right (nodes_3[((idx).toInt64.toUInt64).toNat]!).h m)
+      bb_6 nodes_4
+    else
+      bb_6 nodes_3
+  @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+  @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+  @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes))
+  @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes))
+  let nodes_1 : Array HenselNode := (Array.set! nodes (((idx).toInt64.toUInt64)).toNat (__hensel_step_upoly_ir (nodes[((idx).toInt64.toUInt64).toNat]!) target m))
+  @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+  @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_1))
+  if ((nodes_1[((idx).toInt64.toUInt64).toNat]!).left != (- (1 : Int32))) then
+    @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (idx >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_1))
+    @cpp2lean_require (h_in_bounds): (((idx).toInt64.toUInt64) < (Array.size nodes_1))
+    let nodes_2 : Array HenselNode := (__hensel_lift_recursive_upoly_ir nodes_1 (nodes_1[((idx).toInt64.toUInt64).toNat]!).left (nodes_1[((idx).toInt64.toUInt64).toNat]!).g m)
+    bb_3 idx m nodes_2
+  else
+    bb_3 idx m nodes_1

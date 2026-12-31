@@ -5,10 +5,48 @@ set_option autoImplicit false
 namespace Refinement.StrictRecombine
 open _root_.Generated.StrictVanHoeij
 
+structure LiftedDegrees (lifted : Array SparsePolyZZ) : Prop where
+  canonical : ∀ i, i < lifted.size → StrictPolynomialMod.SparsePolyZZCanonical lifted[i]!
+  nonempty : ∀ i, i < lifted.size → 0 < lifted[i]!.size
+  degree : ∀ i, i < lifted.size → (SparsePolyZZ.toPoly lifted[i]!).natDegree < 2 ^ 31
+
+theorem groupDegrees_fit (lifted : Array SparsePolyZZ) (group : Array Int32)
+    (hd : LiftedDegrees lifted)
+    (hvalid : CandidateIndicesValid group (Array.replicate lifted.size false))
+    (hsize : group.size ≤ 2 ^ 31) :
+    remainingDegrees group lifted 0 < 2 ^ 63 := by
+  let weight := fun source : Int32 =>
+    (SparsePolyZZ.toPoly lifted[source.toInt64.toNat]!).natDegree
+  have each : ∀ source ∈ group.toList, weight source < 2 ^ 31 := by
+    intro source hs
+    obtain ⟨position, hp, hv⟩ := List.mem_iff_getElem.mp hs
+    have hp' : position < group.size := by simpa using hp
+    apply hd.degree
+    simpa only [Array.size_replicate, ← Array.getElem_toList hp', hv] using (hvalid position hp').2
+  have upper : ∀ l : List Int32, (∀ x ∈ l, weight x < 2 ^ 31) →
+      (l.map weight).sum ≤ l.length * 2147483648 := by
+    intro l
+    induction l with
+    | nil => simp
+    | cons x xs ih =>
+      intro hx
+      have ha := hx x (by simp)
+      have hb := ih (fun y hy => hx y (List.mem_cons_of_mem x hy))
+      simp only [List.map_cons, List.sum_cons, List.length_cons]
+      omega
+  have hb := upper group.toList each
+  rw [Array.length_toList] at hb
+  unfold remainingDegrees
+  rw [List.drop_zero]
+  change (group.toList.map weight).sum < 2 ^ 63
+  omega
+
 theorem validatePartitionLoop_succeeds (lifted : Array SparsePolyZZ) (modulus : Nat)
     (hm : 0 < modulus) (groups : Array (Array Int32))
     (hvalid : ∀ i (hi : i < groups.size),
       CandidateIndicesValid groups[i] (Array.replicate lifted.size false))
+    (hd : LiftedDegrees lifted)
+    (hsizes : ∀ i (hi : i < groups.size), groups[i].size ≤ 2 ^ 31)
     (index : Nat) (remaining : SparsePolyZZ) (factors : Array SparsePolyZZ)
     (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical remaining) :
     ∃ output, validatePartitionLoop lifted (modulus : Int) groups index remaining factors = .ok output := by
@@ -26,6 +64,8 @@ theorem validatePartitionLoop_succeeds (lifted : Array SparsePolyZZ) (modulus : 
         next hdegree =>
           obtain ⟨product, degree, hp⟩ := partitionProductLoop_succeeds groups[index] lifted
             (modulus : Int) 0 #[(⟨0⟩, remaining[0].2)] 0 (ne_of_gt hmInt) (hvalid index hi)
+            hd.canonical hd.nonempty (by decide)
+            (by simpa using groupDegrees_fit lifted groups[index] hd (hvalid index hi) (hsizes index hi))
           have hinitial : StrictPolynomialMod.SparsePolyZZCanonical #[(⟨0⟩, remaining[0].2)] := by
             constructor
             · simp
@@ -61,13 +101,15 @@ theorem validatePartition_succeeds (f : SparsePolyZZ) (lifted : Array SparsePoly
     (modulus : Nat) (hm : 0 < modulus) (groups : Array (Array Int32))
     (hvalid : ∀ i (hi : i < groups.size),
       CandidateIndicesValid groups[i] (Array.replicate lifted.size false))
+    (hd : LiftedDegrees lifted)
+    (hsizes : ∀ i (hi : i < groups.size), groups[i].size ≤ 2 ^ 31)
     (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f)
     (answer : VanHoeijResult) :
     ∃ output, validatePartition f lifted (modulus : Int) groups answer = .ok output := by
   unfold validatePartition
   split
   · exact ⟨_, rfl⟩
-  · obtain ⟨output, ho⟩ := validatePartitionLoop_succeeds lifted modulus hm groups hvalid 0 f #[] hcanonical
+  · obtain ⟨output, ho⟩ := validatePartitionLoop_succeeds lifted modulus hm groups hvalid hd hsizes 0 f #[] hcanonical
     simp only [ho, bind, Except.bind]
     cases output <;> exact ⟨_, rfl⟩
 

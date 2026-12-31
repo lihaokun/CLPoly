@@ -13,6 +13,7 @@ Pass 1: parse — Clang AST JSON → HIR₀
 """
 
 from __future__ import annotations
+import re
 import sys
 from pathlib import Path
 from typing import Any
@@ -36,6 +37,59 @@ from ir_types import (
 # 类型解析（type-system.md §1-3）
 # ============================================================
 
+def _std_name(qt: str) -> str:
+    return qt.replace("std::__1::", "std::").replace("std::__cxx11::", "std::")
+
+
+def _widens_device_seed(node: dict, arg) -> bool:
+    """libstdc++ widens random_device::result_type for mt19937 on LP64."""
+    if not (node.get("kind") == "ImplicitCastExpr" and isinstance(arg, Cast)
+            and arg.cast_kind == "IntegralCast" and arg.source_ty == BaseType.UINT32
+            and arg.target_ty == BaseType.UINT64 and len(node.get("inner", [])) == 1):
+        return False
+    call = node["inner"][0]
+    operands = call.get("inner", [])
+    if (call.get("kind") != "CXXOperatorCallExpr" or len(operands) != 2
+            or _extract_callee_name(operands[0]) != "operator()"):
+        return False
+    receiver = operands[1]
+    ty = receiver.get("type", {})
+    return (receiver.get("kind") == "DeclRefExpr"
+            and _std_name(ty.get("desugaredQualType") or ty.get("qualType", "")) == "std::random_device")
+
+
+def _same_type_ctor(node: dict, *, move: bool) -> bool:
+    """Require a matching source, destination and reference parameter."""
+    if len(node.get("inner", [])) != 1:
+        return False
+    sig = node.get("ctorType", {}).get("qualType", "")
+    if not sig.startswith("void (") or ")" not in sig:
+        return False
+    param = sig[6:].split(")", 1)[0].strip()
+    if not param.endswith("&") or param.endswith("&&") != move:
+        return False
+    param = param[:(-2 if move else -1)].strip()
+
+    def canonical(qt):
+        return _std_name(qt).replace("clpoly::", "").removeprefix("const ").removesuffix(" const").strip()
+
+    def spelling(expr):
+        ty = expr.get("type", {})
+        return canonical(ty.get("desugaredQualType") or ty.get("qualType", ""))
+
+    dst = spelling(node)
+    if not dst or dst != spelling(node["inner"][0]):
+        return False
+    if (param.startswith("const ") or param.endswith(" const")) == move:
+        return False
+    parameter = canonical(param)
+    if dst.startswith("std::vector<"):
+        # Clang 18 can elide std:: on both vector and its nested pair in
+        # ctorType. Leave explicitly qualified and unrelated names intact.
+        parameter = re.sub(r"(?<![\w:])(?=(?:vector|pair)<)", "std::", parameter)
+    return parameter == dst
+
+
 def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
     """C++ qualType 字符串 → TypeIR。
 
@@ -49,7 +103,7 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
     """
     if not qt and not desugared:
         return UnknownType("")
-    qt = (qt or "").strip()
+    qt = _std_name((qt or "").strip())
 
     # ====================================================================
     # STL typedef 别名优先 desugar（value_type / size_type / key_type 等）
@@ -85,6 +139,13 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
         qt = qt[:-len(" const")].strip()
     if qt.startswith("volatile "):
         qt = qt[len("volatile "):].strip()
+
+    # Clang 18 prints T const & where Apple Clang prints const T &.
+    for suffix in ("&&", "&", "*"):
+        if qt.endswith(suffix) and qt[:-len(suffix)].rstrip().endswith(" const"):
+            is_const = True
+            qt = qt[:-len(suffix)].rstrip()[:-len(" const")] + suffix
+            break
 
     # 引用 / 指针
     if qt.endswith("&&"):
@@ -201,16 +262,18 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
     # 模板化 CLPoly 类型
     if qt.startswith("upolynomial_<"):
         inner = _extract_template_arg(qt, "upolynomial_<")
-        # upolynomial_<Zp> → SparsePolyZp
-        if inner == "Zp":
+        # Clang can spell the same coefficient type with a namespace qualifier,
+        # e.g. the return type of the instantiated derivative in SQF.
+        coefficient = parse_type(inner)
+        if coefficient == NamedType("Zp"):
             return NamedType("SparsePolyZp")
-        if inner == "ZZ":
+        if coefficient == NamedType("ZZ"):
             return NamedType("SparsePolyZZ")
         return NamedType(f"SparsePoly_{inner}")
 
     if qt.startswith("polynomial_<"):
         # polynomial_<ZZ, lex_<less>> → MvPolyZZ
-        args = _extract_template_args(qt, "polynomial_<")
+        args = [arg.removeprefix("clpoly::") for arg in _extract_template_args(qt, "polynomial_<")]
         if args and args[0] == "ZZ":
             return NamedType("MvPolyZZ")
         if args and args[0] == "Zp":
@@ -294,6 +357,8 @@ def parse_type(qt: str, desugared: str | None = None) -> TypeIR:
         "UPZp": NamedType("SparsePolyZp"),  # upolynomial_<Zp>
         "UPZZ": NamedType("SparsePolyZZ"),
         "LLLMatrix": NamedType("LLLMatrix"),
+        "__vanhoeij_result": NamedType("VanHoeijResult"),
+        "__vanhoeij_parameters": NamedType("VanHoeijParameters"),
         "Matrix": NamedType("Matrix"),
     }
     if qt in _TYPEDEF_ALIASES:
@@ -461,6 +526,17 @@ def parse_return_type(qt: str) -> TypeIR:
 # 表达式解析
 # ============================================================
 
+def _hensel_fields(node: dict) -> list[str]:
+    fields = node.get("_record_fields")
+    if not fields:
+        raise ValueError("missing Hensel aggregate metadata, refresh the Clang cache")
+    for name, qt in fields:
+        expected = BaseType.INT32 if name in {"left", "right", "leaf_start", "leaf_end"} else NamedType("SparsePolyZZ")
+        if parse_type(qt) != expected:
+            raise ValueError(f"unexpected Hensel aggregate type for {name}: {qt}")
+    return [name for name, _ in fields]
+
+
 def parse_expr(node: Any) -> ExprIR:
     """AST 节点 → ExprIR。不认识的返回 UnknownExpr。"""
     if not isinstance(node, dict):
@@ -537,6 +613,13 @@ def parse_expr(node: Any) -> ExprIR:
         callee_node = inner[0]
         callee_name = _extract_callee_name(callee_node)
         args = [parse_expr(a) for a in inner[1:]]
+        from class_map import OPTIONAL_OUTPUT_TYPES
+        output = OPTIONAL_OUTPUT_TYPES.get((callee_name, len(args)))
+        if output is not None:
+            last = inner[-1]
+            if last.get("kind") == "CXXDefaultArgExpr" and not last.get("inner"):
+                # The registered default is checked on the function declaration.
+                args[-1] = Lit(None, PtrType(output))
         # 阶段 G-A：局部变量 lambda 调用（`auto f = [...]; f(args)`）的 callee
         # 节点是 DeclRefExpr → VarDecl。emit Call(callee=Var(name)) 让下游
         # SSA 自动重命名版本（lifted lambda 在 LetStmt 中已是 versioned var）。
@@ -607,12 +690,68 @@ def parse_expr(node: Any) -> ExprIR:
         source_qt = inner_t.get("qualType", "")
         source_ty = parse_type(source_qt, inner_t.get("desugaredQualType")) if source_qt else UnknownType("")
         cast_kind = node.get("castKind", "?")
+        if (cast_kind == "NullToPointer" and isinstance(ty, PtrType)
+                and inner[0].get("kind") == "CXXNullPtrLiteralExpr"):
+            return Lit(None, ty)
         target_ty = ty if ty else UnknownType("")
         return Cast(expr=sub, source_ty=source_ty, target_ty=target_ty, cast_kind=cast_kind)
 
     if kind in ("CXXConstructExpr", "CXXTemporaryObjectExpr"):
         # T(args...) 形式（临时对象用 CXXTemporaryObjectExpr）
-        args = [parse_expr(c) for c in node.get("inner", [])]
+        children = node.get("inner", [])
+        ctor_type = node.get("ctorType", {}).get("qualType", "")
+        if isinstance(ty, ArrayType) and children and children[0].get("kind") == "CXXStdInitializerListExpr":
+            if len(children) != 1 and not (len(children) == 2 and children[1].get("kind") == "CXXDefaultArgExpr"):
+                raise ValueError("unsupported initializer-list allocator")
+            return parse_expr(children[0])
+        # libstdc++ includes the implicit allocator in a vector fill constructor.
+        if (isinstance(ty, ArrayType) or ty == NamedType("LLLMatrix")) and (
+                "size_type, const value_type &" in ctor_type):
+            if len(children) == 3 and children[-1].get("kind") == "CXXDefaultArgExpr":
+                children = children[:2]
+            if len(children) != 2:
+                raise ValueError("unsupported allocator in vector fill constructor")
+            count, row = (parse_expr(child) for child in children)
+            count_ty = children[0].get("type", {})
+            count = Cast(expr=count, source_ty=parse_type(count_ty.get("qualType", ""),
+                                                         count_ty.get("desugaredQualType")),
+                         target_ty=BaseType.NAT, cast_kind="IntegralCast")
+            return Call(callee="Array.replicate", args=[count, row], ty=ty)
+        if ty in (NamedType("VanHoeijResult"), NamedType("VanHoeijParameters")):
+            if not children:
+                return Call(callee=f"{ty.name}.empty", args=[], ty=ty)
+            if _same_type_ctor(node, move=False) or _same_type_ctor(node, move=True):
+                return parse_expr(children[0])
+            raise ValueError(f"unsupported {ty.name} constructor: {ctor_type}")
+        # Clang may spell a vector initializer-list element as `const value_type`.
+        # A basic_polynomial copy preserves both its terms and its comparator.
+        if len(children) == 1 and ctor_type.endswith(" &&)"):
+            target = t_node.get("desugaredQualType") or qt
+            operand = children[0].get("type", {})
+            # A move constructor has no extra conversion in the value model.
+            if target.startswith("clpoly::basic_polynomial<") and operand.get("desugaredQualType") == target:
+                return parse_expr(children[0])
+        if len(children) == 1 and ctor_type.startswith("void (const "):
+            target_type = (t_node.get("desugaredQualType") or qt).removeprefix("const ")
+            if target_type.removeprefix("clpoly::").startswith("basic_polynomial<"):
+                operand = children[0].get("type", {})
+                operand_type = operand.get("desugaredQualType") or operand.get("qualType", "")
+                copy_parameter = ctor_type.removeprefix("void (const ").split(")", 1)[0]
+                # Clang 18 may omit the namespace on nested template arguments.
+                expected = f"{target_type} &".replace("clpoly::", "")
+                if (operand_type.removeprefix("const ") == target_type
+                        and copy_parameter.replace("clpoly::", "") == expected):
+                    return parse_expr(children[0])
+        # A const-reference vector copy preserves the contents in the value
+        # model. Clang's constructor signature separates it from vector(n).
+        if (isinstance(ty, ArrayType) and _std_name(t_node.get("desugaredQualType") or qt).startswith("std::vector<")
+                and _same_type_ctor(node, move=False)):
+            return parse_expr(children[0])
+        args = [parse_expr(c) for c in children]
+        # Preserve the diagnostic Rng model before lowering erases the
+        # distinction between random_device and other engines.
+        if _std_name(qt) == "std::mt19937" and len(args) == 1 and _widens_device_seed(children[0], args[0]):
+            args = [args[0].expr]
         return Call(
             callee=UnresolvedOp(op_name=f"construct_{qt}", receiver_ty=ty),
             args=args,
@@ -700,14 +839,22 @@ def parse_expr(node: Any) -> ExprIR:
         elems = [parse_expr(c) for c in node.get("inner", [])]
         if isinstance(ty, NamedType) and ty.name == "Word3" and len(elems) == 3:
             return Call(callee="Word3.mk", args=elems, ty=ty)
+        hensel_node = NamedType("HenselNode")
+        if ty == hensel_node or t_node.get("desugaredQualType") == "clpoly::__hensel_node":
+            fields = _hensel_fields(node)
+            order = ("left", "right", "g", "h", "s", "t", "leaf_start", "leaf_end")
+            if len(fields) != len(elems) or len(fields) != len(order) or set(fields) != set(order):
+                raise ValueError("Hensel aggregate does not match its model")
+            by_field = dict(zip(fields, elems))
+            return Call(callee="HenselNode.mk", args=[by_field[k] for k in order], ty=hensel_node)
         elem_ty = elems[0].ty if elems and hasattr(elems[0], "ty") else UnknownType("")
         return ArrayLit(elems=elems, elem_ty=elem_ty)
 
     if kind == "CXXStdInitializerListExpr":
         inner = node.get("inner", [])
-        if inner:
-            return parse_expr(inner[0])
-        return UnknownExpr(kind)
+        if len(inner) != 1:
+            raise ValueError("expected one initializer-list source")
+        return parse_expr(inner[0])
 
     if kind == "UnresolvedLookupExpr":
         name = node.get("name", "<unresolved>")
@@ -1002,7 +1149,9 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
         body_node = inner[4] if len(inner) > 4 else None
         init = _parse_stmts(init_node) if init_node else []
         cond = parse_expr(cond_node) if cond_node else Lit(True, BaseType.BOOL)
-        step = [ExprStmt(parse_expr(step_node))] if step_node else []
+        # The discarded value can be an assignment, including a compound
+        # update with a Clang computation type distinct from the target.
+        step = _parse_stmts(step_node) if step_node else []
         body = _parse_stmts(body_node) if body_node else []
         return ForStmt(init=init, cond=cond, step=step, body=body)
 
@@ -1063,8 +1212,8 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
                     qt = dd_t.get("qualType", "")
                     var_ty = parse_type(qt, dd_t.get("desugaredQualType"))
                     var = Var("__decomp")  # 占位，解构由 Pass 4 完成
-                    # 结构化绑定 `auto& [k, v] : c` — qt 含 `&` 且不含 `const`
-                    is_mutable_ref = ("&" in qt) and ("const " not in qt)
+                    # A const map key does not make the pair itself const.
+                    is_mutable_ref = isinstance(var_ty, RefType) and not var_ty.is_const
                 elif vd.get("kind") == "VarDecl":
                     nm = vd.get("name", "")
                     vd_t = vd.get("type", {})
@@ -1072,7 +1221,8 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
                     var = Var(nm)
                     var_ty = parse_type(qt, vd_t.get("desugaredQualType"))
                     # P0-1：`for (auto& x : c)` qt 是 `T &`；`const auto& x` qt 是 `const T &`
-                    is_mutable_ref = ("&" in qt) and ("const " not in qt)
+                    # A const map key does not make the pair itself const.
+                    is_mutable_ref = isinstance(var_ty, RefType) and not var_ty.is_const
 
         # inner[7]: body（可能是 CompoundStmt 或单语句）
         if len(inner) > 7 and isinstance(inner[7], dict):
@@ -1101,8 +1251,19 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
 
     if kind == "ReturnStmt":
         inner = node.get("inner", [])
-        value = parse_expr(inner[0]) if inner else None
-        return ReturnStmt(value=value)
+        if not inner:
+            return ReturnStmt(value=None)
+        returned = inner[0]
+        # On a terminal return, moving a vector returns the operand's elements.
+        # Clang identifies the move overload; arity alone also matches resize.
+        args = returned.get("inner", [])
+        if returned.get("kind") == "CXXConstructExpr" and len(args) == 1:
+            target = returned.get("type", {})
+            target_type = _std_name(target.get("desugaredQualType") or target.get("qualType", ""))
+            if (target_type.startswith("std::vector<") and _same_type_ctor(returned, move=True)
+                    and args[0].get("valueCategory") == "xvalue"):
+                returned = args[0]
+        return ReturnStmt(value=parse_expr(returned))
 
     if kind == "NullStmt":
         return BlockStmt(stmts=[])
@@ -1135,6 +1296,7 @@ def parse_stmt(node: Any) -> StmtIR | list[StmtIR]:
                 return CompoundAssignStmt(
                     target=parse_expr(inner[0]),
                     op=base_op,
+                    compute_ty=parse_type(node.get("computeResultType", {}).get("qualType", "")),
                     value=parse_expr(inner[1]),
                 )
         # 其他表达式 → ExprStmt
@@ -1220,7 +1382,7 @@ def _find_assert_fail_call(node: Any) -> dict | None:
         inner = node.get("inner", [])
         if inner:
             callee_name = _extract_callee_name(inner[0])
-            if callee_name == "__assert_fail":
+            if callee_name in ("__assert_fail", "__assert_rtn", "__assert"):
                 return node
     if kind in ("CompoundStmt", "BlockStmt",
                 # 经常包装 __assert_fail 的节点
@@ -1266,13 +1428,29 @@ def _try_parse_assert_ternary(cond_op_node: dict) -> RequireStmt | None:
     inner = cond_op_node.get("inner", [])
     if len(inner) < 3:
         return None
+    # Darwin expands assert(c) as __builtin_expect(!c, 0) ? fail : void.
+    # Recover the positive condition before the UB/SSA passes see it.
+    if _find_assert_fail_call(inner[1]) is not None:
+        test = _unwrap_expr(inner[0])
+        args = test.get("inner", [])
+        if (test.get("kind") == "CallExpr" and len(args) == 3
+                and _extract_callee_name(args[0]) == "__builtin_expect"
+                and inner[2].get("castKind") == "ToVoid"):
+            neg = _unwrap_expr(args[1])
+            if neg.get("kind") == "UnaryOperator" and neg.get("opcode") == "!":
+                return RequireStmt(cond=parse_expr(neg["inner"][0]), name="h_assert", source="assert")
+        return None
     # else 分支递归查 __assert_fail
     else_branch = inner[2]
     assert_call = _find_assert_fail_call(else_branch)
     if assert_call is None:
         return None
     # then 分支应该是 (void)0 或类似 void 操作；不强制检查
-    cond_expr = parse_expr(inner[0])
+    test = inner[0]
+    if (test.get("kind") == "CXXStaticCastExpr" and test.get("castKind") == "NoOp"
+            and test.get("type", {}).get("qualType") == "bool"):
+        test = test["inner"][0]
+    cond_expr = parse_expr(test)
     return RequireStmt(
         cond=cond_expr,
         name="h_assert",
@@ -1284,7 +1462,7 @@ def _try_parse_assert_ternary(cond_op_node: dict) -> RequireStmt | None:
 # Pass 1 入口
 # ============================================================
 
-_DECOMP_COUNTER: int = 0  # B4 修复：__decomp 全局唯一 ID
+_DECOMP_COUNTER: int = 0  # Names only need to be unique within a function.
 
 
 def parse_pass(ast_json: dict) -> HIRFunc:
@@ -1294,6 +1472,8 @@ def parse_pass(ast_json: dict) -> HIRFunc:
     `CXXMethodDecl`; 这时显式补入 `this` 参数，使后续纯函数化 pass 能把
     receiver mutation 与普通 ref-out 参数统一处理。
     """
+    global _DECOMP_COUNTER
+    _DECOMP_COUNTER = 0
     if not isinstance(ast_json, dict):
         raise TranslationError("parse", "<unknown>", "AST not a dict")
     decl_kind = ast_json.get("kind")
@@ -1330,6 +1510,15 @@ def parse_pass(ast_json: dict) -> HIRFunc:
             ctor_initializers.append(c)
         elif k == "CompoundStmt":
             body_node = c
+
+    from class_map import OPTIONAL_OUTPUT_TYPES
+    output = OPTIONAL_OUTPUT_TYPES.get((base_name, len(params)))
+    if output is not None:
+        param = [c for c in ast_json["inner"] if c.get("kind") == "ParmVarDecl"][-1]
+        default = param.get("inner", [])
+        if (params[-1].ty != PtrType(output) or len(default) != 1
+                or parse_expr(default[0]) != Lit(None, PtrType(output))):
+            raise ValueError(f"{base_name}: expected a default-null output pointer")
 
     # 返回类型
     ret_ty = (NamedType("DenseUPolyZp") if decl_kind == "CXXConstructorDecl"
@@ -1514,7 +1703,7 @@ def _propagate_var_types(func):
             return AssignStmt(target=propagate_expr(s.target),
                               value=propagate_expr(s.value))
         if isinstance(s, CompoundAssignStmt):
-            return CompoundAssignStmt(target=propagate_expr(s.target), op=s.op,
+            return CompoundAssignStmt(target=propagate_expr(s.target), op=s.op, compute_ty=s.compute_ty,
                                       value=propagate_expr(s.value))
         if isinstance(s, IfStmt):
             return IfStmt(cond=propagate_expr(s.cond),
@@ -1567,6 +1756,7 @@ def _infer_instance_suffix(qual_type: str) -> str:
     """根据 qualType 推断 factorize 3 实例的后缀。其他函数无后缀。"""
     if not qual_type:
         return ""
+    qual_type = qual_type.replace("clpoly::less", "less")
     if "upolynomial_<ZZ>" in qual_type:
         return "upoly"
     # polynomial_<ZZ, grlex_<less>> 先检查（比 lex_<less> 更具体）

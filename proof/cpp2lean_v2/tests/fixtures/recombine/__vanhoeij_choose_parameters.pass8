@@ -1,0 +1,40 @@
+partial def _loop___vanhoeij_choose_parameters_0_ir (divisor_2 : ZZ) (coefficient_bound : ZZ) (scale_1 : ZZ) : (Int64 × ZZ) :=
+  if ((divisor_2 * scale_1) < coefficient_bound) then
+    let divisor_3 : ZZ := (divisor_2 * ((2 : Int32)).toInt)
+    _loop___vanhoeij_choose_parameters_0_ir divisor_3 coefficient_bound scale_1
+  else
+    ((0 : Int64), divisor_2)
+
+partial def __vanhoeij_choose_parameters_ir (r : Int32) (coefficient_bound : ZZ) (m : ZZ) (output : VanHoeijParameters) : (Bool × VanHoeijParameters) :=
+  let bb_10 := fun m output coefficient_bound r divisor_5 =>
+    let modulus_1 : ZZ := ((0 : Int))
+    let modulus_2 : ZZ := (ZZ.fdiv_q modulus_1 m divisor_5)
+    if (modulus_2 <= ((1 : Int32)).toInt) then
+      (false, output)
+    else
+      let residual_bound_1 : ZZ := ((0 : Int))
+      let residual_bound_2 : ZZ := (ZZ.fdiv_q residual_bound_1 ((coefficient_bound + divisor_5) - ((1 : Int32)).toInt) divisor_5)
+      let residual_bound_3 : ZZ := (residual_bound_2 + (((2 : Int32)).toInt * (r).toInt))
+      if (modulus_2 <= ((((8 : Int32)).toInt * (r).toInt) * residual_bound_3)) then
+        (false, output)
+      else
+        let output_1 : VanHoeijParameters := { output with divisor := (id divisor_5) }
+        let output_2 : VanHoeijParameters := { output_1 with modulus := (id modulus_2) }
+        let output_3 : VanHoeijParameters := { output_2 with residual_bound := (id residual_bound_3) }
+        (true, output_3)
+  if (m <= coefficient_bound) then
+    (false, output)
+  else
+    let scale_1 : ZZ := ((32 : Int32)).toInt
+    let divisor_1 : ZZ := ((1 : Int32)).toInt
+    let __loop_ret___vanhoeij_choose_parameters_0_1 : (Int64 × ZZ) := (_loop___vanhoeij_choose_parameters_0_ir divisor_1 coefficient_bound scale_1)
+    let divisor_2 : ZZ := __loop_ret___vanhoeij_choose_parameters_0_1.snd
+    let divisor_limit_1 : ZZ := (divisor_2 * divisor_2)
+    @cpp2lean_require (h_nonneg): (r >= (0 : Int32))
+    let virtual_bits_1 : Nat := (((r).toNatClampNeg) + (16 : Nat))
+    let modulus_bits_1 : Nat := (ZZ.sizeinbase m (2 : Int32))
+    if (modulus_bits_1 > virtual_bits_1) then
+      let divisor_4 : ZZ := (min divisor_limit_1 (max divisor_2 (((1 : Int32)).toInt <<< (modulus_bits_1 - virtual_bits_1))))
+      bb_10 m output coefficient_bound r divisor_4
+    else
+      bb_10 m output coefficient_bound r divisor_2

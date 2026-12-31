@@ -278,15 +278,11 @@ private theorem subtractXTerms_pairwise (q : UInt64) :
 the corresponding unprocessed `List.drop`. -/
 private lemma drop_eq_getElem_cons (input : SparsePolyZp) (i : Nat)
     (hi : i < input.size) :
-    input.toList.drop i = input[i]! :: input.toList.drop (i + 1) := by
+    input.toList.drop i = input[i] :: input.toList.drop (i + 1) := by
   have hlen : i < input.toList.length := by simpa using hi
   have hdrop := drop_eq_get_cons_general input.toList i hlen
-  have hget : input.toList.get ⟨i, hlen⟩ = input[i]! := by
-    calc
-      input.toList.get ⟨i, hlen⟩ = input[i] := by simp
-      _ = input[i]! := by
-        rw [getElem!_def, getElem?_def]
-        simp [hi]
+  have hget : input.toList.get ⟨i, hlen⟩ = input[i] := by
+    simp
   rw [hget] at hdrop
   exact hdrop
 
@@ -303,7 +299,7 @@ private lemma tail_degree_lt_current (input : SparsePolyZp) (i : Nat)
     (hi : i < input.size)
     (hs : (input.toList.drop i).Pairwise
       (fun a b => b.1.deg < a.1.deg)) :
-    ∀ x ∈ input.toList.drop (i + 1), x.1.deg < input[i]!.1.deg := by
+    ∀ x ∈ input.toList.drop (i + 1), x.1.deg < input[i].1.deg := by
   rw [drop_eq_getElem_cons input i hi, List.pairwise_cons] at hs
   exact hs.1
 
@@ -311,7 +307,7 @@ private lemma no_linear_degree_in_tail_of_current_le_one
     (input : SparsePolyZp) (i : Nat) (hi : i < input.size)
     (hs : (input.toList.drop i).Pairwise
       (fun a b => b.1.deg < a.1.deg))
-    (hcur : input[i]!.1.deg ≤ 1) :
+    (hcur : input[i].1.deg ≤ 1) :
     ∀ x ∈ input.toList.drop (i + 1), x.1.deg ≠ 1 := by
   intro x hx hlinear
   have hlt := tail_degree_lt_current input i hi hs x hx
@@ -338,7 +334,7 @@ private lemma no_generated_linear_in_tail_of_current_le_one
     (input : SparsePolyZp) (i : Nat) (hi : i < input.size)
     (hs : (input.toList.drop i).Pairwise
       (fun a b => b.1.deg < a.1.deg))
-    (hcur : input[i]!.1.deg ≤ 1)
+    (hcur : input[i].1.deg ≤ 1)
     (hdeg : ∀ x ∈ input.toList.drop (i + 1), x.1.deg < 2 ^ 63) :
     ∀ x ∈ input.toList.drop (i + 1),
       x.1.deg.toUInt64.toInt64 ≠ (1 : Int64) := by
@@ -383,7 +379,7 @@ private theorem strict_subtract_x_loop_after_insert_toList
     have hlinear : term.1.deg.toUInt64.toInt64 ≠ (1 : Int64) :=
       hno term (by rw [hdrop]; simp)
     have hlinearInput :
-        (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+        (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
       simpa [term] using hlinear
     have hnoTail : ∀ x ∈ input.toList.drop (i + 1),
         x.1.deg.toUInt64.toInt64 ≠ (1 : Int64) := by
@@ -392,10 +388,9 @@ private theorem strict_subtract_x_loop_after_insert_toList
     have hdec : input.size - (i + 1) < input.size - i := by omega
     have hrec := ih (i + 1) true (result.push term) input q hdec rfl hnoTail
     rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-    simp only [hi, ↓reduceIte, Bool.not_true, Bool.false_and,
+    simp only [hi, ↓reduceDIte, ↓reduceIte, Bool.not_true, Bool.false_and,
       Bool.false_eq_true, hbefore, term]
     rw [if_neg hlinearInput]
-    simp only [hdec, dif_pos]
     refine ⟨hrec.1, ?_⟩
     rw [hrec.2, Array.toList_push, hdrop]
     simp [List.append_assoc]
@@ -453,7 +448,7 @@ private theorem strict_subtract_x_loop_before_insert_toList
           simpa [Int64.ofNat, Nat.toUInt64] using heq)
       omega
     have hnotlinearInput :
-        (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+        (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
       simpa [term] using hnotlinear
     have hsTail := pairwise_drop_tail input i hi hs
     have hdegreeTail : ∀ x ∈ input.toList.drop (i + 1),
@@ -471,9 +466,8 @@ private theorem strict_subtract_x_loop_before_insert_toList
     simp only [result', minusX, term] at hpost
     have hdec : input.size - (i + 1) < input.size - i := by omega
     rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-    simp only [hi, ↓reduceIte, hbefore, term]
+    simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
     rw [if_neg hnotlinearInput]
-    simp only [hdec, dif_pos]
     simp only [hpost.1, Bool.not_true, Bool.false_eq_true, ↓reduceIte,
       hpost.2, hdrop, subtractXTerms]
     have hhigh : ¬1 < term.1.deg := by omega
@@ -493,7 +487,7 @@ private theorem strict_subtract_x_loop_before_insert_toList
     have hdec : input.size - (i + 1) < input.size - i := by omega
     by_cases hlinear : term.1.deg.toUInt64.toInt64 = (1 : Int64)
     · have hlinearInput :
-          (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) = true := by
+          (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) = true := by
         simpa [term] using hlinear
       have hcur : term.1.deg = 1 :=
         (int64_ofNat_eq_one_iff term.1.deg
@@ -508,18 +502,17 @@ private theorem strict_subtract_x_loop_before_insert_toList
         nextResult input hnoTail
       dsimp only at hpost
       rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-      simp only [hi, ↓reduceIte, hbefore, term]
+      simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [if_pos hlinearInput]
-      simp only [hdec, dif_pos]
       by_cases hz : c'.val = 0
       · have hzraw :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
               (0 : Int64).toUInt64 := by
           norm_num
           simpa [c', term] using hz
         have hzraw0 :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
               (0 : UInt64) := hzraw
         simp [hzraw0]
         norm_num
@@ -532,24 +525,24 @@ private theorem strict_subtract_x_loop_before_insert_toList
         simp only [c', hz, ↓reduceIte]
         exact hpost.2
       · have hzraw :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
               (0 : Int64).toUInt64 := by
           norm_num
           simpa [c', term] using hz
         have hzrawGenerated :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir
               (1 : Int64) q).val ≠
                 (0 : Int64).toUInt64 := by
           norm_num
           exact hzraw
         have hzraw0 :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
               (0 : UInt64) := hzrawGenerated
         have hzbool :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir
               (1 : Int64) q).val != (0 : UInt64) := by
           simpa [bne_iff_ne] using hzraw0
-        rw [show ((input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+        rw [show ((input[i].2 - Generated.StrictDDF.__make_zp_ir
           (1 : Int64) q).val != (0 : UInt64)) = true from hzbool]
         simp only [↓reduceIte]
         have hnext : nextResult = result.push
@@ -566,7 +559,7 @@ private theorem strict_subtract_x_loop_before_insert_toList
         rw [if_neg hzterm]
         simpa [term, c', Array.toList_push, List.append_assoc] using hpost.2
     · have hlinearInput :
-          (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+          (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
         simpa [term] using hlinear
       have hcurNe : term.1.deg ≠ 1 := by
         intro heq
@@ -582,16 +575,15 @@ private theorem strict_subtract_x_loop_before_insert_toList
       have hrec := ih (i + 1) false (result.push term) input q hdec rfl
         hsTail hdegreeTail
       rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-      simp only [hi, ↓reduceIte, hbefore, term]
+      simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [if_neg hlinearInput]
-      simp only [hdec, dif_pos]
       rw [hrec, hdrop]
       simp [subtractXTerms, hhigh, Array.toList_push, List.append_assoc]
   · intro i inserted result input q hi ih hins hs hdegree
     subst inserted
     rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-    simp only [hi, ↓reduceIte, Bool.not_false, ↓reduceIte]
+    simp only [hi, ↓reduceDIte, ↓reduceIte, Bool.not_false, ↓reduceIte]
     have hdropEmpty : input.toList.drop i = [] := by
       apply List.drop_eq_nil_of_le
       simpa using (by omega : input.size ≤ i)
@@ -641,12 +633,12 @@ theorem __upoly_subtract_x_ir_eq_normalization_trace
     norm_num at hpre' ⊢
     exact congrArg SparsePolyZp.normalization hpre'
 
-private theorem zp_toZMod_sub (h2p : 2 * p ≤ UInt64.size) (a b : Zp)
+private theorem zp_toZMod_sub (a b : Zp)
     (ha_prime : a.prime.toNat = p) (hb_prime : b.prime.toNat = p)
     (ha_red : a.val.toNat < p) (hb_red : b.val.toNat < p) :
     Zp.toZMod p (a - b) = Zp.toZMod p a - Zp.toZMod p b := by
   have hp_pos : 0 < p := by omega
-  have hp_lt_size : p < UInt64.size := by omega
+  have hp_lt_size : p < UInt64.size := ha_prime ▸ a.prime.toNat_lt
   have hsub_le : b.val.toNat ≤ a.val.toNat + p := by omega
   have hmod_lt : (a.val.toNat + p - b.val.toNat) % p < UInt64.size :=
     lt_trans (Nat.mod_lt _ hp_pos) hp_lt_size
@@ -693,7 +685,7 @@ private lemma strict_make_zp_one_reduced (q : UInt64) (hq : q.toNat = p) :
     (UMonomial.mk (0 : Int64), Zp.ofInt (1 : Int) q) (by simp)
   simpa [Generated.StrictDDF.__make_zp_ir] using h
 
-lemma strict_sub_one_toZMod (h2p : 2 * p ≤ UInt64.size)
+lemma strict_sub_one_toZMod
     (c : Zp) (q : UInt64) (hc_prime : c.prime.toNat = p)
     (hc_red : c.val.toNat < p) (hq : q.toNat = p) :
     Zp.toZMod p
@@ -711,7 +703,7 @@ lemma strict_sub_one_toZMod (h2p : 2 * p ≤ UInt64.size)
   have hone_red :
       (Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val.toNat < p :=
     hone_rep.2
-  rw [zp_toZMod_sub h2p c _ hc_prime hone_prime hc_red hone_red,
+  rw [zp_toZMod_sub c _ hc_prime hone_prime hc_red hone_red,
     strict_make_zp_one_toZMod q hq]
 
 lemma strict_minus_one_toZMod (q : UInt64) (hq : q.toNat = p) :
@@ -874,7 +866,7 @@ theorem strict_subtract_x_empty (q : UInt64) (hq : q.toNat = p) :
 
 /-- Direct execution semantics for the generated singleton linear-term case,
 including both coefficient-cancellation and coefficient-retention branches. -/
-theorem strict_subtract_x_singleton_linear (h2p : 2 * p ≤ UInt64.size)
+theorem strict_subtract_x_singleton_linear
     (c : Zp) (q : UInt64) (hc_prime : c.prime.toNat = p)
     (hc_red : c.val.toNat < p) (hq : q.toNat = p) :
     SparsePolyZp.toPoly p
@@ -884,7 +876,7 @@ theorem strict_subtract_x_singleton_linear (h2p : 2 * p ≤ UInt64.size)
   let one := Generated.StrictDDF.__make_zp_ir (1 : Int64) q
   let c' := c - one
   have hc' : Zp.toZMod p c' = Zp.toZMod p c - 1 := by
-    simpa [c', one] using strict_sub_one_toZMod h2p c q hc_prime hc_red hq
+    simpa [c', one] using strict_sub_one_toZMod c q hc_prime hc_red hq
   have hdeg : (Int64.toUInt64 1).toUInt64.toInt64 = (1 : Int64) := by decide
   have hzero64 : Int64.toUInt64 0 = (0 : UInt64) := by decide
   by_cases hz : c'.val = 0
@@ -958,7 +950,7 @@ theorem strict_subtract_x_singleton_constant (m : UMonomial) (c : Zp)
   ring
 
 private lemma getElem_mem_drop (input : SparsePolyZp) (i : Nat)
-    (hi : i < input.size) : input[i]! ∈ input.toList.drop i := by
+    (hi : i < input.size) : input[i] ∈ input.toList.drop i := by
   rw [drop_eq_getElem_cons input i hi]
   exact List.mem_cons_self
 
@@ -972,7 +964,7 @@ private lemma nodup_degrees_drop_tail (input : SparsePolyZp) (i : Nat)
 private lemma current_degree_not_mem_tail (input : SparsePolyZp) (i : Nat)
     (hi : i < input.size)
     (hnd : (input.toList.drop i).map (fun x => x.1.deg) |>.Nodup) :
-    input[i]!.1.deg ∉ (input.toList.drop (i + 1)).map (fun x => x.1.deg) := by
+    input[i].1.deg ∉ (input.toList.drop (i + 1)).map (fun x => x.1.deg) := by
   rw [drop_eq_getElem_cons input i hi, List.map_cons, List.nodup_cons] at hnd
   exact hnd.1
 
@@ -1031,7 +1023,7 @@ private lemma subtract_x_insert_transition (result : SparsePolyZp)
 
 /-- Updating the unique linear coefficient (and dropping it when it becomes
 zero) has exactly the semantic effect of subtracting `X` once. -/
-private lemma subtract_x_linear_transition (h2p : 2 * p ≤ UInt64.size)
+private lemma subtract_x_linear_transition
     (result : SparsePolyZp) (c : Zp) (rest : List (UMonomial × Zp))
     (q : UInt64) (hc_prime : c.prime.toNat = p)
     (hc_red : c.val.toNat < p) (hq : q.toNat = p) :
@@ -1046,7 +1038,7 @@ private lemma subtract_x_linear_transition (h2p : 2 * p ≤ UInt64.size)
   unfold pendingX
   let c' := c - Generated.StrictDDF.__make_zp_ir (1 : Int64) q
   have hc' : Zp.toZMod p c' = Zp.toZMod p c - 1 := by
-    simpa [c'] using strict_sub_one_toZMod h2p c q hc_prime hc_red hq
+    simpa [c'] using strict_sub_one_toZMod c q hc_prime hc_red hq
   have hdegNat : (1 : Int64).toNatClampNeg = 1 := by rfl
   by_cases hz : c'.val = 0
   · have hzraw :
@@ -1094,8 +1086,7 @@ private theorem strict_subtract_x_loop_allReduced
     ?_ ?_ ?_ i inserted result input q hq hminus
   · intro i inserted result input q hi term hbefore ih hq hminus hresult hinput hdegree
     have htermMem : term ∈ input.toList := by
-      change input[i]! ∈ input.toList
-      rw [getElem!_pos input i hi]
+      change input[i] ∈ input.toList
       simpa using (Array.getElem_mem (xs := input) (i := i) hi)
     have hterm : Zp.Reduced p term.2 :=
       hinput term htermMem
@@ -1109,7 +1100,7 @@ private theorem strict_subtract_x_loop_allReduced
         (int64_ofNat_eq_one_iff term.1.deg hcurBound).mp heq
       omega
     have hnotlinearInput :
-        (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+        (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
       simpa [term, Int64.ofNat, Nat.toUInt64] using hnotlinear
     let minusX := (UMonomial.mk (1 : Int64),
       Zp.ofInt ((q - (1 : UInt64)).toInt) q)
@@ -1120,13 +1111,12 @@ private theorem strict_subtract_x_loop_allReduced
     have hrec := ih (i + 1) true result' input q hdec hq hminus hresult'
       hinput hdegree
     rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-    simp only [hi, ↓reduceIte, hbefore, term]
+    simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
     rw [if_neg hnotlinearInput]
     simpa [result', minusX, hdec] using hrec
   · intro i inserted result input q hi term hbefore ih hq hminus hresult hinput hdegree
     have htermMem : term ∈ input.toList := by
-      change input[i]! ∈ input.toList
-      rw [getElem!_pos input i hi]
+      change input[i] ∈ input.toList
       simpa using (Array.getElem_mem (xs := input) (i := i) hi)
     have hterm : Zp.Reduced p term.2 :=
       hinput term htermMem
@@ -1134,29 +1124,29 @@ private theorem strict_subtract_x_loop_allReduced
     have hdec : input.size - (i + 1) < input.size - i := by omega
     by_cases hlinear : term.1.deg.toUInt64.toInt64 = (1 : Int64)
     · have hlinearInput :
-          (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) = true := by
+          (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) = true := by
         simpa [term] using hlinear
       let c' := term.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q
       have hc' : Zp.Reduced p c' := zp_sub_reduced term.2 _ hterm
       by_cases hz : c'.val = 0
       · have hzraw :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
               (0 : Int64).toUInt64 := by
           norm_num
           simpa [c', term] using hz
         have hrec := ih (i + 1) true result input q hdec hq hminus hresult
           hinput hdegree
         rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-        simp only [hi, ↓reduceIte, hbefore, term]
+        simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
         simp only [Bool.false_eq_true, ↓reduceIte]
         rw [if_pos hlinearInput]
         have hzraw0 :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val =
               (0 : UInt64) := hzraw
         simp [hzraw0]
         simpa [hdec] using hrec
       · have hzraw :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
               (0 : Int64).toUInt64 := by
           norm_num
           simpa [c', term] using hz
@@ -1164,27 +1154,27 @@ private theorem strict_subtract_x_loop_allReduced
             (result.push (UMonomial.mk (1 : Int64), c')) input q hdec hq
             hminus (allReduced_push _ _ hresult hc') hinput hdegree
         rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-        simp only [hi, ↓reduceIte, hbefore, term]
+        simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
         simp only [Bool.false_eq_true, ↓reduceIte]
         rw [if_pos hlinearInput]
         have hzraw0 :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir (1 : Int64) q).val ≠
               (0 : UInt64) := hzraw
         have hzbool :
-            (input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+            (input[i].2 - Generated.StrictDDF.__make_zp_ir
               (1 : Int64) q).val != (0 : UInt64) := by
           simpa [bne_iff_ne] using hzraw0
-        rw [show ((input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+        rw [show ((input[i].2 - Generated.StrictDDF.__make_zp_ir
           (1 : Int64) q).val != (0 : UInt64)) = true from hzbool]
         simp only [↓reduceIte]
         simpa [c', hdec] using hrec
     · have hlinearInput :
-          (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+          (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
         simpa [term] using hlinear
       have hrec := ih (i + 1) inserted (result.push term) input q hdec hq
         hminus (allReduced_push _ _ hresult hterm) hinput hdegree
       rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-      simp only [hi, ↓reduceIte, hbefore, term]
+      simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, term]
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [if_neg hlinearInput]
       simpa [hdec] using hrec
@@ -1295,7 +1285,7 @@ private theorem strict_subtract_x_loop_after_insert
     have hdec : input.size - (i + 1) < input.size - i := by omega
     have hrec := ih (i + 1) true (result.push term) input q hdec rfl hno_tail
     rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-    simp only [hi, ↓reduceIte, Bool.not_true, Bool.false_and,
+    simp only [hi, ↓reduceDIte, ↓reduceIte, Bool.not_true, Bool.false_and,
       Bool.false_eq_true, hlinearBool, hdec, term]
     refine ⟨hrec.1, hrec.2.trans ?_⟩
     rw [hdrop]
@@ -1317,7 +1307,7 @@ exactly one subtraction of `X`.  The proof follows all three C++ branches:
 insert before a constant term, update the unique linear coefficient, or copy a
 higher-degree term and recurse. -/
 private theorem strict_subtract_x_loop_before_insert
-    (h2p : 2 * p ≤ UInt64.size) (q : UInt64) (hq : q.toNat = p) :
+    (q : UInt64) (hq : q.toNat = p) :
     ∀ (i : Nat) (result input : SparsePolyZp),
     (input.toList.drop i).Pairwise
       (fun a b => b.1.deg < a.1.deg) →
@@ -1360,7 +1350,7 @@ private theorem strict_subtract_x_loop_before_insert
         (show (Int64.ofNat term.1.deg == (1 : Int64)) = false by
           simp [hnotlinear])
     have hnotlinearInput :
-        (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+        (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
       simpa [term, hnotlinearBool]
     have hs_tail := pairwise_drop_tail input i hi hs
     have hdeg_tail : ∀ x ∈ input.toList.drop (i + 1), x.1.deg < 2 ^ 63 := by
@@ -1375,9 +1365,8 @@ private theorem strict_subtract_x_loop_before_insert
       result' input hno_tail
     have hdec : input.size - (i + 1) < input.size - i := by omega
     rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-    simp only [hi, ↓reduceIte, hbefore, hdec, term]
+    simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, hdec, term]
     rw [if_neg hnotlinearInput]
-    simp only [hdec, dif_pos]
     change SparsePolyZp.toPoly p
         (Generated.StrictDDF._loop___upoly_subtract_x_0_ir
           (i + 1) true result' input q).2.2 -
@@ -1412,7 +1401,7 @@ private theorem strict_subtract_x_loop_before_insert
           (show (Int64.ofNat term.1.deg == (1 : Int64)) = true by
             simp [hlinearOfNat])
       have hlinearInput :
-          (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) = true := by
+          (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) = true := by
         simpa [term] using hlinearBool
       have hcur : term.1.deg = 1 := by
         have hcurBound := hdeg term (by rw [hdrop]; simp)
@@ -1420,7 +1409,7 @@ private theorem strict_subtract_x_loop_before_insert
         simpa [Int64.ofNat, Nat.toUInt64] using hlinear
       have hno_tail := no_generated_linear_in_tail_of_current_le_one
         input i hi hs (by simpa [term, hcur]) hdeg_tail
-      let c' := input[i]!.2 -
+      let c' := input[i].2 -
         Generated.StrictDDF.__make_zp_ir (1 : Int64) q
       let result' := if c'.val != (0 : UInt64) then
           result.push
@@ -1429,22 +1418,21 @@ private theorem strict_subtract_x_loop_before_insert
       have hpost := strict_subtract_x_loop_after_insert (p := p) q (i + 1)
         result' input hno_tail
       rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-      simp only [hi, ↓reduceIte, hbefore, hdec, term]
+      simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, hdec, term]
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [if_pos hlinearInput]
-      simp only [hdec, dif_pos]
       dsimp [result', c'] at hpost
       try simp only [Int.toNat_natCast]
       have hloopEq :
           (if
-              ((input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+              ((input[i].2 - Generated.StrictDDF.__make_zp_ir
                 (1 : Int64) q).val !=
                 (0 : UInt64)) = true then
             Generated.StrictDDF._loop___upoly_subtract_x_0_ir
               (i + 1) true
               (result.push
                 ({ deg := (1 : Int64).toNatClampNeg },
-                  input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+                  input[i].2 - Generated.StrictDDF.__make_zp_ir
                     (1 : Int64) q)) input q
           else
             Generated.StrictDDF._loop___upoly_subtract_x_0_ir
@@ -1452,40 +1440,40 @@ private theorem strict_subtract_x_loop_before_insert
             Generated.StrictDDF._loop___upoly_subtract_x_0_ir
               (i + 1) true
               (if
-                ((input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+                ((input[i].2 - Generated.StrictDDF.__make_zp_ir
                   (1 : Int64) q).val !=
                   (0 : UInt64)) = true then
                 result.push
                   ({ deg := (1 : Int64).toNatClampNeg },
-                    input[i]!.2 - Generated.StrictDDF.__make_zp_ir
+                    input[i].2 - Generated.StrictDDF.__make_zp_ir
                       (1 : Int64) q)
               else result) input q := by
         split <;> rfl
       norm_num at hloopEq ⊢
       have hloopEq' :
-          (if (input[i]!.2 - Generated.StrictDDF.__make_zp_ir 1 q).val =
+          (if (input[i].2 - Generated.StrictDDF.__make_zp_ir 1 q).val =
               (0 : Int64).toUInt64 then
             Generated.StrictDDF._loop___upoly_subtract_x_0_ir
               (i + 1) true result input q
           else
             Generated.StrictDDF._loop___upoly_subtract_x_0_ir
               (i + 1) true
-              (result.push ({ deg := 1 }, input[i]!.2 -
+              (result.push ({ deg := 1 }, input[i].2 -
                 Generated.StrictDDF.__make_zp_ir 1 q)) input q) =
             Generated.StrictDDF._loop___upoly_subtract_x_0_ir
               (i + 1) true
-              (if (input[i]!.2 - Generated.StrictDDF.__make_zp_ir 1 q).val =
+              (if (input[i].2 - Generated.StrictDDF.__make_zp_ir 1 q).val =
                   (0 : Int64).toUInt64 then result
-              else result.push ({ deg := 1 }, input[i]!.2 -
+              else result.push ({ deg := 1 }, input[i].2 -
                 Generated.StrictDDF.__make_zp_ir 1 q)) input q := by
         split <;> rfl
       rw [hloopEq]
       simp only [bne_iff_ne, ne_eq, ite_not, decide_eq_true_eq] at hpost
       let nextResult : SparsePolyZp :=
-        if (input[i]!.2 - Generated.StrictDDF.__make_zp_ir 1 q).val =
+        if (input[i].2 - Generated.StrictDDF.__make_zp_ir 1 q).val =
             (0 : Int64).toUInt64 then result
         else result.push ({ deg := (1 : Int64).toUInt64.toNat },
-          input[i]!.2 - Generated.StrictDDF.__make_zp_ir 1 q)
+          input[i].2 - Generated.StrictDDF.__make_zp_ir 1 q)
       have hpost' :
           (Generated.StrictDDF._loop___upoly_subtract_x_0_ir
               (i + 1) true nextResult input q).2.1 = true ∧
@@ -1500,7 +1488,7 @@ private theorem strict_subtract_x_loop_before_insert
             (i + 1) true nextResult input q).2.2 -
           pendingX (Generated.StrictDDF._loop___upoly_subtract_x_0_ir
             (i + 1) true nextResult input q).2.1 = _
-      have htransition := subtract_x_linear_transition (p := p) h2p result
+      have htransition := subtract_x_linear_transition (p := p) result
         term.2 (input.toList.drop (i + 1)) q hred_term.1 hred_term.2 hq
       rw [hpost'.1, hpost'.2, hdrop]
       simpa [result', c', term, hcur, listSum, pendingX,
@@ -1514,15 +1502,14 @@ private theorem strict_subtract_x_loop_before_insert
           (show (Int64.ofNat term.1.deg == (1 : Int64)) = false by
             simp [hlinearOfNat])
       have hlinearInput :
-          (input[i]!.1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
+          (input[i].1.deg.toUInt64.toInt64 == (1 : Int64)) ≠ true := by
         simpa [term, hlinearBool]
       have hrec := ih (i + 1) false (result.push term) input q hdec rfl hq
         hs_tail hdeg_tail hred_tail
       rw [Generated.StrictDDF._loop___upoly_subtract_x_0_ir.eq_1]
-      simp only [hi, ↓reduceIte, hbefore, hdec, term]
+      simp only [hi, ↓reduceDIte, ↓reduceIte, hbefore, hdec, term]
       simp only [Bool.false_eq_true, ↓reduceIte]
       rw [if_neg hlinearInput]
-      simp only [hdec, dif_pos]
       refine hrec.trans ?_
       rw [hdrop]
       exact subtract_x_copy_transition (p := p) false result term
@@ -1543,7 +1530,7 @@ from its real empty accumulator and then proves both generated epilogue
 branches (already inserted, or append the missing `-X` term) before applying
 the generated normalization. -/
 theorem strict_upoly_subtract_x_refines
-    (h2p : 2 * p ≤ UInt64.size) (h : SparsePolyZp) (q : UInt64)
+    (h : SparsePolyZp) (q : UInt64)
     (hq : q.toNat = p) (hh : CanonicalRep p h)
     (hdeg : ∀ x ∈ h.toList, x.1.deg < 2 ^ 63) :
     SparsePolyZp.toPoly p
@@ -1551,7 +1538,7 @@ theorem strict_upoly_subtract_x_refines
       SparsePolyZp.toPoly p h - X := by
   have hs : h.toList.Pairwise (fun a b => b.1.deg < a.1.deg) :=
     pairwise_degrees_of_sortedListB h.toList hh.1
-  have hloop := strict_subtract_x_loop_before_insert (p := p) h2p q hq
+  have hloop := strict_subtract_x_loop_before_insert (p := p) q hq
     0 SparsePolyZp.empty h (by simpa using hs) (by simpa using hdeg)
     (by simpa using hh.2.2)
   let out := Generated.StrictDDF._loop___upoly_subtract_x_0_ir

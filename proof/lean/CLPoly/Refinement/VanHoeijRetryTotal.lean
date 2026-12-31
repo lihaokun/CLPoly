@@ -93,7 +93,12 @@ theorem concrete_retryLoop_succeeds
           have hnotMax : precision ≠ 2147483647 := by
             intro he
             exact hnotComplete (hmaxComplete he)
-          obtain ⟨next, hn⟩ := nextPrecision_succeeds precision full hnotMax
+          obtain ⟨next, hn, _⟩ := nextPrecision_succeeds precision full
+            (Int32.le_iff_toInt_le.mpr (by
+              have hpos := Int32.lt_iff_toInt_lt.mp hprecision
+              change (-1073741824 : Int) ≤ precision.toInt
+              change (0 : Int) < precision.toInt at hpos
+              omega)) hnotMax
           have hg := nextPrecision_increases precision full next
             (Int32.le_iff_toInt_le.mpr (le_of_lt (Int32.lt_iff_toInt_lt.mp hprecision))) hn
           have hnextPositive : 0 < next := by
@@ -153,6 +158,7 @@ theorem concrete_lllFactorize_succeeds_of_heuristic
       StrictHensel.concreteDivmodTermination mulProvider) f selection.factors selection.prime
       (Fact.out : Nat.Prime selection.prime.toNat).two_le = .ok output := by
     unfold lllFactorize
+    rw [if_pos hcountFits]
     simp only [hheuristic, bind, Except.bind]
     exact ho
   exact ⟨output, hrun, concreteVanHoeijRetry_refines_FactorZZCorrect this

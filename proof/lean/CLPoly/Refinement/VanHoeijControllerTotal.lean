@@ -1,3 +1,4 @@
+import CLPoly.Refinement.VanHoeijGroupMultiplicity
 import CLPoly.Refinement.VanHoeijBuildExecution
 import CLPoly.Refinement.VanHoeijLLLExecutionComplete
 import CLPoly.Refinement.VanHoeijGroupingTotal
@@ -17,7 +18,7 @@ theorem columnRound_succeeds
     (countSize : count.toInt.toNat = cld.size)
     (scaleNonzero : scale ≠ 0) (modulusNonzero : modulus ≠ 0)
     (hcount : count.toInt.toNat = lifted.size)
-    (hnonempty : 0 < lifted.size) (hfits : lifted.size ≤ 2 ^ 31)
+    (hnonempty : 0 < lifted.size) (hfits : lifted.size ≤ 2 ^ 31) (hdegrees : LiftedDegrees lifted)
     (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f)
     (answer : Generated.StrictVanHoeij.VanHoeijResult) :
     ∃ output, columnRound concreteVanHoeijControllerExecution f lifted cld
@@ -56,8 +57,27 @@ theorem columnRound_succeeds
         Bool.eq_false_iff.mpr he
       simpa only [hcount] using extractCandidates_indices_valid _ _ count.toInt.toNat groups
         (by omega) hn hg
-  obtain ⟨result, hv⟩ := validatePartition_succeeds f lifted originalModulus hm groups hvalid
-    hcanonical { answer with cldColumns := Int32.ofNat built.2, retainedRows := Int32.ofNat (Generated.StrictVanHoeij.shortSpanFromNorms reduced.2.2.2 bound).size }
+  have hsizes : ∀ i (hi : i < groups.size), groups[i].size ≤ 2 ^ 31 := by
+    intro i hi
+    have hn := extractCandidates_decoded_row_nodup reduced.2.1
+      (Generated.StrictVanHoeij.shortSpanFromNorms reduced.2.2.2 bound)
+      count.toInt.toNat groups (by omega) hg i hi
+    rw [getElem!_pos groups i hi] at hn
+    let entries := groups[i].toList.map (fun value => value.toInt64.toNat)
+    have hlen := Finset.card_le_card (show entries.toFinset ⊆ Finset.range lifted.size from by
+      intro x hx
+      have hx := List.mem_toFinset.mp hx
+      obtain ⟨source, hs, rfl⟩ := List.mem_map.mp hx
+      obtain ⟨pos, hp, hv⟩ := List.mem_iff_getElem.mp hs
+      have hp' : pos < groups[i].size := by simpa using hp
+      apply Finset.mem_range.mpr
+      simpa only [Array.size_replicate, ← Array.getElem_toList hp', hv] using
+        (hvalid i hi pos hp').2)
+    unfold entries at hlen
+    rw [List.toFinset_card_of_nodup hn, List.length_map, Array.length_toList, Finset.card_range] at hlen
+    exact hlen.trans hfits
+  obtain ⟨result, hv⟩ := validatePartition_succeeds f lifted originalModulus hm groups hvalid hdegrees hsizes
+    hcanonical { answer with cldColumns := Int32.ofNat built.2, retainedRows := (Generated.StrictVanHoeij.shortSpanFromNorms reduced.2.2.2 bound).size }
   refine ⟨result, ?_⟩
   unfold columnRound
   split
@@ -70,6 +90,7 @@ theorem columnRound_succeeds
     next built' hb' =>
       have he := Except.ok.inj (hb'.symm.trans hb)
       subst built'
+      dsimp only [CheckedColumns.added]
       change (Generated.StrictVanHoeij.lllReduceWithNorms concreteLLLExecution built.1 ready bound >>= _) = _
       simp only [hl, bind, Except.bind]
       dsimp only [bound] at hg hv
@@ -83,7 +104,7 @@ theorem columnLoop_succeeds
     (countSize : count.toInt.toNat = cld.size)
     (scaleNonzero : scale ≠ 0) (modulusNonzero : modulus ≠ 0)
     (hcount : count.toInt.toNat = lifted.size)
-    (hnonempty : 0 < lifted.size) (hfits : lifted.size ≤ 2 ^ 31)
+    (hnonempty : 0 < lifted.size) (hfits : lifted.size ≤ 2 ^ 31) (hdegrees : LiftedDegrees lifted)
     (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f)
     (targetBound : target.toInt ≤ width.toInt)
     (answer : Generated.StrictVanHoeij.VanHoeijResult) :
@@ -97,7 +118,7 @@ theorem columnLoop_succeeds
     split
     next ht =>
       obtain ⟨result, hr⟩ := columnRound_succeeds f lifted cld originalModulus hm modulus scale residual
-        count target countSize scaleNonzero modulusNonzero hcount hnonempty hfits hcanonical answer
+        count target countSize scaleNonzero modulusNonzero hcount hnonempty hfits hdegrees hcanonical answer
       rw [hr]
       dsimp only
       split

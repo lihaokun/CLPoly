@@ -28,7 +28,7 @@ from pathlib import Path
 V2_ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(V2_ROOT))
 
-from class_map import TRANSLATION_SCOPE_OUTPUT_PARAMS
+from class_map import TRANSLATION_SCOPE_OUTPUT_PARAMS, OPTIONAL_OUTPUT_POINTERS
 
 CLPOLY_SRC = V2_ROOT.parent.parent / "clpoly"
 
@@ -186,6 +186,12 @@ def test_all_registrations():
     mismatches: list[str] = []
     externals: list[str] = []
     okays: list[str] = []
+    for (name, arity), indices in OPTIONAL_OUTPUT_POINTERS.items():
+        signatures = [params for _, _, params in _find_function_defs(name) if len(params) == arity]
+        assert len(signatures) == 1, (name, signatures)
+        for index in indices:
+            param = signatures[0][index]
+            assert "*" in param and "const" not in param and "nullptr" in param, param
     for key, registered in TRANSLATION_SCOPE_OUTPUT_PARAMS.items():
         status, detail = check_one(key, registered)
         if status == "OK":

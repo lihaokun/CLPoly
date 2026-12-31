@@ -18,14 +18,7 @@ theorem clampPrecision_positive (value : Float) : 0 < clampPrecision value := by
 
 theorem heuristic_increment_exact (exponent : Int32) (hnotMax : exponent ≠ 2147483647) :
     (exponent + 1).toInt = exponent.toInt + 1 := by
-  apply Generated.StrictVanHoeij.int32_increment_toInt_of_lt exponent 2147483647
-  apply Int32.lt_iff_toInt_lt.mpr
-  have hu := Int32.toInt_lt exponent
-  have hn : exponent.toInt ≠ 2147483647 := by
-    intro he
-    exact hnotMax (Int32.toInt_inj.mp he)
-  change exponent.toInt < (2147483647 : Int)
-  omega
+  exact CheckedInt.increment32_exact exponent hnotMax
 
 theorem fullPrecisionLoop_rank_decreases (p : UInt64) (hp : 2 ≤ p.toNat)
     (target pa : ZZ) (hpa : 0 < pa) (hcontinue : pa ≤ target) :
@@ -74,7 +67,7 @@ theorem fullPrecisionLoop_succeeds (p : UInt64) (hp : 2 ≤ p.toNat)
       change pa = (p.toNat : Int) ^ 2147483647 at hpower
       simp only [ZZ] at hcontinue hfeasible hpower
       omega
-    rw [if_neg hnotMax]
+    rw [dif_neg hnotMax]
     have hi := heuristic_increment_exact exponent hnotMax
     have hn : (exponent + 1).toNatClampNeg = exponent.toNatClampNeg + 1 := by
       change (exponent + 1).toInt.toNat = exponent.toInt.toNat + 1
@@ -98,9 +91,10 @@ theorem fullPrecision_positive (p : UInt64) (hp : 2 ≤ p.toNat) (target : ZZ)
     (htarget : 1 ≤ target) (output : Int32)
     (hrun : fullPrecision p target = .ok output) : 0 < output := by
   unfold fullPrecision at hrun
-  rw [dif_pos hp, fullPrecisionLoop, dif_pos htarget] at hrun
+  rw [dif_pos hp, fullPrecisionLoop,
+    dif_pos (show (1 : Int32).toInt ≤ target from htarget)] at hrun
   have hzero : (0 : Int32) ≠ 2147483647 := by decide
-  rw [if_neg hzero] at hrun
+  rw [dif_neg hzero] at hrun
   have hg := fullPrecisionLoop_output_ge p hp target (1 * (p.toNat : Int))
     (Int.mul_pos (by decide) (by omega)) (0 + 1) output hrun
   apply Int32.lt_iff_toInt_lt.mpr

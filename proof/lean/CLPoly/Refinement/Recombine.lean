@@ -391,8 +391,7 @@ theorem appendCldColumn_shape
           (Except.ok ((appendZeroSuffix matrix 0).push
             (row.set (cld.size + existingColumns) 1 hidentity)) :
               RawExec Generated.StrictRecombine.LLLMatrix)
-        else Except.error (RawFault.outOfBounds
-          (cld.size + existingColumns) row.size)) =
+        else Except.error (RawFault.outOfBounds 1 (cld.size + existingColumns))) =
           Except.ok output at hrun
       split at hrun
       next hidentity =>
@@ -431,8 +430,7 @@ theorem appendCldColumn_data_entry
           (Except.ok ((appendZeroSuffix matrix 0).push
             (row.set (cld.size + existingColumns) 1 hidentity)) :
               RawExec Generated.StrictRecombine.LLLMatrix)
-        else Except.error (RawFault.outOfBounds
-          (cld.size + existingColumns) row.size)) =
+        else Except.error (RawFault.outOfBounds 1 (cld.size + existingColumns))) =
           Except.ok output at hrun
       split at hrun
       next hidentity =>
@@ -17217,7 +17215,7 @@ theorem binomialLoopRaw_eq_choose (n k i : Nat)
               (n.choose (i + 1) : Int) * ((i : Int) + 1) := by
             exact_mod_cast hchoose.symm
           simpa [mul_comm] using hcast
-        rw [hstep, Int.mul_ediv_cancel_left _ (by omega)]
+        rw [CheckedInt.positiveDiv, hstep, Int.mul_tdiv_cancel_left _ (by omega)]
         exact ih (k - (i + 1)) (by omega) (i + 1) (by omega) rfl
       next hstop =>
         have hieq : i = k := by omega
@@ -17262,7 +17260,7 @@ theorem binomialRaw_degree_half_eq_choose (degree : Nat)
     exact Int64.toNatClampNeg_ofNat_of_lt hhalf
   change Generated.StrictHensel.__binomial_raw_ir n k = _
   unfold Generated.StrictHensel.__binomial_raw_ir
-  rw [if_neg (by simp [hkNonnegative, hkLeN])]
+  rw [dif_neg (by simp [hkNonnegative, hkLeN])]
   by_cases hkZero : degree / 2 = 0
   · have hkEqZero : k = 0 := by
       apply Int64.toInt.inj
@@ -17291,7 +17289,7 @@ theorem binomialRaw_degree_half_eq_choose (degree : Nat)
       rw [Int64.lt_iff_toInt_lt, hkInt,
         Int64.toInt_ofNat_of_lt (Nat.sub_lt_of_lt hdegree)] at hlt
       omega
-    rw [if_neg hnotSymmetric]
+    simp only [CheckedInt.difference64, if_neg hnotSymmetric]
     change Generated.StrictHensel.__binomial_loop_raw_ir
       n.toNatClampNeg k.toNatClampNeg 0 1 = _
     rw [hnClamp, hkClamp]
@@ -17393,7 +17391,8 @@ theorem mignotteBoundRaw_eq_choose_isqrt (f : SparsePolyZZ)
         Generated.StrictHensel.__isqrt_ceil_raw_ir
           (Generated.StrictHensel.__upoly_norm_l2_sq_upoly_raw_ir f)) := by
   rw [Generated.StrictHensel.__mignotte_bound_upoly_raw_ir]
-  simp only [hleading]
+  simp only [hleading, hdegree, ↓reduceIte]
+  simp only [CheckedInt.half64]
   rw [binomialRaw_degree_half_eq_choose leading.1.deg hdegree]
 
 /-- The concrete generated square-root component used in the Mignotte bound
@@ -17831,7 +17830,11 @@ theorem hensel_output_modulus_bounds_scaled_divisor
         subst sourceLeading
         rw [Generated.StrictHensel.__mignotte_bound_upoly_raw_ir,
           hleading] at hboundRun
+        simp only [show leading.1.deg < 2 ^ 63 by
+          rw [← Option.some.inj ((Array.getElem?_eq_getElem hnonempty).symm.trans hleading)]
+          exact hdegree, ↓reduceIte] at hboundRun
         have hboundValue := Except.ok.inj hboundRun
+        simp only [CheckedInt.half64] at hboundValue
         rw [hboundValue]
         exact mul_nonneg
           (mul_nonneg (by norm_num) (Int.ofNat_zero_le leading.2.natAbs))
@@ -17852,7 +17855,11 @@ theorem hensel_output_modulus_bounds_scaled_divisor
         subst sourceLeading
         rw [Generated.StrictHensel.__mignotte_bound_upoly_raw_ir,
           hleading] at hboundRun
+        simp only [show leading.1.deg < 2 ^ 63 by
+          rw [← Option.some.inj ((Array.getElem?_eq_getElem hnonempty).symm.trans hleading)]
+          exact hdegree, ↓reduceIte] at hboundRun
         have hboundValue := Except.ok.inj hboundRun
+        simp only [CheckedInt.half64] at hboundValue
         rw [hboundValue] at htargetLt
         have hcoefficient := hbound degree
         rw [Int.natAbs_mul]

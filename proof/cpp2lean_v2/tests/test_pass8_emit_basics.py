@@ -41,9 +41,9 @@ def test_emit_type_basetype():
 def test_emit_type_named():
     assert emit_type(NamedType("Zp")) == "Zp"
     assert emit_type(NamedType("SparsePolyZp")) == "SparsePolyZp"
-    # Lambda/LambdaRef 残留 → sorry
-    assert "sorry" in emit_type(NamedType("Lambda"))
-    assert "sorry" in emit_type(NamedType("LambdaRef"))
+    # Lifted references have a named type in the model.
+    assert emit_type(NamedType("Lambda")) == "LambdaRef"
+    assert emit_type(NamedType("LambdaRef")) == "LambdaRef"
     print("PASS test_emit_type_named")
 
 
@@ -171,7 +171,7 @@ def test_emit_expr_cast():
 def test_emit_expr_call():
     # Call 已知 LEAN_BUILTINS（class_map 已注册）→ 直接输出名字
     c1 = Call(callee="Array.empty", args=[])
-    assert emit_expr(c1, _ctx()) == "Array.empty"
+    assert emit_expr(c1, _ctx()) == "#[]"
     # Call _lambda_ → 加 _ir 后缀（lean_name 规则）
     c2 = Call(callee="_lambda_foo_filt1",
                 args=[Var("xs"), Var("m")])
@@ -203,7 +203,7 @@ def test_emit_expr_unknown():
 # ============================================================
 
 def test_emit_stmt_let():
-    ctx = EmitCtx(indent=1)
+    ctx = EmitCtx(indent=1, used_vars={("x", 2)})
     s = LetStmt(var=Var("x", version=2, ty=BaseType.UINT64), ty=BaseType.UINT64,
                   value=Lit(42, BaseType.UINT64))
     out = emit_stmt(s, ctx)
@@ -211,7 +211,7 @@ def test_emit_stmt_let():
     # sorry type → 省略标注
     s2 = LetStmt(var=Var("y"), ty=UnknownType(""), value=Var("rhs"))
     out2 = emit_stmt(s2, EmitCtx(indent=0))
-    assert out2 == "let y := rhs"
+    assert out2 == "let _y := rhs"
     print("PASS test_emit_stmt_let")
 
 
@@ -220,9 +220,12 @@ def test_emit_stmt_require():
     s = RequireStmt(cond=BinOp("!=", Var("p"), Lit(0, BaseType.UINT64),
                                  ty=BaseType.BOOL),
                      name="hp", source="div_by_zero")
-    out = emit_stmt(s, ctx)
-    assert out.startswith("-- require")
-    assert "hp" in out
+    try:
+        emit_stmt(s, ctx)
+    except ValueError as error:
+        assert "requires RawExec" in str(error)
+    else:
+        raise AssertionError("detached obligation escaped into pure output")
     print("PASS test_emit_stmt_require")
 
 

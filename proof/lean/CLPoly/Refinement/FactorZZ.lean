@@ -71,7 +71,13 @@ theorem concreteSelectPrime_irreducible_size {State : Type}
   split at hrun
   · contradiction
   next hguard =>
-    exact StrictSelectPrime.selectPrimeLoop_irreducible_size
+    have live : 0 < f.size := by
+      by_contra hn
+      have he := Array.eq_empty_of_size_eq_zero (Nat.eq_zero_of_not_pos hn)
+      simp [he] at hguard
+    have hstart : (CheckedInt.constant (CheckedInt.neg32 1) (by decide)).toInt64.toUInt64 =
+        (18446744073709551615 : UInt64) := by decide
+    apply StrictSelectPrime.selectPrimeLoop_irreducible_size
       (StrictSelectPrime.concreteTryCandidate engine provider)
       f (get_deg f) (SparsePolyZZ.front! f).2 useLargePrime 3
       { tried := 0
@@ -80,7 +86,8 @@ theorem concreteSelectPrime_irreducible_size {State : Type}
         rng := initialRng
         bestCount := 18446744073709551615
         best := default }
-      selection hrun
+      selection
+    simpa only [SparsePolyZZ.front!, getElem!_pos f 0 live, hstart] using hrun
 
 /-- Actual generated Hensel entry selected at the runtime prime returned by
 `__select_prime`.  The dense arithmetic object and multiplication workspace
@@ -99,7 +106,7 @@ noncomputable def concreteHenselLift {State : Type}
         (StrictHensel.strictHenselRawOps
           StrictHensel.concreteDivmodTermination)
         (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-          candidate.providers.mul)
+          candidate.mul)
         f factors p aTarget candidate.prime.two_le
     else .error .assertionFailure
 
@@ -144,14 +151,14 @@ theorem concreteHenselLift_factorCountFits_of_success {State : Type}
         (StrictHensel.strictHenselRawOps
           StrictHensel.concreteDivmodTermination)
         (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-          candidate.providers.mul)
+          candidate.mul)
         f factors p aTarget candidate.prime.two_le = .ok output := by
     simpa [concreteHenselLift, hp, candidate] using hrun
   exact StrictHensel.__hensel_lift_upoly_raw_ir_factorCountFits_of_success
     (StrictHensel.strictHenselRawOps
       StrictHensel.concreteDivmodTermination)
     (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-      candidate.providers.mul)
+      candidate.mul)
     f factors p aTarget candidate.prime.two_le output hrun'
 
 /-- A successful call of `concreteHenselLift` is the literal generated
@@ -167,7 +174,7 @@ theorem concreteHenselLift_success {State : Type}
       let candidate := provider.physical p hp
       @HenselLiftEntryReadiness candidate.dense
         StrictHensel.concreteDivmodTermination
-        candidate.providers.mul f factors aTarget)
+        candidate.mul f factors aTarget)
     (output : Array SparsePolyZZ × ZZ)
     (hrun : concreteHenselLift engine provider f factors p aTarget =
       .ok output) :
@@ -181,7 +188,7 @@ theorem concreteHenselLift_success {State : Type}
         (StrictHensel.strictHenselRawOps
           StrictHensel.concreteDivmodTermination)
         (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-          candidate.providers.mul)
+          candidate.mul)
         f factors p aTarget candidate.prime.two_le = .ok output := by
     simpa [concreteHenselLift, hp, candidate] using hrun
   have hfactorFits : factors.size < 2 ^ 31 :=
@@ -192,11 +199,11 @@ theorem concreteHenselLift_success {State : Type}
       (StrictHensel.strictHenselRawOps
         StrictHensel.concreteDivmodTermination)
       (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-        candidate.providers.mul)
+        candidate.mul)
       f factors p aTarget candidate.prime.two_le output hrun'
   rcases StrictHensel.__hensel_lift_upoly_raw_ir_refines candidate.dense
       candidate.configured
-      StrictHensel.concreteDivmodTermination candidate.providers.mul
+      StrictHensel.concreteDivmodTermination candidate.mul
       f factors aTarget hreadiness hfactorCount hfactorFits with
         ⟨actual, hactualRun, hcorrect⟩
   have houtput : actual = output := by
@@ -205,7 +212,7 @@ theorem concreteHenselLift_success {State : Type}
           (StrictHensel.strictHenselRawOps
             StrictHensel.concreteDivmodTermination)
           (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-            candidate.providers.mul)
+            candidate.mul)
           f factors p aTarget candidate.prime.two_le = .ok actual := by
       simpa [candidate] using hactualRun
     rw [hactualRun'] at hrun'
@@ -310,8 +317,10 @@ theorem __lll_factorize_raw_ir_low_precision_cases
         (output = resultMig ∨
           ops.zassenhausRecombine f liftedMig mMig = .ok output) := by
   unfold Generated.StrictFactorZZ.__lll_factorize_raw_ir at hrun
+  split at hrun <;> try contradiction
   dsimp only at hrun
   simp only [hheuristic, hlift, hrecombine] at hrun
+  split at hrun <;> try contradiction
   by_cases hless : Int32.ofNat result.size < Int32.ofNat factors.size
   · rw [if_pos (by simp [hless, hprecision])] at hrun
     split at hrun
@@ -470,12 +479,7 @@ theorem heuristic_starting_precision_full_pow_gt
       next hfit =>
         have hout := Except.ok.inj hrun
         cases hout
-        have hfullNonnegative :
-            0 ≤ (Generated.StrictFactorZZ.heuristicPrecisionLoop p.toNat
-              (2 * -leading.2 * bound).natAbs hp 1 (by omega) 0).toUInt32.toInt32 :=
-          hnonnegative
-        have hfullFits := nat_toUInt32_toInt32_nonnegative_implies_fits _ hfit
-          hfullNonnegative
+        have hfullFits := hfit
         have hroundtrip :=
           StrictRecombine.nat_toUInt32_toInt32_nonnegative_and_toNat _ hfullFits
         have hexponent :
@@ -496,12 +500,7 @@ theorem heuristic_starting_precision_full_pow_gt
       next hfit =>
         have hout := Except.ok.inj hrun
         cases hout
-        have hfullNonnegative :
-            0 ≤ (Generated.StrictFactorZZ.heuristicPrecisionLoop p.toNat
-              (2 * leading.2 * bound).natAbs hp 1 (by omega) 0).toUInt32.toInt32 :=
-          hnonnegative
-        have hfullFits := nat_toUInt32_toInt32_nonnegative_implies_fits _ hfit
-          hfullNonnegative
+        have hfullFits := hfit
         have hroundtrip :=
           StrictRecombine.nat_toUInt32_toInt32_nonnegative_and_toNat _ hfullFits
         have hexponent :
@@ -1090,6 +1089,25 @@ theorem selectionAdjustedFactors_product_eq_source
       selected.prod = sourceMod
   rw [hleadingSemantic leading hleading, ← hsourceLeading]
   exact hselectedExact.symm
+
+/-- Each Hensel multiplication uses a subproduct of the selected factors.
+Adjustment restores the input modulo the prime, so the original degree
+bound suffices independently of the number and order of factors. -/
+theorem selectionAdjustedFactors_fit
+    {f : SparsePolyZZ} {selection : PrimeSelectionResult}
+    {adjusted : Array SparsePolyZp}
+    [Fact (Nat.Prime selection.prime.toNat)]
+    (hfactors : StrictSelectPrime.SelectionPhysical selection)
+    (hleading : ∀ leading, f[0]? = some leading →
+      (leading.2 : ZMod selection.prime.toNat) = (SparsePolyZZ.toPoly f).leadingCoeff)
+    (hselection : StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection)
+    (hbound : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 62)
+    (hadjust : StrictHensel.HenselAdjustFirstFactorCorrect f
+      selection.factors selection.prime adjusted) :
+    StrictHensel.TreeProductFits selection.prime.toNat adjusted := by
+  unfold StrictHensel.TreeProductFits
+  rw [selectionAdjustedFactors_product_eq_source hfactors hleading hselection hadjust]
+  exact lt_of_le_of_lt (Nat.add_le_add_right Polynomial.natDegree_map_le 1) (by omega)
 
 /-- A squarefree product in a principal ideal domain has pairwise coprime
 list entries.  This direction is kept separate because the library's
@@ -5421,6 +5439,7 @@ theorem __lll_factorize_raw_ir_refines_FactorZZCorrect
       hnonempty hcellDegree leading hleading result
     exact hz
   unfold Generated.StrictFactorZZ.__lll_factorize_raw_ir at hrun
+  split at hrun <;> try contradiction
   simp only [concreteRecombineFactorZZRawOps] at hrun
   cases hheuristic :
       Generated.StrictFactorZZ.__heuristic_starting_precision_raw_ir f
@@ -5440,6 +5459,7 @@ theorem __lll_factorize_raw_ir_refines_FactorZZCorrect
       | error fault => simp [hvan] at hrun
       | ok result =>
         simp only [hvan] at hrun
+        split at hrun <;> try contradiction
         by_cases hlow :
             (decide (result.size.toUInt32.toInt32 <
                 selection.factors.size.toUInt32.toInt32) &&
@@ -5549,6 +5569,7 @@ theorem __factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
       (hprime : Nat.Prime selection.prime.toNat),
       StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
       StrictSelectPrime.SelectionPhysical selection →
+      2 ≤ selection.factors.size →
       ∀ aTarget henselOutput,
         henselLift f selection.factors selection.prime aTarget =
             .ok henselOutput →
@@ -5623,7 +5644,7 @@ theorem __factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
         selection hcount hselectedCanonical hleadingSemantic hselection
         (fun aTarget henselOutput hh =>
           hhensel selection hselection.goodPrime.prime
-            hselection hselectedCanonical
+            hselection hselectedCanonical hcount
             aTarget henselOutput hh)
         (hhenselFits selection hselection.goodPrime.prime)
         hcanonical hprimitive hnonempty
@@ -5648,6 +5669,7 @@ theorem concreteSelect___factor_squarefree_primitive_ZZ_raw_ir_refines
       (hprime : Nat.Prime selection.prime.toNat),
       StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
       StrictSelectPrime.SelectionPhysical selection →
+      2 ≤ selection.factors.size →
       ∀ aTarget henselOutput,
         henselLift f selection.factors selection.prime aTarget =
             .ok henselOutput →
@@ -5712,10 +5734,11 @@ theorem concreteHenselLift_success_of_selection {State : Type}
       (sourceLeading.2 : ZMod selection.prime.toNat) =
         (SparsePolyZZ.toPoly f).leadingCoeff)
     (hnonempty : 0 < f.size) (hdegreeBound : f[0].1.deg < 2 ^ 63)
+    (hdegree62 : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 62)
     (hruntime :
       let candidate := provider.physical selection.prime hp
       @HenselLiftRuntimeReadiness candidate.dense
-        StrictHensel.concreteDivmodTermination candidate.providers.mul
+        StrictHensel.concreteDivmodTermination candidate.mul
         f selection.factors aTarget)
     (output : Array SparsePolyZZ × ZZ)
     (hrun : concreteHenselLift engine provider f selection.factors
@@ -5731,7 +5754,7 @@ theorem concreteHenselLift_success_of_selection {State : Type}
         (StrictHensel.strictHenselRawOps
           StrictHensel.concreteDivmodTermination)
         (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-          candidate.providers.mul)
+          candidate.mul)
         f selection.factors selection.prime aTarget
           candidate.prime.two_le = .ok output := by
     simpa [concreteHenselLift, hp, candidate] using hrun
@@ -5740,20 +5763,26 @@ theorem concreteHenselLift_success_of_selection {State : Type}
       (StrictHensel.strictHenselRawOps
         StrictHensel.concreteDivmodTermination)
       (StrictHensel.strictHenselTreeBuildRawOps candidate.dense
-        candidate.providers.mul)
+        candidate.mul)
       f selection.factors selection.prime aTarget candidate.prime.two_le
       output hrunRaw
   have hinvariant :
       @StrictHensel.HenselLiftEntryInvariant candidate.dense
-        StrictHensel.concreteDivmodTermination candidate.providers.mul
+        StrictHensel.concreteDivmodTermination candidate.mul
         f selection.factors aTarget := by
     refine
       { sourceLeading := ⟨f[0], Array.getElem?_eq_getElem hnonempty⟩
+        degreeFits := by
+          intro leading hl
+          rw [Array.getElem?_eq_getElem hnonempty] at hl
+          rw [← Option.some.inj hl]
+          exact hdegreeBound
         exponent := hexponent
         targetNonnegative := henselLiftTarget_nonnegative hnonempty hdegreeBound
         adjustedCanonical := ?_
         adjustedNonempty := ?_
         factorsMonic := selectionFactors_monic hselection
+        adjustedFits := ?_
         adjustedPairwise := ?_
         liftReady := hruntime.liftReady
         normalizeReady := hruntime.normalizeReady }
@@ -5762,6 +5791,8 @@ theorem concreteHenselLift_success_of_selection {State : Type}
     · intro adjusted hadjust
       exact selectionFactors_adjusted_nonempty hphysical hleadingSemantic
         hselection hadjust
+    · intro adjusted hadjust
+      exact selectionAdjustedFactors_fit hphysical hleadingSemantic hselection hdegree62 hadjust
     · intro adjusted hadjust
       exact selectionAdjustedFactors_pairwise_isCoprime hphysical
         hleadingSemantic hselection hadjust
@@ -6092,10 +6123,13 @@ theorem concreteSelectHensel___factor_squarefree_primitive_ZZ_raw_ir_refines
         ((18446744073709551615 : UInt64) - 58).toNat
       else (2 : UInt64).toNat))
     (hhenselInvariant : ∀ (selection : PrimeSelectionResult)
-      (hp : Nat.Prime selection.prime.toNat) (aTarget : Int32),
+      (hp : Nat.Prime selection.prime.toNat),
+      StrictSelectPrime.SelectionCorrect (SparsePolyZZ.toPoly f) selection →
+      StrictSelectPrime.SelectionPhysical selection → 2 ≤ selection.factors.size →
+      ∀ aTarget : Int32,
       let candidate := provider.physical selection.prime hp
       @HenselLiftRuntimeReadiness candidate.dense
-        StrictHensel.concreteDivmodTermination candidate.providers.mul
+        StrictHensel.concreteDivmodTermination candidate.mul
         f selection.factors aTarget)
     (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f)
     (hprimitive : (SparsePolyZZ.toPoly f).IsPrimitive)
@@ -6116,7 +6150,7 @@ theorem concreteSelectHensel___factor_squarefree_primitive_ZZ_raw_ir_refines
     engine provider initialRng (concreteHenselLift engine provider)
     useLargePrime f hinitialPrimeCorrect
     (by
-      intro selection hp hselection hphysical aTarget henselOutput hhenselRun
+      intro selection hp hselection hphysical hcount aTarget henselOutput hhenselRun
       have hleadingSemantic : ∀ sourceLeading,
           f[0]? = some sourceLeading →
           (sourceLeading.2 : ZMod selection.prime.toNat) =
@@ -6128,8 +6162,8 @@ theorem concreteSelectHensel___factor_squarefree_primitive_ZZ_raw_ir_refines
         rw [StrictRecombine.sparsePolyZZ_leadingCoeff_eq_head f hcanonical
           hnonempty, hfront]
       exact concreteHenselLift_success_of_selection engine provider f selection
-        hp aTarget hselection hphysical hleadingSemantic hnonempty hdegree63
-        (hhenselInvariant selection hp aTarget) henselOutput hhenselRun)
+        hp aTarget hselection hphysical hleadingSemantic hnonempty hdegree63 hdegree62
+        (hhenselInvariant selection hp hselection hphysical hcount aTarget) henselOutput hhenselRun)
     (by
       intro selection hp aTarget henselOutput hhenselRun
       exact concreteHenselLift_factorCountFits_of_success engine provider f

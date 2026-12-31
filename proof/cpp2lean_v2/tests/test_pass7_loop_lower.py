@@ -18,8 +18,8 @@ sys.path.insert(0, str(V2_ROOT))
 sys.path.insert(0, str(V2_ROOT / "passes"))
 
 from ir_types import (
-    BaseType, Var, Lit, BinOp, Call,
-    LetStmt, AssignStmt, WhileStmt, IfStmt, BreakStmt, ReturnStmt,
+    BaseType, ArrayLit, ArrayType, Var, Lit, BinOp, Call,
+    LetStmt, AssignStmt, WhileStmt, ForStmt, IfStmt, BreakStmt, ReturnStmt,
     HIRFunc, HIRParam, MIRFunc, TailCallTerm, ReturnTerm, JumpTerm,
     CondJumpTerm, assert_mir0_invariant, assert_mir1_invariant,
 )
@@ -124,6 +124,21 @@ def test_multi_exit_loop():
 
 
 # T5: 67 函数烟测
+def test_unconditional_for_returns_value_without_fallthrough():
+    output = ArrayLit(elems=[Lit(42, BaseType.INT64)], elem_ty=BaseType.INT64)
+    function = HIRFunc(
+        base_name="retry", instance_suffix="", mangled_name="", qual_type="",
+        params=[HIRParam("ready", BaseType.BOOL)], ret_ty=ArrayType(BaseType.INT64),
+        body=[ForStmt(init=[], cond=Lit(True, BaseType.BOOL), step=[], body=[
+            IfStmt(cond=Var("ready", ty=BaseType.BOOL), then_body=[ReturnStmt(output)], else_body=[]),
+        ])],
+    )
+    lowered = loop_lower_pass(ssa_build_pass(function))
+    assert_mir1_invariant(lowered)
+    returns = [bb.terminator for bb in lowered.cfg.blocks.values() if isinstance(bb.terminator, ReturnTerm)]
+    assert len(returns) == 1 and returns[0].value is not None
+
+
 def test_smoke_all_67():
     """67 函数全过 Pass 7 + invariant。"""
     AST = V2_ROOT / "tests" / "ast_cache"
@@ -149,6 +164,7 @@ if __name__ == "__main__":
         test_simple_while_loop,
         test_nested_loops,
         test_multi_exit_loop,
+        test_unconditional_for_returns_value_without_fallthrough,
         test_smoke_all_67,
     ]
     passed = 0; failed = 0

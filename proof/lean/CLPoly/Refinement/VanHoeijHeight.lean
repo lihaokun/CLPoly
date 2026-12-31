@@ -37,12 +37,28 @@ theorem cldBound_output (f : SparsePolyZZ) (height : ZZ)
         ∑ i ∈ Finset.range f.size, |f[i]!.2| := by
   unfold Generated.StrictVanHoeij.cldBound at hrun
   dsimp only at hrun
-  split at hrun
-  next hn =>
-    refine ⟨hn, ?_⟩
-    have he := Except.ok.inj hrun
-    rw [← he, normL1_sum]
-  next hn => contradiction
+  split at hrun <;> try contradiction
+  split at hrun <;> try contradiction
+  split at hrun <;> try contradiction
+  rename_i hn
+  refine ⟨hn, ?_⟩
+  have he := Except.ok.inj hrun
+  rw [← he, normL1_sum]
+  have hp := Int32.lt_iff_toInt_lt.mp hn
+  rw [Int32.toInt_zero] at hp
+  have hu := (get_deg f).toInt32.toInt_lt
+  have hs : -2147483648 ≤ (get_deg f).toInt32.toInt - 1 ∧
+      (get_deg f).toInt32.toInt - 1 ≤ 2147483647 := by omega
+  have extract (r : RawExec Int32) (x : Int32) (hr : r = .ok x)
+      (ok : r.isOk = true) : CheckedInt.constant r ok = x := by
+    subst r
+    rfl
+  have hstep : CheckedInt.sub32 (get_deg f).toInt32 1 = .ok ((get_deg f).toInt32 - 1) := by
+    unfold CheckedInt.sub32 CheckedInt.narrow32
+    rw [Int32.toInt_one, if_pos hs]
+    generalize (get_deg f).toInt32 = n
+    simp
+  rw [extract _ _ hstep]
 
 theorem normL1_polynomial (f : SparsePolyZZ)
     (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f) :

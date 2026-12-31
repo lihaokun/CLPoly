@@ -41,6 +41,22 @@ from ir_types import (
 # §A. CFG 构造
 # ============================================================
 
+def _contains_return(stmts):
+    """A return crosses every enclosing loop, unlike break or continue."""
+    for s in stmts:
+        if isinstance(s, ReturnStmt):
+            return True
+        if isinstance(s, IfStmt):
+            if _contains_return(s.then_body) or _contains_return(s.else_body or []):
+                return True
+        if isinstance(s, BlockStmt) and _contains_return(s.stmts):
+            return True
+        if isinstance(s, (WhileStmt, DoWhileStmt, RangeForStmt, ForStmt)):
+            if _contains_return(s.body):
+                return True
+    return False
+
+
 class CFGBuilder:
     """从结构化 HIR body 构造 CFG。"""
 
@@ -93,6 +109,18 @@ class CFGBuilder:
             current = self._process_one(s, current, loop_ctx)
         return current
 
+    @staticmethod
+    def _constant_loop_header(cond, header, body):
+        # Only the condition determines whether a fallthrough edge exists.
+        # Exits through break or return remain in their own basic blocks.
+        if isinstance(cond, UnaryOp) and cond.op == "bool":
+            cond = cond.operand
+        if (isinstance(cond, Lit) and type(cond.value) in (bool, int)
+                and cond.value != 0 and cond.ty in (
+                    BaseType.BOOL, BaseType.INT32, BaseType.INT64, BaseType.UINT32,
+                    BaseType.UINT64, BaseType.NAT)):
+            header.terminator = JumpTerm(target=body.bb_id)
+
     def _process_one(self, s: StmtIR, current: BasicBlock,
                      loop_ctx: dict | None) -> BasicBlock:
         if current.terminator is not None:
@@ -118,6 +146,7 @@ class CFGBuilder:
             body = self.new_bb()
             exit_bb = self.new_bb()
             current.terminator = JumpTerm(target=header.bb_id)
+            header.stmts.extend(s.cond_requires)
             header.terminator = CondJumpTerm(
                 cond=s.cond, then_bb=body.bb_id, else_bb=exit_bb.bb_id)
             body_ctx = {"header": header, "exit": exit_bb,
@@ -125,6 +154,7 @@ class CFGBuilder:
             body_end = self._process(list(s.body), body, body_ctx)
             if body_end.terminator is None:
                 body_end.terminator = JumpTerm(target=header.bb_id)  # back edge
+            self._constant_loop_header(s.cond, header, body)
             return exit_bb
 
         if isinstance(s, DoWhileStmt):
@@ -139,8 +169,10 @@ class CFGBuilder:
             if body_end.terminator is None:
                 body_end.terminator = JumpTerm(target=check.bb_id)
             cond = s.cond if s.cond is not None else Lit(True, ty=BaseType.BOOL)
+            check.stmts.extend(s.cond_requires)
             check.terminator = CondJumpTerm(
                 cond=cond, then_bb=body.bb_id, else_bb=exit_bb.bb_id)
+            self._constant_loop_header(cond, check, body)
             return exit_bb
 
         if isinstance(s, ForStmt):
@@ -154,6 +186,7 @@ class CFGBuilder:
             exit_bb = self.new_bb()
             current.terminator = JumpTerm(target=header.bb_id)
             cond = s.cond if s.cond is not None else Lit(True, ty=BaseType.BOOL)
+            header.stmts.extend(s.cond_requires)
             header.terminator = CondJumpTerm(
                 cond=cond, then_bb=body.bb_id, else_bb=exit_bb.bb_id)
             body_ctx = {"header": header, "exit": exit_bb,
@@ -164,9 +197,12 @@ class CFGBuilder:
             step_end = self._process(list(s.step), step_bb, loop_ctx)
             if step_end.terminator is None:
                 step_end.terminator = JumpTerm(target=header.bb_id)
+            self._constant_loop_header(cond, header, body)
             return exit_bb
 
         if isinstance(s, RangeForStmt):
+            if s.is_mutable_ref and _contains_return(s.body):
+                raise ValueError("return bypasses mutable range-for writeback")
             # B8 修复：真展开为索引循环
             #   __rangefor_cont_N := <container>
             #   __rangefor_idx_N  := 0
@@ -237,12 +273,6 @@ class CFGBuilder:
                         value=FieldAccess(obj=s.var, field_name=field,
                                           ty=dvar.ty)))
 
-            body_ctx = {"header": header, "exit": exit_bb,
-                        "continue_target": latch}
-            body_end = self._process(list(s.body), body, body_ctx)
-            if body_end.terminator is None:
-                body_end.terminator = JumpTerm(target=latch.bb_id)
-
             # P0-1 修复：is_mutable_ref（auto&）时，latch 必须把 var 回写到
             # cont[idx]，否则 body 中通过 var 的写入丢失（C++ 引用语义）
             # 必须在 idx++ 之前——读 idx 仍是当前迭代值
@@ -250,10 +280,20 @@ class CFGBuilder:
             if s.is_mutable_ref:
                 latch.stmts.append(AssignStmt(
                     target=cont_var,
-                    value=Call(callee="Array.set!",
+                    value=Call(callee="List.set" if isinstance(cont_ty, StdMapType) else "Array.set!",
                                args=[cont_var, idx_var, s.var],
                                ty=cont_ty),
                 ))
+            body_ctx = {"header": header, "exit": exit_bb,
+                        "continue_target": latch}
+            if s.is_mutable_ref:
+                # break bypasses the latch. Store the current element once,
+                # without advancing the index or affecting nested loops.
+                body_ctx["break_store"] = latch.stmts[0]
+            body_end = self._process(list(s.body), body, body_ctx)
+            if body_end.terminator is None:
+                body_end.terminator = JumpTerm(target=latch.bb_id)
+
             # latch: idx ++ then jump header（idx 是 Nat，B1 续修）
             latch.stmts.append(AssignStmt(
                 target=idx_var,
@@ -281,6 +321,8 @@ class CFGBuilder:
                 raise TranslationError(
                     pass_name="ssa_build", func_name="?",
                     reason="break outside loop")
+            if "break_store" in loop_ctx:
+                current.stmts.append(replace(loop_ctx["break_store"]))
             current.terminator = JumpTerm(target=loop_ctx["exit"].bb_id)
             return self.new_bb()  # unreachable
 
@@ -710,10 +752,9 @@ def rename_variables(cfg: CFG, idom: dict[int, int],
                         source_ty=e.source_ty, target_ty=e.target_ty,
                         cast_kind=e.cast_kind)
         if isinstance(e, BinOp):
-            return BinOp(op=e.op, lhs=rename_reads(e.lhs),
-                         rhs=rename_reads(e.rhs), ty=e.ty)
+            return replace(e, lhs=rename_reads(e.lhs), rhs=rename_reads(e.rhs))
         if isinstance(e, UnaryOp):
-            return UnaryOp(op=e.op, operand=rename_reads(e.operand), ty=e.ty)
+            return replace(e, operand=rename_reads(e.operand))
         if isinstance(e, CondExpr):
             return CondExpr(cond=rename_reads(e.cond),
                             then_e=rename_reads(e.then_e),
@@ -730,9 +771,9 @@ def rename_variables(cfg: CFG, idom: dict[int, int],
             new_callee = e.callee
             if isinstance(new_callee, Var):
                 new_callee = rename_reads(new_callee)
-                # 0-arg local var 调用：lambda 已 partial-app 完毕（无 lambda
-                # 参数），调用点等价于直接读 Var 的值；脱去多余 Call 包装。
-                if len(e.args) == 0:
+                # random_device is an abstract seed in Model. A nullary
+                # lambda, in contrast, must retain its application.
+                if not e.args and new_callee.ty == NamedType("Rng"):
                     return new_callee
             return Call(callee=new_callee,
                         args=[rename_reads(a) for a in e.args], ty=e.ty)
@@ -958,14 +999,10 @@ def _rewrite_iter_deref_in_expr(e: ExprIR,
             obj=_rewrite_iter_deref_in_expr(e.obj, origins),
             field_name=e.field_name, ty=e.ty)
     if isinstance(e, BinOp):
-        return BinOp(op=e.op,
-                     lhs=_rewrite_iter_deref_in_expr(e.lhs, origins),
-                     rhs=_rewrite_iter_deref_in_expr(e.rhs, origins),
-                     ty=e.ty)
+        return replace(e, lhs=_rewrite_iter_deref_in_expr(e.lhs, origins),
+                       rhs=_rewrite_iter_deref_in_expr(e.rhs, origins))
     if isinstance(e, UnaryOp):
-        return UnaryOp(op=e.op,
-                       operand=_rewrite_iter_deref_in_expr(e.operand, origins),
-                       ty=e.ty)
+        return replace(e, operand=_rewrite_iter_deref_in_expr(e.operand, origins))
     if isinstance(e, CondExpr):
         return CondExpr(cond=_rewrite_iter_deref_in_expr(e.cond, origins),
                         then_e=_rewrite_iter_deref_in_expr(e.then_e, origins),
@@ -1024,14 +1061,17 @@ def _rewrite_iter_deref_in_stmts(stmts: list[StmtIR],
                 else_body=_rewrite_iter_deref_in_stmts(s.else_body or [], origins)))
         elif isinstance(s, WhileStmt):
             out.append(WhileStmt(
+                cond_requires=_rewrite_iter_deref_in_stmts(s.cond_requires, origins),
                 cond=_rewrite_iter_deref_in_expr(s.cond, origins),
                 body=_rewrite_iter_deref_in_stmts(s.body, origins)))
         elif isinstance(s, DoWhileStmt):
             out.append(DoWhileStmt(
+                cond_requires=_rewrite_iter_deref_in_stmts(s.cond_requires, origins),
                 cond=_rewrite_iter_deref_in_expr(s.cond, origins),
                 body=_rewrite_iter_deref_in_stmts(s.body, origins)))
         elif isinstance(s, ForStmt):
             out.append(ForStmt(
+                cond_requires=_rewrite_iter_deref_in_stmts(s.cond_requires, origins),
                 init=_rewrite_iter_deref_in_stmts(s.init, origins),
                 cond=_rewrite_iter_deref_in_expr(s.cond, origins),
                 step=_rewrite_iter_deref_in_stmts(s.step, origins),
@@ -1120,10 +1160,8 @@ def _rewrite_seq_iter_in_expr(e: ExprIR,
             inner = e.args[0]
             if isinstance(inner, Var) and inner.name in seq_origins:
                 _, idx_name = seq_origins[inner.name]
-                return BinOp(op="+",
-                             lhs=Var(name=idx_name, ty=BaseType.INT64),
-                             rhs=Lit(value=1, ty=BaseType.INT64),
-                             ty=BaseType.INT64)
+                return Call(callee="__iterator_succ",
+                            args=[Var(name=idx_name, ty=BaseType.INT64)], ty=BaseType.INT64)
         # CF-2 补：`__ctor__Iterator.fromList(<X>.toList(c))` 是 begin 位置的字面值
         # → 整数 0（用于 Array.erase 单实参场景如 `r.data().erase(r.data().begin())`）
         # callee 可能带模板参数标注（如 `__ctor__Iterator.fromList {a0}`），用 startswith
@@ -1171,14 +1209,10 @@ def _rewrite_seq_iter_in_expr(e: ExprIR,
                         return BinOp(op=">=",
                                      lhs=Var(name=idx_name, ty=BaseType.INT64),
                                      rhs=size_call, ty=BaseType.BOOL)
-        return BinOp(op=e.op,
-                     lhs=_rewrite_seq_iter_in_expr(e.lhs, seq_origins),
-                     rhs=_rewrite_seq_iter_in_expr(e.rhs, seq_origins),
-                     ty=e.ty)
+        return replace(e, lhs=_rewrite_seq_iter_in_expr(e.lhs, seq_origins),
+                       rhs=_rewrite_seq_iter_in_expr(e.rhs, seq_origins))
     if isinstance(e, UnaryOp):
-        return UnaryOp(op=e.op,
-                       operand=_rewrite_seq_iter_in_expr(e.operand, seq_origins),
-                       ty=e.ty)
+        return replace(e, operand=_rewrite_seq_iter_in_expr(e.operand, seq_origins))
     if isinstance(e, CondExpr):
         return CondExpr(cond=_rewrite_seq_iter_in_expr(e.cond, seq_origins),
                         then_e=_rewrite_seq_iter_in_expr(e.then_e, seq_origins),
@@ -1281,14 +1315,17 @@ def _rewrite_seq_iter_in_stmts(stmts: list[StmtIR],
                 else_body=_rewrite_seq_iter_in_stmts(s.else_body or [], seq_origins)))
         elif isinstance(s, WhileStmt):
             out.append(WhileStmt(
+                cond_requires=_rewrite_seq_iter_in_stmts(s.cond_requires, seq_origins),
                 cond=_rewrite_seq_iter_in_expr(s.cond, seq_origins),
                 body=_rewrite_seq_iter_in_stmts(s.body, seq_origins)))
         elif isinstance(s, DoWhileStmt):
             out.append(DoWhileStmt(
+                cond_requires=_rewrite_seq_iter_in_stmts(s.cond_requires, seq_origins),
                 cond=_rewrite_seq_iter_in_expr(s.cond, seq_origins),
                 body=_rewrite_seq_iter_in_stmts(s.body, seq_origins)))
         elif isinstance(s, ForStmt):
             out.append(ForStmt(
+                cond_requires=_rewrite_seq_iter_in_stmts(s.cond_requires, seq_origins),
                 init=_rewrite_seq_iter_in_stmts(s.init, seq_origins),
                 cond=_rewrite_seq_iter_in_expr(s.cond, seq_origins),
                 step=_rewrite_seq_iter_in_stmts(s.step, seq_origins),
@@ -1337,6 +1374,9 @@ def ssa_build_pass(func: HIRFunc) -> MIRFunc:
         params=list(func.params),
         ret_ty=func.ret_ty,
         requires=list(func.requires),
+        inline_checks=func.inline_checks,
+        arithmetic_sites=func.arithmetic_sites,
+        checked_sites=func.checked_sites,
         cfg=cfg,
         aux_defs=aux_defs,
     )

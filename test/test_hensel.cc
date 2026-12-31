@@ -1,5 +1,7 @@
 #include <clpoly/clpoly.hh>
 #include "clpoly_test.hh"
+#include <limits>
+#include <random>
 
 using namespace clpoly;
 
@@ -56,8 +58,135 @@ upolynomial_<ZZ> product_mod(const std::vector<upolynomial_<ZZ>>& factors, const
 }
 
 int main() {
+    CLPOLY_TEST("Signed degree bounds before dense allocation and Hensel products");
+    {
+        constexpr int64_t M = std::numeric_limits<int64_t>::max();
+        auto overflow = [](auto operation) {
+            try { operation(); }
+            catch (const std::overflow_error&) { return true; }
+            return false;
+        };
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            (void)__squarefree_Zp(make_upoly_zp({{M, 1}, {1, 1}}, 7));
+        }), true);
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            (void)__hensel_tree_build({make_upoly_zp({{1, 1}, {0, 2}}, 5),
+                make_upoly_zp({{M, 1}}, 5), make_upoly_zp({{1, 1}, {0, 1}}, 5)}, 5);
+        }), true);
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            __hensel_node node{};
+            node.g = make_upoly_zz({{1, 1}});
+            node.h = make_upoly_zz({{1, 1}, {0, 1}});
+            node.s = make_upoly_zz({{M, 1}, {M - 1, 1}, {0, -1}});
+            node.t = make_upoly_zz({{M, -1}, {0, 1}});
+            __hensel_step(node, make_upoly_zz({{2, 1}, {1, 1}}), ZZ(5));
+        }), true);
+        CLPOLY_ASSERT_EQ(overflow([&] {
+            (void)dense_upoly_zp(make_upoly_zp({{-1, 1}}, 7), 7);
+        }), true);
+        CLPOLY_ASSERT_EQ((umonomial(M - 1) * umonomial(1)).deg(), M);
+        CLPOLY_ASSERT_EQ(overflow([] { (void)(umonomial(INT64_MIN) * umonomial(-1)); }), true);
+    }
+    CLPOLY_TEST("EDF random polynomial degree and engine state");
+    {
+        std::mt19937 rng(42);
+        auto expected = rng;
+        for (int64_t degree : {std::numeric_limits<int64_t>::min(), int64_t(-1), int64_t(0)}) {
+            auto sample = __upoly_random(degree, 7, rng);
+            CLPOLY_ASSERT_EQ(sample.empty(), true);
+            CLPOLY_ASSERT_EQ(rng == expected, true);
+        }
+        std::uniform_int_distribution<uint64_t> dist(0, 6);
+        const uint64_t coefficient = dist(expected);
+        auto sample = __upoly_random(1, 7, rng);
+        CLPOLY_ASSERT_EQ(rng == expected, true);
+        CLPOLY_ASSERT_EQ(sample.size(), size_t(coefficient != 0));
+        if (!sample.empty()) {
+            CLPOLY_ASSERT_EQ(sample.front().first.deg(), 0);
+            CLPOLY_ASSERT_EQ(sample.front().second.number(), coefficient);
+        }
+    }
+
+    CLPOLY_TEST("Hensel and van Hoeij signed index limits");
+    {
+        static_assert(__hensel_midpoint(INT_MAX - 2, INT_MAX) == INT_MAX - 1);
+        static_assert(__hensel_midpoint(INT_MAX - 5, INT_MAX) == INT_MAX - 3);
+        static_assert(__hensel_midpoint(0, INT_MAX) == INT_MAX / 2);
+        CLPOLY_ASSERT_EQ(__hensel_factor_count_fits(INT_MAX), true);
+        CLPOLY_ASSERT_EQ(__hensel_factor_count_fits(size_t(INT_MAX) + 1), false);
+        CLPOLY_ASSERT_EQ(__vanhoeij_clamp_precision(double(INT_MAX)), INT_MAX);
+        CLPOLY_ASSERT_EQ(__vanhoeij_clamp_precision(double(INT_MAX) + 1), INT_MAX);
+        CLPOLY_ASSERT_EQ(__vanhoeij_next_precision(INT_MAX / 2, 1), INT_MAX - 1);
+        CLPOLY_ASSERT_EQ(__vanhoeij_next_precision(INT_MAX / 2 + 1, 1), INT_MAX);
+        auto agrees = [](int p, int full) {
+            const int64_t twice = int64_t(p) * 2;
+            const bool fails = p == INT_MAX || twice < INT_MIN;
+            try {
+                const int got = __vanhoeij_next_precision(p, full);
+                return !fails && got == std::min<int64_t>(INT_MAX,
+                    std::max<int64_t>(full, std::max<int64_t>(1, twice)));
+            } catch (const std::overflow_error&) {
+                return fails;
+            }
+        };
+        for (int p : {INT_MIN, INT_MIN / 2 - 1, INT_MIN / 2, INT_MIN / 2 + 1,
+                      -1, 0, 1, INT_MAX / 2, INT_MAX / 2 + 1, INT_MAX - 1, INT_MAX})
+            CLPOLY_ASSERT(agrees(p, 7));
+        std::mt19937 rng(20261222);
+        std::uniform_int_distribution<int> sample(INT_MIN, INT_MAX);
+        bool ok = true;
+        for (int i = 0; i < 2048; ++i) {
+            const int p = sample(rng);
+            ok = ok && agrees(p, sample(rng));
+
+            std::uniform_int_distribution<int> index(0, INT_MAX);
+            const int a = index(rng), b = index(rng);
+            const int64_t midpoint = (int64_t(a) + b) / 2;
+            ok = ok && __hensel_midpoint(std::min(a, b), std::max(a, b)) == midpoint;
+
+            const int64_t raw = int64_t(sample(rng)) * 2;
+            const int64_t clamped = std::max<int64_t>(1, std::min<int64_t>(INT_MAX, raw));
+            ok = ok && __vanhoeij_clamp_precision(double(raw) + 0.75) == clamped;
+
+            // Reference by repeated division, independent of the ZZ power loop.
+            const int64_t base = 2 + rng() % 1023;
+            const int64_t target = int64_t(index(rng)) * index(rng);
+            int64_t exponent = 0;
+            for (int64_t t = target; t > 0; t /= base) ++exponent;
+            ok = ok && __vanhoeij_full_precision(base, ZZ(target)) == exponent;
+        }
+        CLPOLY_ASSERT(ok);
+    }
+
 
     // ========================================
+    // The least exponent k satisfying p^k > target jumps at each power.
+    CLPOLY_TEST("van Hoeij full precision boundaries");
+    {
+        bool exact = true;
+        for (uint64_t p : {2ULL, 3ULL, 5ULL, 257ULL}) {
+            ZZ power(1);
+            for (int k = 0; k <= 32; ++k) {
+                exact &= __vanhoeij_full_precision(p, power - ZZ(1)) == k;
+                exact &= __vanhoeij_full_precision(p, power) == k + 1;
+                power *= ZZ(p);
+            }
+        }
+        CLPOLY_ASSERT(exact);
+        // The independent reference divides the target instead of raising p.
+        std::mt19937_64 random(20261222);
+        bool agrees = true;
+        for (int i = 0; i < 1024; ++i) {
+            uint64_t p = 2 + random() % 255;
+            const uint64_t target = random();
+            int expected = 0;
+            for (uint64_t n = target; n != 0; n /= p)
+                ++expected;
+            agrees &= __vanhoeij_full_precision(p, ZZ(target)) == expected;
+        }
+        CLPOLY_ASSERT(agrees);
+    }
+
     // §4.2 对称模测试
     // ========================================
 
@@ -265,6 +394,18 @@ int main() {
         auto f2 = make_upoly_zp({{1, 1}, {0, 2}}, p);
         std::vector<upolynomial_<Zp>> factors = {f1, f2};
 
+        // Explicit precision uses the signed counter to set p^k - 1.
+        // Quadratic lifting reaches the next power-of-two exponent.
+        ZZ requested(1);
+        bool precise = true;
+        for (int k = 1; k <= 17; ++k) {
+            requested *= ZZ(p);
+            ZZ expected(p);
+            while (expected < requested)
+                expected *= expected;
+            precise &= __hensel_lift(f, factors, p, k).second == expected;
+        }
+        CLPOLY_ASSERT(precise);
         auto [lifted, modulus] = __hensel_lift(f, factors, p);
         CLPOLY_ASSERT_EQ(lifted.size(), (size_t)2);
 

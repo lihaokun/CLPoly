@@ -55,144 +55,98 @@ private theorem canonicalPushDescending (p degree : Nat)
       subst term
       exact hnonzero
 
-private theorem randomLoopCanonical {State : Type}
+private theorem randomLoopSpec {State : Type}
     (engine : Generated.StrictEDF.RandomEngine State)
-    (remaining degree : Nat)
-    (result : SparsePolyZp) (p : UInt64) (rng : State)
-    (hp : 0 < p)
-    (hposition : remaining = 0 ∨ degree + 1 = remaining)
+    (index : Int64) (result : SparsePolyZp) (p : UInt64) (rng : State)
+    (upper : Nat) (hp : 0 < p)
+    (hcursor : 0 ≤ index → index.toNatClampNeg < upper)
     (hcanonical : SparsePolyZp.Canonical p.toNat result)
-    (hdegrees : ∀ term ∈ result.toList, degree < term.1.deg) :
-    SparsePolyZp.Canonical p.toNat
-      (Generated.StrictEDF._loop___upoly_random_0_raw_ir engine
-        remaining degree result p rng).1 := by
-  induction remaining generalizing degree result rng with
-  | zero =>
-      simpa [Generated.StrictEDF._loop___upoly_random_0_raw_ir] using hcanonical
-  | succ remaining ih =>
-      have hdegree : degree = remaining := by omega
-      subst degree
-      rw [Generated.StrictEDF._loop___upoly_random_0_raw_ir]
-      simp only [Nat.succ_ne_zero, ↓reduceDIte]
-      by_cases hzero : (engine.nextAdvance rng p).1 = 0
-      · have hb : ((engine.nextAdvance rng p).1 != 0) = false :=
-          bne_eq_false_iff_eq.mpr hzero
-        simp only [hb, Bool.false_eq_true, ↓reduceIte,
-          Nat.succ_sub_one]
-        apply ih (degree := remaining - 1) (result := result)
-          (rng := (engine.nextAdvance rng p).2)
+    (hdegrees : 0 ≤ index → ∀ term ∈ result.toList, index.toNatClampNeg < term.1.deg)
+    (hbound : ∀ term ∈ result.toList, term.1.deg < upper) :
+    let output := (Generated.StrictEDF._loop___upoly_random_0_ir
+      engine rng index result p p).2.1
+    SparsePolyZp.Canonical p.toNat output ∧
+      (∀ term ∈ output.toList, term.1.deg < upper) := by
+  dsimp only
+  rw [Generated.StrictEDF._loop___upoly_random_0_ir]
+  by_cases hi : 0 ≤ index
+  · simp only [hi, ↓reduceDIte]
+    have hold (hnext : 0 ≤ index - (1 : Int64)) :
+        (index - (1 : Int64)).toNatClampNeg < index.toNatClampNeg := by
+      have hnextInt : 0 ≤ (index - (1 : Int64)).toInt := by
+        simpa [Int64.le_iff_toInt_le] using hnext
+      rw [Int64.toNatClampNeg, Int64.toNatClampNeg, CheckedInt.decrement64_exact index hi]
+      rw [CheckedInt.decrement64_exact index hi] at hnextInt
+      omega
+    have hnextBound (hnext : 0 ≤ index - (1 : Int64)) :
+        (index - (1 : Int64)).toNatClampNeg < upper :=
+      lt_trans (hold hnext) (hcursor hi)
+    let draw := engine.nextAdvance rng p
+    by_cases hnz : (draw.1 != 0) = true
+    · have hzero : draw.1 ≠ 0 := by simpa using hnz
+      let coefficient := Zp.ofInt draw.1.toInt p
+      have hvalue : coefficient.val.toNat = draw.1.toNat := by
+        unfold coefficient
+        simp only [Zp.ofInt, UInt64.toInt]
+        rw [Int.emod_eq_of_lt]
+        · change draw.1.toNat.toUInt64.toNat = draw.1.toNat
+          simp
         · omega
-        · exact hcanonical
-        · intro term hterm
-          exact lt_of_le_of_lt (Nat.sub_le _ _) (hdegrees term hterm)
-      · let coefficient := Zp.ofInt (engine.nextAdvance rng p).1.toInt p
-        have hcoefficientReduced : Zp.Reduced p.toNat coefficient :=
-          zpOfRandomReduced p (engine.nextAdvance rng p).1
-            (engine.nextLt rng p hp)
-        have hcoefficientNonzero : coefficient.val ≠ 0 := by
-          intro h
-          have hvalue : coefficient.val.toNat =
-              (engine.nextAdvance rng p).1.toNat := by
-            unfold coefficient
-            simp only [Zp.ofInt, UInt64.toInt]
-            rw [Int.emod_eq_of_lt]
-            · change (engine.nextAdvance rng p).1.toNat.toUInt64.toNat =
-                (engine.nextAdvance rng p).1.toNat
-              simp
-            · omega
-            · exact_mod_cast engine.nextLt rng p hp
-          have : (engine.nextAdvance rng p).1.toNat = 0 := by
-            rw [← hvalue, h]
-            rfl
-          exact hzero (UInt64.toNat_inj.mp this)
-        have hnextCanonical : SparsePolyZp.Canonical p.toNat
-            (result.push (UMonomial.mk remaining, coefficient)) :=
-          canonicalPushDescending p.toNat remaining result coefficient
-            hcanonical hdegrees hcoefficientReduced hcoefficientNonzero
-        have hb : ((engine.nextAdvance rng p).1 != 0) = true :=
-          Bool.eq_true_of_not_eq_false (fun hb =>
-            hzero (bne_eq_false_iff_eq.mp hb))
-        simp only [hb, ↓reduceIte, Nat.succ_sub_one]
-        change SparsePolyZp.Canonical p.toNat
-          (Generated.StrictEDF._loop___upoly_random_0_raw_ir engine remaining
-            (remaining - 1)
-            (result.push (UMonomial.mk remaining, coefficient)) p
-            (engine.nextAdvance rng p).2).1
-        by_cases hremaining : remaining = 0
-        · subst remaining
-          simpa [Generated.StrictEDF._loop___upoly_random_0_raw_ir] using
-            hnextCanonical
-        apply ih (degree := remaining - 1)
-          (result := result.push (UMonomial.mk remaining, coefficient))
-          (rng := (engine.nextAdvance rng p).2)
-        · omega
-        · exact hnextCanonical
-        · intro term hterm
-          rw [Array.toList_push] at hterm
-          rcases List.mem_append.mp hterm with hterm | hterm
-          · exact lt_of_le_of_lt (Nat.sub_le _ _) (hdegrees term hterm)
-          · simp only [List.mem_singleton] at hterm
-            subst term
-            simp
-            exact Nat.pos_of_ne_zero hremaining
+        · exact_mod_cast engine.nextLt rng p hp
+      have hnonzero : coefficient.val ≠ 0 := by
+        intro h
+        rw [h] at hvalue
+        exact hzero (UInt64.toNat_inj.mp hvalue.symm)
+      have hpush := canonicalPushDescending p.toNat index.toNatClampNeg result coefficient
+        hcanonical (hdegrees hi) (zpOfRandomReduced p draw.1 (engine.nextLt rng p hp)) hnonzero
+      change SparsePolyZp.Canonical p.toNat _ ∧ _
+      simp only [show ((engine.nextAdvance rng p).1 != 0) = true from hnz, ↓reduceIte]
+      apply randomLoopSpec engine (index - 1) _ p draw.2 upper hp hnextBound hpush
+      · intro hnext term hterm
+        rw [Array.toList_push, List.mem_append] at hterm
+        rcases hterm with hterm | hterm
+        · exact lt_trans (hold hnext) (hdegrees hi term hterm)
+        · simp only [List.mem_singleton] at hterm
+          subst term
+          exact hold hnext
+      · intro term hterm
+        rw [Array.toList_push, List.mem_append] at hterm
+        rcases hterm with hterm | hterm
+        · exact hbound term hterm
+        · simp only [List.mem_singleton] at hterm
+          subst term
+          exact hcursor hi
+    · have hb : ((engine.nextAdvance rng p).1 != 0) = false :=
+        Bool.eq_false_of_not_eq_true hnz
+      simp only [hb, Bool.false_eq_true, ↓reduceIte]
+      exact randomLoopSpec engine (index - 1) result p draw.2 upper hp hnextBound
+        hcanonical (fun hnext term hterm => lt_trans (hold hnext) (hdegrees hi term hterm)) hbound
+  · simpa only [hi, ↓reduceDIte] using And.intro hcanonical hbound
+termination_by (index.toInt + 1).toNat
+decreasing_by all_goals exact int64_sub_one_measure_lt _ hi
 
-private theorem randomLoopDegreeBound {State : Type}
-    (engine : Generated.StrictEDF.RandomEngine State)
-    (upper remaining degree : Nat)
-    (result : SparsePolyZp) (p : UInt64) (rng : State)
-    (hposition : remaining = 0 ∨ degree + 1 = remaining)
-    (hcursor : remaining = 0 ∨ degree < upper)
-    (hresult : ∀ term ∈ result.toList, term.1.deg < upper) :
-    ∀ term ∈
-      (Generated.StrictEDF._loop___upoly_random_0_raw_ir engine
-        remaining degree result p rng).1.toList,
-      term.1.deg < upper := by
-  induction remaining generalizing degree result rng with
-  | zero =>
-      simpa [Generated.StrictEDF._loop___upoly_random_0_raw_ir] using hresult
-  | succ remaining ih =>
-      have hdegree : degree = remaining := by omega
-      have hdegreeUpper : degree < upper := by omega
-      subst degree
-      rw [Generated.StrictEDF._loop___upoly_random_0_raw_ir]
-      simp only [Nat.succ_ne_zero, ↓reduceDIte,
-        Nat.succ_sub_one]
-      by_cases hnonzero : ((engine.nextAdvance rng p).1 != 0) = true
-      · simp only [hnonzero, ↓reduceIte]
-        apply ih (degree := remaining - 1)
-          (result := result.push (UMonomial.mk remaining,
-            Zp.ofInt (engine.nextAdvance rng p).1.toInt p))
-          (rng := (engine.nextAdvance rng p).2)
-        · omega
-        · omega
-        · intro term hterm
-          rw [Array.toList_push] at hterm
-          rcases List.mem_append.mp hterm with hterm | hterm
-          · exact hresult term hterm
-          · simp only [List.mem_singleton] at hterm
-            subst term
-            exact hdegreeUpper
-      · have hzero : ((engine.nextAdvance rng p).1 != 0) = false :=
-          Bool.eq_false_of_not_eq_true hnonzero
-        simp only [hzero, Bool.false_eq_true, ↓reduceIte]
-        apply ih (degree := remaining - 1) (result := result)
-          (rng := (engine.nextAdvance rng p).2)
-        · omega
-        · omega
-        · exact hresult
+/-- Nonpositive degree skips both subtraction and sampling, including at Int64.minValue. -/
+theorem __upoly_random_raw_ir_nonpositive
+    {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
+    (maxDegree : Int64) (p : UInt64) (rng : State) (hp : 0 < p)
+    (hstop : maxDegree ≤ 0) :
+    Generated.StrictEDF.__upoly_random_raw_ir engine maxDegree p rng = .ok (#[], rng) := by
+  simp only [Generated.StrictEDF.__upoly_random_raw_ir, hp, hstop, ↓reduceIte, ↓reduceDIte]
+  rfl
 
-/-- The exact generated random-polynomial entry is total.  Its output and
+/-- The generated entry succeeds for a positive modulus. Its output and
 advanced RNG state are the values computed by the well-founded source loop. -/
 theorem __upoly_random_raw_ir_terminates
     {State : Type} (engine : Generated.StrictEDF.RandomEngine State)
-    (maxDegree : Int64) (p : UInt64) (rng : State) :
+    (maxDegree : Int64) (p : UInt64) (rng : State) (hp : 0 < p) :
     ∃ output rngNext,
       Generated.StrictEDF.__upoly_random_raw_ir engine maxDegree p rng =
         .ok (output, rngNext) := by
   unfold Generated.StrictEDF.__upoly_random_raw_ir
+  simp only [hp, ↓reduceIte]
   split
-  · exact ⟨_, _, rfl⟩
   · exact ⟨#[], rng, rfl⟩
+  · exact ⟨_, _, rfl⟩
 
 /-- The generated random entry returns a canonical sparse polynomial.  This
 is proved from its actual coefficient draws and descending push order; no
@@ -207,23 +161,24 @@ theorem __upoly_random_raw_ir_canonical
       (∀ term ∈ output.toList,
         term.1.deg < maxDegree.toNatClampNeg) := by
   unfold Generated.StrictEDF.__upoly_random_raw_ir
+  simp only [hp, ↓reduceIte]
   split
-  · let count := maxDegree.toNatClampNeg
-    let run := Generated.StrictEDF._loop___upoly_random_0_raw_ir engine
-      count (count - 1) #[] p rng
-    refine ⟨run.1, run.2, rfl, ?_, ?_⟩
-    · apply randomLoopCanonical engine count (count - 1) #[] p rng hp
-      · omega
-      · simp [SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr,
-          SparsePolyZp.AllReduced]
-      · simp
-    · apply randomLoopDegreeBound engine count count (count - 1) #[] p rng
-      · omega
-      · omega
-      · simp
   · refine ⟨#[], rng, rfl, ?_, ?_⟩
     · simp [SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr,
         SparsePolyZp.AllReduced]
+    · simp
+  · rename_i hstop
+    refine ⟨_, _, rfl, ?_⟩
+    have hposInt : 0 < maxDegree.toInt := by
+      rw [Int64.le_iff_toInt_le] at hstop
+      simpa using Int.lt_of_not_ge hstop
+    have hnonneg : 0 ≤ maxDegree := Int64.le_iff_toInt_le.mpr (by simpa using le_of_lt hposInt)
+    apply randomLoopSpec engine (maxDegree - 1) #[] p rng maxDegree.toNatClampNeg hp
+    · intro hnext
+      rw [Int64.toNatClampNeg, Int64.toNatClampNeg, CheckedInt.decrement64_exact maxDegree hnonneg]
+      omega
+    · simp [SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr, SparsePolyZp.AllReduced]
+    · simp
     · simp
 
 end Refinement.StrictEDF

@@ -66,11 +66,17 @@ theorem concreteRetry_hensel_success
       f selection.factors target := by
     refine
       { sourceLeading := ⟨f[0], Array.getElem?_eq_getElem hnonempty⟩
+        degreeFits := by
+          intro leading hl
+          rw [Array.getElem?_eq_getElem hnonempty] at hl
+          rw [← Option.some.inj hl]
+          exact hheadDegree
         exponent := hexponent
         targetNonnegative := ?_
         adjustedCanonical := ?_
         adjustedNonempty := ?_
         factorsMonic := ?_
+        adjustedFits := ?_
         adjustedPairwise := ?_
         liftReady := hruntime.liftReady
         normalizeReady := hruntime.normalizeReady }
@@ -86,6 +92,11 @@ theorem concreteRetry_hensel_success
       change (CLPoly.Math.SparsePolyZp.toPoly this._p.toNat selection.factors[index]).Monic
       rw [hprime]
       exact StrictFactorZZ.selectionFactors_monic hselection index hi
+    · intro adjusted hadjust
+      rw [hprime]
+      apply StrictFactorZZ.selectionAdjustedFactors_fit hphysical hleadingSemantic hselection
+        (by omega)
+      simpa only [hprime] using hadjust
     · intro adjusted hadjust
       have hadjust' : StrictHensel.HenselAdjustFirstFactorCorrect f selection.factors selection.prime adjusted := by
         simpa only [hprime] using hadjust
@@ -142,11 +153,17 @@ theorem concreteRetry_hensel_complete
       f selection.factors target := by
     refine
       { sourceLeading := ⟨f[0], Array.getElem?_eq_getElem hnonempty⟩
+        degreeFits := by
+          intro leading hl
+          rw [Array.getElem?_eq_getElem hnonempty] at hl
+          rw [← Option.some.inj hl]
+          exact hheadDegree
         exponent := Or.inr hpositive
         targetNonnegative := ?_
         adjustedCanonical := ?_
         adjustedNonempty := ?_
         factorsMonic := ?_
+        adjustedFits := ?_
         adjustedPairwise := ?_
         liftReady := hruntime.liftReady
         normalizeReady := hruntime.normalizeReady }
@@ -162,6 +179,11 @@ theorem concreteRetry_hensel_complete
       change (CLPoly.Math.SparsePolyZp.toPoly this._p.toNat selection.factors[index]).Monic
       rw [hprime]
       exact StrictFactorZZ.selectionFactors_monic hselection index hi
+    · intro adjusted hadjust
+      rw [hprime]
+      apply StrictFactorZZ.selectionAdjustedFactors_fit hphysical hleadingSemantic hselection
+        (by omega)
+      simpa only [hprime] using hadjust
     · intro adjusted hadjust
       have hadjust' : StrictHensel.HenselAdjustFirstFactorCorrect f selection.factors selection.prime adjusted := by
         simpa only [hprime] using hadjust

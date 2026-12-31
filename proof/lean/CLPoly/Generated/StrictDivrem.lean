@@ -38,7 +38,7 @@ def addMulLoop (heap : RawHeap) (B : RawPtr UInt64) (W3 : RawPtr Word3)
 termination_by d + 1 - j
 decreasing_by omega
 
-def quotientLoop (this : DenseUPolyZp) (Q : RawPtr UInt64)
+def quotientLoop (this : DenseUPolyZp) (hp : this._p ≠ 0) (Q : RawPtr UInt64)
     (B : RawPtr UInt64) (W3 : RawPtr Word3) (d : Nat) (invLc : UInt64) :
     (heap : RawHeap) → (ii : Nat) → RawExec RawHeap
   | heap, 0 => .ok heap
@@ -49,16 +49,16 @@ def quotientLoop (this : DenseUPolyZp) (Q : RawPtr UInt64)
     | .ok accum =>
       let r := dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let qi := dense_upoly_zp_nmod_mul_ir this r invLc
+      let qi := dense_upoly_zp_nmod_mul_ir this r invLc hp
       match heap.writeU64 Q i qi with
       | .error fault => .error fault
       | .ok heap' =>
         if qi != 0 then
           match addMulLoop heap' B W3 i d 0 (this._p - qi) with
           | .error fault => .error fault
-          | .ok heap'' => quotientLoop this Q B W3 d invLc heap'' ii
+          | .ok heap'' => quotientLoop this hp Q B W3 d invLc heap'' ii
         else
-          quotientLoop this Q B W3 d invLc heap' ii
+          quotientLoop this hp Q B W3 d invLc heap' ii
 
 def remainderLoop (this : DenseUPolyZp) (R : RawPtr UInt64)
     (W3 : RawPtr Word3) (d i : Nat) (heap : RawHeap) : RawExec RawHeap :=
@@ -92,22 +92,24 @@ def dense_upoly_zp__poly_divrem_ir (this : DenseUPolyZp)
       match heap.readU64 B d with
       | .error fault => .error fault
       | .ok lead =>
-        let invLc := dense_upoly_zp_nmod_inv_ir this lead
-        match initW3Loop heap A W3 lenA 0 with
-        | .error fault => .error fault
-        | .ok heap1 =>
-          match quotientLoop this Q B W3 d invLc heap1 qLen with
+        if valid : this._p ≠ 0 ∧ lead ≠ 0 then
+          let invLc := dense_upoly_zp_nmod_inv_ir this lead valid.1 valid.2
+          match initW3Loop heap A W3 lenA 0 with
           | .error fault => .error fault
-          | .ok heap2 =>
-            match remainderLoop this R W3 d 0 heap2 with
+          | .ok heap1 =>
+            match quotientLoop this valid.1 Q B W3 d invLc heap1 qLen with
             | .error fault => .error fault
-            | .ok heap3 =>
-              match heap3.normaliseU64 Q qLen with
+            | .ok heap2 =>
+              match remainderLoop this R W3 d 0 heap2 with
               | .error fault => .error fault
-              | .ok lenQ =>
-                match heap3.normaliseU64 R d with
+              | .ok heap3 =>
+                match heap3.normaliseU64 Q qLen with
                 | .error fault => .error fault
-                | .ok lenR => .ok (heap3, lenQ, lenR)
+                | .ok lenQ =>
+                  match heap3.normaliseU64 R d with
+                  | .error fault => .error fault
+                  | .ok lenR => .ok (heap3, lenQ, lenR)
+        else .error .assertionFailure
 
 /-- Any successful raw normalization returns a prefix no longer than the
 declared input.  This is a control-flow fact and needs no heap validity
@@ -165,13 +167,16 @@ theorem polyDivrem_remainder_lt (this : DenseUPolyZp)
         | error fault => simp [hlead] at hrun
         | ok lead =>
           simp only [hlead] at hrun
+          by_cases valid : this._p ≠ 0 ∧ lead ≠ 0
+          case neg => rw [dif_neg valid] at hrun; contradiction
+          rw [dif_pos valid] at hrun
           generalize hinit : initW3Loop heap A W3 lenA 0 = initResult at hrun
           cases initResult with
           | error fault => simp [hinit] at hrun
           | ok heap1 =>
             simp only [hinit] at hrun
-            generalize hquot : quotientLoop this Q B W3 d
-              (dense_upoly_zp_nmod_inv_ir this lead) heap1 (lenA - d) =
+            generalize hquot : quotientLoop this valid.1 Q B W3 d
+              (dense_upoly_zp_nmod_inv_ir this lead valid.1 valid.2) heap1 (lenA - d) =
                 quotResult at hrun
             cases quotResult with
             | error fault => simp [hquot] at hrun

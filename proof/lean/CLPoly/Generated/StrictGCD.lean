@@ -6,26 +6,37 @@ set_option maxErrors 2000
 
 namespace Generated.StrictGCD
 
-def dense_upoly_zp___preinvert_limb_ir (pn : UInt64) : UInt64 :=
-  -- assert side effect represented by RequireStmt
-  let num_1 : UInt128 := (((uint128_of_uint64 (~~~ pn)) <<< (64 : UInt128)) ||| (uint128_of_uint64 (~~~ (0 : UInt64))))
-  -- require (h_nonzero): ((uint128_of_uint64 pn) != (0 : UInt128))
-  (uint128_lo (num_1 / (uint128_of_uint64 pn)))
+theorem widened_ne_zero (p : UInt64) (hp : p ≠ 0) : uint128_of_uint64 p ≠ 0 := by
+  intro h
+  have he := congrArg BitVec.toNat h
+  have bound := p.toNat_lt
+  simp only [uint128_of_uint64, BitVec.toNat_ofNat, BitVec.toNat_zero,
+    Nat.mod_eq_of_lt (show p.toNat < 2 ^ 128 by omega)] at he
+  exact hp (UInt64.toNat_inj.mp he)
 
-def _loop_inv_prime_0_ir (s2_2 : UInt64) (s1_2 : UInt64) (c_3 : UInt64) (b_2 : UInt64) (a_2 : UInt64) (_p : UInt64) : (Int64 × UInt64) :=
+def dense_upoly_zp___preinvert_limb_ir (pn : UInt64)
+    (high : 2 ^ 63 ≤ pn.toNat) : UInt64 :=
+  let num_1 : UInt128 := (((uint128_of_uint64 (~~~ pn)) <<< (64 : UInt128)) ||| (uint128_of_uint64 (~~~ (0 : UInt64))))
+  have hn : pn ≠ 0 := by
+    intro hz
+    subst pn
+    exact absurd high (by decide)
+  (uint128_lo (num_1 / (⟨uint128_of_uint64 pn, widened_ne_zero pn hn⟩ :
+    {w : UInt128 // w ≠ 0}).val))
+
+def _loop_inv_prime_0_ir (s2_2 : UInt64) (s1_2 : UInt64) (c_3 : UInt64) (b_2 : UInt64) (a_2 : UInt64) (_p : UInt64)
+    (hp : _p ≠ 0) (hb : b_2 ≠ 0) : (Int64 × UInt64) :=
   if h_c_nonzero : (c_3 != 0) then
-    -- require (h_nonzero): (b_2 != (0 : UInt64))
-    let q_1 : UInt64 := (a_2 / b_2)
-    -- require (h_nonzero): ((uint128_of_uint64 _p) != (0 : UInt128))
-    let sq_mod_1 : UInt64 := (uint128_lo (((uint128_of_uint64 s2_2) * (uint128_of_uint64 q_1)) % (uint128_of_uint64 _p)))
+    let q_1 : UInt64 := (a_2 / (⟨b_2, hb⟩ : {w : UInt64 // w ≠ 0}).val)
+    let sq_mod_1 : UInt64 := (uint128_lo (((uint128_of_uint64 s2_2) * (uint128_of_uint64 q_1)) % (⟨uint128_of_uint64 _p, widened_ne_zero _p hp⟩ : {w : UInt128 // w ≠ 0}).val))
     let s3_2 : UInt64 := (if (s1_2 >= sq_mod_1) then (s1_2 - sq_mod_1) else ((_p - sq_mod_1) + s1_2))
     let a_3 : UInt64 := b_2
     let b_3 : UInt64 := c_3
     let s1_3 : UInt64 := s2_2
     let s2_3 : UInt64 := s3_2
-    -- require (h_nonzero): (b_3 != (0 : UInt64))
-    let c_4 : UInt64 := (a_3 % b_3)
-    _loop_inv_prime_0_ir s2_3 s1_3 c_4 b_3 a_3 _p
+    have hc : b_3 ≠ 0 := by simpa [b_3] using h_c_nonzero
+    let c_4 : UInt64 := (a_3 % (⟨b_3, hc⟩ : {w : UInt64 // w ≠ 0}).val)
+    _loop_inv_prime_0_ir s2_3 s1_3 c_4 b_3 a_3 _p hp hc
   else
     ((0 : Int64), s2_2)
 termination_by c_3.toNat
@@ -39,21 +50,20 @@ decreasing_by
     omega
   exact Nat.mod_lt _ hcNat
 
-def inv_prime_ir (_i : UInt64) (_p : UInt64) : UInt64 :=
-  -- assert side effect represented by RequireStmt
+def inv_prime_ir (_i : UInt64) (_p : UInt64) (hp : _p ≠ 0) (hi : _i ≠ 0) : UInt64 :=
   let a_1 : UInt64 := _p
   let b_1 : UInt64 := _i
   let _c_1 : UInt64 := ((0 : UInt64))
   let s1_1 : UInt64 := (0 : UInt64)
   let s2_1 : UInt64 := (1 : UInt64)
   let _s3_1 : UInt64 := ((0 : UInt64))
-  -- require (h_nonzero): (b_1 != (0 : UInt64))
-  let c_2 : UInt64 := (a_1 % b_1)
-  let __loop_ret_inv_prime_0_1 : (Int64 × UInt64) := (_loop_inv_prime_0_ir s2_1 s1_1 c_2 b_1 a_1 _p)
+  let c_2 : UInt64 := (a_1 % (⟨b_1, hi⟩ : {w : UInt64 // w ≠ 0}).val)
+  let __loop_ret_inv_prime_0_1 : (Int64 × UInt64) := (_loop_inv_prime_0_ir s2_1 s1_1 c_2 b_1 a_1 _p hp hi)
   let s2_2 : UInt64 := __loop_ret_inv_prime_0_1.snd
   s2_2
 
-def dense_upoly_zp_nmod_mul_ir (this : DenseUPolyZp) (a : UInt64) (b : UInt64) : UInt64 :=
+def dense_upoly_zp_nmod_mul_ir (this : DenseUPolyZp) (a : UInt64) (b : UInt64)
+    (_hp : this._p ≠ 0) : UInt64 :=
   let bb_6 := fun this r_5 =>
     (r_5 >>> this._norm)
   let bb_3 := fun pn_1 this r_3 =>
@@ -62,7 +72,6 @@ def dense_upoly_zp_nmod_mul_ir (this : DenseUPolyZp) (a : UInt64) (b : UInt64) :
       bb_6 this r_4
     else
       bb_6 this r_3
-  -- assert side effect represented by RequireStmt
   let pn_1 : UInt64 := (this._p <<< this._norm)
   let a_shifted_1 : UInt64 := (a <<< this._norm)
   let prod_1 : UInt128 := ((uint128_of_uint64 a_shifted_1) * (uint128_of_uint64 b))
@@ -72,8 +81,7 @@ def dense_upoly_zp_nmod_mul_ir (this : DenseUPolyZp) (a : UInt64) (b : UInt64) :
   let q1_1 : UInt64 := (uint128_lo (qm_1 >>> (64 : UInt128)))
   let q0_1 : UInt64 := (uint128_lo qm_1)
   let q0_2 : UInt64 := (q0_1 + lo_1)
-  -- require (h_nonneg): ((if (q0_2 < lo_1) then (1 : Int32) else (0 : Int32)) >= (0 : Int32))
-  let q1_2 : UInt64 := (q1_1 + (hi_1 + (((if (q0_2 < lo_1) then (1 : Int32) else (0 : Int32))).toInt64.toUInt64)))
+  let q1_2 : UInt64 := (q1_1 + (hi_1 + ((⟨(if (q0_2 < lo_1) then (1 : Int32) else (0 : Int32)), by split <;> decide⟩ : {w : Int32 // 0 ≤ w}).val.toInt64.toUInt64)))
   let r_1 : UInt64 := (lo_1 - ((q1_2 + (1 : UInt64)) * pn_1))
   if (r_1 > q0_2) then
     let r_2 : UInt64 := (r_1 + pn_1)
@@ -81,8 +89,9 @@ def dense_upoly_zp_nmod_mul_ir (this : DenseUPolyZp) (a : UInt64) (b : UInt64) :
   else
     bb_3 pn_1 this r_1
 
-def dense_upoly_zp_nmod_inv_ir (this : DenseUPolyZp) (a : UInt64) : UInt64 :=
-  (inv_prime_ir a this._p)
+def dense_upoly_zp_nmod_inv_ir (this : DenseUPolyZp) (a : UInt64)
+    (hp : this._p ≠ 0) (ha : a ≠ 0) : UInt64 :=
+  (inv_prime_ir a this._p hp ha)
 
 def dense_upoly_zp__umul128_ir (_hi : UInt64) (_lo : UInt64) (a : UInt64) (b : UInt64) : (UInt64 × UInt64) :=
   let prod_1 : UInt128 := ((uint128_of_uint64 a) * (uint128_of_uint64 b))
@@ -109,8 +118,7 @@ def dense_upoly_zp__lll_mod_preinv_ir (hi : UInt64) (mid : UInt64) (lo : UInt64)
     let q1_3 : UInt64 := (uint128_lo (qm_2 >>> (64 : UInt128)))
     let q0_3 : UInt64 := (uint128_lo qm_2)
     let q0_4 : UInt64 := (q0_3 + l_1)
-    -- require (h_nonneg): ((if (q0_4 < l_1) then (1 : Int32) else (0 : Int32)) >= (0 : Int32))
-    let q1_4 : UInt64 := (q1_3 + (h_3 + (((if (q0_4 < l_1) then (1 : Int32) else (0 : Int32))).toInt64.toUInt64)))
+    let q1_4 : UInt64 := (q1_3 + (h_3 + ((⟨(if (q0_4 < l_1) then (1 : Int32) else (0 : Int32)), by split <;> decide⟩ : {w : Int32 // 0 ≤ w}).val.toInt64.toUInt64)))
     let r_6 : UInt64 := (l_1 - ((q1_4 + (1 : UInt64)) * pn_2))
     if (r_6 > q0_4) then
       let r_7 : UInt64 := (r_6 + pn_2)
@@ -138,8 +146,7 @@ def dense_upoly_zp__lll_mod_preinv_ir (hi : UInt64) (mid : UInt64) (lo : UInt64)
     let q1_1 : UInt64 := (uint128_lo (qm_1 >>> (64 : UInt128)))
     let q0_1 : UInt64 := (uint128_lo qm_1)
     let q0_2 : UInt64 := (q0_1 + m_shifted_1)
-    -- require (h_nonneg): ((if (q0_2 < m_shifted_1) then (1 : Int32) else (0 : Int32)) >= (0 : Int32))
-    let q1_2 : UInt64 := (q1_1 + (h_shifted_3 + (((if (q0_2 < m_shifted_1) then (1 : Int32) else (0 : Int32))).toInt64.toUInt64)))
+    let q1_2 : UInt64 := (q1_1 + (h_shifted_3 + ((⟨(if (q0_2 < m_shifted_1) then (1 : Int32) else (0 : Int32)), by split <;> decide⟩ : {w : Int32 // 0 ≤ w}).val.toInt64.toUInt64)))
     let r_1 : UInt64 := (m_shifted_1 - ((q1_2 + (1 : UInt64)) * pn_1))
     if (r_1 > q0_2) then
       let r_2 : UInt64 := (r_1 + pn_1)

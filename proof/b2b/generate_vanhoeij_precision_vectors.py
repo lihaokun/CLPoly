@@ -14,9 +14,12 @@ def generate():
     pairs = [(a, b) for a in points for b in points]
     rng = random.Random(20261016)
     pairs += [(rng.randrange(LIMIT + 1), rng.randrange(LIMIT + 1)) for _ in range(100)]
+    pairs += [(a, b) for a in (-2**31, -2**30 - 1, -2**30, -2**30 + 1, -1)
+              for b in (-2**31, 7, LIMIT)]
+    pairs += [(rng.randint(-2**31, LIMIT), rng.randint(-2**31, LIMIT)) for _ in range(32)]
     cases = []
     for precision, full in pairs:
-        if precision == LIMIT:
+        if precision == LIMIT or precision < -2**30:
             expected = {"overflow": True}
         else:
             expected = {"value": min(LIMIT, max(full, 1, 2 * precision))}

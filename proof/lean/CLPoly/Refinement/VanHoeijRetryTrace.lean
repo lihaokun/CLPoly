@@ -50,6 +50,7 @@ theorem lllFactorize_success_origin (execution : RetryExecution) (f : SparsePoly
     (hrun : lllFactorize execution f factors p hp = .ok output) :
     RetrySuccessOrigin execution f factors p hp output := by
   unfold lllFactorize at hrun
+  split at hrun <;> try contradiction
   cases hh : Generated.StrictVanHoeijHeuristic.startingPrecision f (Int32.ofNat factors.size) p with
   | error fault => simp only [hh, bind, Except.bind] at hrun; contradiction
   | ok precision =>

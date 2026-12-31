@@ -33,24 +33,70 @@ theorem nextPrecision_success_exact (precision full next : Int32)
     next hsmall =>
       have hs : ¬1073741823 < precision.toInt := by
         simpa only [Int32.lt_iff_toInt_lt] using hsmall
-      have hdouble : (2 * precision).toInt = 2 * precision.toInt := by
-        rw [Int32.toInt_mul]
-        change (2 * precision.toInt).bmod (2 ^ 32) = 2 * precision.toInt
-        apply Int.bmod_eq_of_le <;> omega
+      obtain ⟨doubled, hd, hdouble⟩ := CheckedInt.double32_exact precision (by omega) (by omega)
+      rw [hd] at hrun
+      change (Except.ok (max full (max 1 doubled)) : RawExec Int32) = .ok next at hrun
       have he := Except.ok.inj hrun
       rw [← he, int32_max_toInt, int32_max_toInt, hdouble, if_neg hs]
       exact ⟨rfl, by simpa only [← he, int32_max_toInt, hdouble] using hg, le_max_left _ _⟩
 
+theorem nextPrecision_fault_iff (precision full : Int32) :
+    Generated.StrictVanHoeijRetry.nextPrecision precision full = .error .arithmeticOverflow ↔
+      precision = 2147483647 ∨ precision < -1073741824 := by
+  unfold Generated.StrictVanHoeijRetry.nextPrecision
+  split
+  · simp_all
+  next h =>
+    refine iff_of_false ?_ h
+    split
+    · simp
+    next hsmall =>
+      have hl : -1073741824 ≤ precision.toInt :=
+        by
+          have hn := (not_or.mp h).2
+          rw [Int32.lt_iff_toInt_lt] at hn
+          exact le_of_not_gt hn
+      have hu : precision.toInt ≤ 1073741823 :=
+        by
+        change ¬ (2147483647 : Int32) / 2 < precision at hsmall
+        rw [Int32.lt_iff_toInt_lt] at hsmall
+        exact le_of_not_gt hsmall
+      obtain ⟨d, hd, _⟩ := CheckedInt.double32_exact precision hl hu
+      rw [hd]
+      simp
+
 theorem nextPrecision_overflow (precision full : Int32)
     (hmax : precision = 2147483647) :
-    Generated.StrictVanHoeijRetry.nextPrecision precision full = .error .arithmeticOverflow := by
-  simp only [Generated.StrictVanHoeijRetry.nextPrecision, hmax, ↓reduceIte]
+    Generated.StrictVanHoeijRetry.nextPrecision precision full = .error .arithmeticOverflow :=
+  (nextPrecision_fault_iff precision full).mpr (.inl hmax)
 
 theorem nextPrecision_succeeds (precision full : Int32)
-    (hmax : precision ≠ 2147483647) :
-    ∃ next, Generated.StrictVanHoeijRetry.nextPrecision precision full = .ok next := by
+    (hmin : -1073741824 ≤ precision) (hmax : precision ≠ 2147483647) :
+    ∃ next, Generated.StrictVanHoeijRetry.nextPrecision precision full = .ok next ∧
+      next.toInt = (if 1073741823 < precision.toInt then 2147483647
+        else max full.toInt (max 1 (2 * precision.toInt))) := by
   unfold Generated.StrictVanHoeijRetry.nextPrecision
-  rw [if_neg hmax]
-  split <;> exact ⟨_, rfl⟩
+  have hn : ¬ precision < -1073741824 := by
+    rw [Int32.lt_iff_toInt_lt]
+    exact not_lt.mpr (Int32.le_iff_toInt_le.mp hmin)
+  rw [if_neg (not_or.mpr ⟨hmax, hn⟩)]
+  split
+  next hlarge =>
+    have hl : 1073741823 < precision.toInt := Int32.lt_iff_toInt_lt.mp hlarge
+    refine ⟨2147483647, rfl, ?_⟩
+    rw [if_pos hl]
+    rfl
+  next hsmall =>
+    have hu : precision.toInt ≤ 1073741823 :=
+      by
+        change ¬ (2147483647 : Int32) / 2 < precision at hsmall
+        rw [Int32.lt_iff_toInt_lt] at hsmall
+        exact le_of_not_gt hsmall
+    obtain ⟨d, hd, he⟩ := CheckedInt.double32_exact precision
+      (Int32.le_iff_toInt_le.mp hmin) hu
+    rw [hd]
+    refine ⟨max full (max 1 d), rfl, ?_⟩
+    rw [int32_max_toInt, int32_max_toInt, he, if_neg (not_lt.mpr hu)]
+    rfl
 
 end Refinement.StrictRecombine

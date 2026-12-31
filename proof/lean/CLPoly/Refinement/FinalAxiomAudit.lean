@@ -1,14 +1,107 @@
 -- Kernel-axiom report for the public strict C++ L1 → Lean L2 contracts.
 import CLPoly.Refinement.Generated
+import CLPoly.Refinement.CheckedArithmetic
+import CLPoly.Refinement.HenselPass8Divmod
+import CLPoly.Refinement.HenselPass8Visits
+import CLPoly.Refinement.DDFMod
 import CLPoly.Refinement.FactorZZ
 import CLPoly.Refinement.Recombine
 import CLPoly.Refinement.VanHoeijRetryTotal
+import CLPoly.Refinement.IntegerEntrySafety
+import CLPoly.Refinement.IntegerEntryWitness
+import CLPoly.Refinement.ProviderWitness
+import CLPoly.Refinement.Pass8GCD
 
+#print axioms Refinement.GCDWitness.nonzero_gcd_witness
+#print axioms Refinement.GCDWitness.asymmetric_public_gcd_witness
+#print axioms Refinement.GCDWitness.hgcd_base_witness
+#print axioms Refinement.StrictDDF.rawMulWorkspaceProvider_nonempty
+#print axioms Refinement.StrictDDF.strictMulIR_overflow
+#print axioms Refinement.StrictDDF.strictMulIR_product_overflow
+#print axioms Refinement.StrictDDF.oversized_singleton
+#print axioms Refinement.StrictDDF.product_at_limit
+#print axioms Refinement.StrictDDF.constructor_at_limit
+#print axioms Refinement.StrictDDF.strictMulIR_refines_mul
+#print axioms Refinement.StrictHensel.ProductDegreesFit.signed
+#print axioms Refinement.StrictHensel.range_dvd_product
+#print axioms Refinement.StrictFactorZZ.selectionAdjustedFactors_fit
+#print axioms Refinement.StrictEDF.exists_proper_sample
+#print axioms Refinement.StrictEDF.Fair.sample_hit
+#print axioms Refinement.StrictEDF.fair_retry_nonempty
+#print axioms Refinement.StrictEDF.edfTermination_nonempty
+#print axioms Refinement.StrictSelectPrime.candidateRuntimeProvider_nonempty
+
+#print axioms Refinement.StrictSquarefreeZp.extractPthRootLoop_run
+#print axioms Refinement.StrictSquarefreeZp.extractPthRootIR_refines
+#print axioms Refinement.StrictEDF.retryTrace_nonempty
+#print axioms Refinement.StrictEDF.retryTrace_matchesAttempt
 #print axioms Refinement.__squarefree_Zp_raw_ir_refines_sqfZp
+#print axioms Refinement.StrictSquarefreeEntry.pass8Derivative_eq_derivativeIR
 #print axioms Refinement.__ddf_Zp_raw_ir_refines_ddf
+#print axioms Refinement.Pass8SparseDivision.divmod_eq_div_modByMonic
+#print axioms Refinement.Pass8SparseDivision.quotient_canonical
+#print axioms Refinement.Pass8SparseDivision.gcd_refines
+#print axioms Refinement.Pass8Dispatch.gcd_eq_dense
+#print axioms Refinement.Pass8Dispatch.gcd_eq_yun
+#print axioms Refinement.Pass8Dispatch.gcdEarly_refines
+#print axioms Refinement.Pass8Dispatch.publicGCD_eq
+#print axioms Refinement.Pass8Dispatch.gcd_zero_left
+#print axioms Refinement.Pass8Dispatch.gcd_eq_dense_public
+#print axioms Refinement.Pass8Dispatch.gcd_eq_yun_public
+#print axioms Refinement.Pass8Dispatch.quotient_eq_pairVecDivIR
+#print axioms Refinement.StrictDDF.strictPowmodIR_refines
+#print axioms CheckedInt.narrow32_spec
+#print axioms CheckedInt.add32_spec
+#print axioms CheckedInt.sub32_spec
+#print axioms CheckedInt.mul32_spec
+#print axioms CheckedInt.neg32_spec
+#print axioms CheckedInt.div32_spec
+#print axioms CheckedInt.rem32_spec
+#print axioms CheckedInt.narrow64_spec
+#print axioms CheckedInt.add64_spec
+#print axioms CheckedInt.sub64_spec
+#print axioms CheckedInt.mul64_spec
+#print axioms CheckedInt.neg64_spec
+#print axioms CheckedInt.div64_spec
+#print axioms CheckedInt.rem64_spec
+#print axioms CheckedInt.half64_exact
+#print axioms CheckedInt.difference64_exact
+#print axioms CheckedInt.increment64_exact
+#print axioms CheckedInt.binomialBounds
+#print axioms Refinement.HenselPass8Helpers.binomial_eq
+#print axioms Refinement.HenselPass8Helpers.bound_eq
+#print axioms CheckedInt.decrement64_exact
+#print axioms Refinement.StrictEDF.__upoly_random_raw_ir_nonpositive
+#print axioms Refinement.StrictEDF.__upoly_random_raw_ir_terminates
+#print axioms Refinement.StrictEDF.__upoly_random_raw_ir_canonical
+#print axioms Refinement.StrictEDF.strictCandidateRun_charTwo_factor
+#print axioms Refinement.StrictEDF.strictCandidateRun_factor
+#print axioms Refinement.StrictEDF.strictRetryLoop_refines
+#print axioms Refinement.StrictDDF.sparseMod_refines_modByMonic
+#print axioms Refinement.StrictDDF.strictModIR_matches_sparseMod
 #print axioms Refinement.__edf_Zp_raw_ir_refines_edf
+#print axioms Refinement.__polynomial_GCD_eea_raw_ir_refines_gcd
+#print axioms Refinement.__hensel_tree_build_raw_ir_refines
 #print axioms Refinement.__hensel_lift_upoly_raw_ir_refines
+#print axioms Refinement.HenselPass8Pipeline.eeaInverse_eq_source
+#print axioms Generated.StrictHensel.treeMidpointRun_exact
+#print axioms Generated.StrictHensel.treeIntervalSafe
+#print axioms Generated.StrictHensel.treeChildIndex_exact
+#print axioms Refinement.HenselPass8Pipeline.treeMidpoint_toInt
+#print axioms Refinement.HenselPass8Pipeline.treeMul_eq_source
+#print axioms Refinement.HenselPass8Pipeline.strictTree_unfolds_source
+#print axioms Refinement.HenselPass8Helpers.leftProductLoop_unfolds_word
+#print axioms Refinement.HenselPass8Helpers.rightProductLoop_unfolds_word
+#print axioms Refinement.HenselPass8Helpers.sqrtEstimate_word_eq
+#print axioms Generated.Pass8HenselPipeline.sourceNewton_positive
+#print axioms Refinement.HenselPass8Helpers.sqrt_eq
+#print axioms Refinement.HenselPass8Pipeline.treeRun_eq
+#print axioms Refinement.HenselPass8Pipeline.strictPrecision_unfolds_source
 #print axioms Refinement.__factor_Zp_raw_ir_refines_FactorZpCorrect
+#print axioms Refinement.VanHoeijPass8Pipeline.recombine_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.retry_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.sourceStarting_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_eq
 #print axioms Refinement.__factor_squarefree_primitive_ZZ_raw_ir_refines_FactorZZCorrect
 #print axioms Refinement.StrictRecombine.zassenhausAttempt_extracted_factor_mod_eq_selected
 #print axioms Refinement.StrictRecombine.polynomialMap_eq_of_modulus_dvd
@@ -344,3 +437,46 @@ import CLPoly.Refinement.VanHoeijRetryTotal
 #print axioms Refinement.StrictRecombine.concreteFactorSquarefree_refines_FactorZZCorrect
 #print axioms Refinement.StrictRecombine.startingPrecision_succeeds_positive
 #print axioms Refinement.StrictRecombine.concrete_lllFactorize_succeeds
+#print axioms Refinement.__select_prime_raw_ir_refines_SelectionCorrect
+#print axioms Refinement.__hensel_step_raw_ir_refines
+#print axioms Refinement.__hensel_lift_recursive_raw_ir_refines
+#print axioms Refinement.__hensel_extract_factors_raw_ir_refines
+#print axioms Refinement.StrictHensel.pass8_hensel_mul
+#print axioms Refinement.StrictHensel.pass8_hensel_add
+#print axioms Refinement.StrictHensel.pass8_hensel_sub
+#print axioms Refinement.StrictHensel.pass8_hensel_shifted_degree
+#print axioms Refinement.StrictHensel.pass8_hensel_shifted_degree_of_active
+#print axioms Refinement.StrictHensel.Pass8Divmod.mergeRun_of_strict
+#print axioms Refinement.StrictHensel.Pass8Divmod.outerRun_of_strict
+#print axioms Refinement.StrictHensel.Pass8Divmod.pass8_modDivmod_of_strict_success
+#print axioms Refinement.StrictHensel.Pass8Divmod.MergeRun.unique
+#print axioms Refinement.StrictHensel.Pass8Divmod.OuterRun.unique
+#print axioms Refinement.StrictHensel.Pass8Divmod.EntryRun.unique
+#print axioms Refinement.StrictHensel.Pass8Divmod.pass8_modDivmod_iff_strict
+#print axioms Refinement.StrictHensel.Pass8Divmod.divisionCall
+#print axioms Refinement.StrictHensel.Pass8Divmod.stepCalls
+#print axioms Refinement.StrictHensel.Pass8Divmod.Visit.invariant
+#print axioms Refinement.StrictHensel.Pass8Divmod.entryCalls
+#print axioms Refinement.StrictEDF.retryLoop_refines_source
+#print axioms Refinement.StrictSelectPrime.tryCandidateRaw_total
+#print axioms Refinement.StrictSelectPrime.concreteTryCandidate_succeeds
+#print axioms Refinement.StrictSelectPrime.loop_error_origin
+#print axioms Refinement.StrictSelectPrime.selected_count_le
+#print axioms Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_outcome
+#print axioms Refinement.VanHoeijPass8Pipeline.concreteFactorSquarefree_correct_or_exit
+#print axioms Refinement.StrictSelectPrime.integerEntry_nonempty
+#print axioms Refinement.StrictHensel.hensel_ready_witness
+#print axioms Refinement.StrictSelectPrime.nextPrimeRaw_eq_corpus
+#print axioms Refinement.StrictFactorZp.pass8_makeMonic_eq
+#print axioms Refinement.StrictSelectPrime.pass8_makeMonic_eq
+
+#print axioms Generated.StrictVanHoeij.nextCldTargetRun_exact
+#print axioms Generated.StrictVanHoeij.nextCldTarget_toInt
+#print axioms Refinement.VanHoeijPass8Pipeline.diagonalNext_exact
+#print axioms Refinement.VanHoeijPass8Pipeline.targetStepRun_exact
+#print axioms Refinement.VanHoeijPass8Pipeline.sourceMatrix_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.starting_ready
+#print axioms Refinement.VanHoeijPass8Pipeline.lift_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.evidence
+#print axioms Refinement.VanHoeijPass8Pipeline.lllFactorize_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.concrete_lllFactorize_succeeds

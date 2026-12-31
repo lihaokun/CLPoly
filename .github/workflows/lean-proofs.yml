@@ -5,11 +5,17 @@ on:
     branches: [master, feature/formal-proofs]
     paths:
       - 'proof/lean/**'
+      - 'proof/b2b/**'
+      - 'proof/cpp2lean_v2/**'
+      - 'clpoly/**'
       - '.github/workflows/lean-proofs.yml'
   pull_request:
     branches: [master, feature/formal-proofs]
     paths:
       - 'proof/lean/**'
+      - 'proof/b2b/**'
+      - 'proof/cpp2lean_v2/**'
+      - 'clpoly/**'
       - '.github/workflows/lean-proofs.yml'
   workflow_dispatch:
 
@@ -21,7 +27,7 @@ defaults:
 
 jobs:
   lake-build:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 90
 
     steps:
@@ -78,6 +84,7 @@ jobs:
           cd proof/lean
           # 三个审计文件不在默认 lake build 目标的导入闭包里；构建它们会顺带编译
           # VanHoeijRetryTotal 等 70 个原本 CI 不编译的模块
+          python3 scripts/test_axiom_audit.py
           audits=(
             CLPoly/Refinement/FinalAxiomAudit.lean
             CLPoly/Refinement/VanHoeijRetryAudit.lean
@@ -85,7 +92,7 @@ jobs:
           )
           mods=()
           for f in "${audits[@]}"; do m=${f%.lean}; mods+=("${m//\//.}"); done
-          lake build "${mods[@]}" 2>&1 | tail -20
+          lake build CLPoly.Generated.Corpus CLPoly.Pipeline.L1 "${mods[@]}" 2>&1 | tail -20
           for f in "${audits[@]}"; do
             out="/tmp/$(basename "$f" .lean).out"
             if ! lake env lean "$f" > "$out" 2>&1; then
@@ -95,7 +102,48 @@ jobs:
             python3 scripts/check_axiom_audit.py "$f" "$out"
           done
 
+      - name: Pin Clang for translator probes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y clang-18 libboost-dev libgmp-dev
+          echo "/usr/lib/llvm-18/bin" >> "$GITHUB_PATH"
+
+      - name: Execute checked C++ arithmetic probes in Lean
+        working-directory: proof/lean
+        run: |
+          python3 ../cpp2lean_v2/tests/test_checked_arithmetic.py --lean > "$RUNNER_TEMP/CheckedProbe.lean"
+          lake env lean "$RUNNER_TEMP/CheckedProbe.lean"
+          python3 ../cpp2lean_v2/tests/test_raw_cfg.py --lean > "$RUNNER_TEMP/RawProbe.lean"
+          lake env lean "$RUNNER_TEMP/RawProbe.lean"
+          python3 ../cpp2lean_v2/tests/test_optional_output.py --lean > "$RUNNER_TEMP/OptionalProbe.lean"
+          lake env lean --run "$RUNNER_TEMP/OptionalProbe.lean"
+          python3 ../cpp2lean_v2/tests/test_range_writeback.py --lean > "$RUNNER_TEMP/RangeProbe.lean"
+          lake env lean "$RUNNER_TEMP/RangeProbe.lean"
+          python3 ../cpp2lean_v2/tests/differential_arithmetic.py
+          python3 ../b2b/generate_vanhoeij_precision_vectors.py --check
+
       - name: Lake build B2B targets
         run: |
           cd proof/lean
           lake build B2B.Registry B2B.Driver 2>&1 | tail -10
+
+      - name: Exercise Lean B2B models
+        working-directory: proof/lean
+        run: |
+          for test in B2B/Test*.lean; do
+            lake env lean --run "$test"
+          done
+
+      - name: Check that a deterministic EDF fault terminates the driver
+        working-directory: proof/lean
+        run: |
+          status=0
+          timeout 60s lake env lean --run B2B/TestEDFIdealRandom.lean --fault > /tmp/edf-fault.log 2>&1 || status=$?
+          cat /tmp/edf-fault.log
+          test "$status" -eq 1
+          grep -F 'EDF retry fault: RawFault.arithmeticDomain' /tmp/edf-fault.log
+
+      - name: Compare native and Lean executions
+        run: |
+          make -C proof/b2b cpp_driver
+          python3 proof/b2b/runner/runner.py proof/b2b/vectors

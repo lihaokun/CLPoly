@@ -1,0 +1,16 @@
+def _loop___lll_short_span_from_norms_0_ir (retained_2 : Nat) (bound : ZZ) (norms : Array QQ) : (Int64 × Nat) :=
+  @cpp2lean_require (h_in_bounds): ((! (retained_2 > (0 : Nat))) || ((retained_2 - (1 : Nat)) < (Array.size norms)))
+  if ((retained_2 > (0 : Nat)) && ((norms[(retained_2 - (1 : Nat))]!) > (QQ.mk bound ((1 : Int32)).toInt))) then
+    let retained_3 : Nat := (retained_2 - (1 : Nat))
+    _loop___lll_short_span_from_norms_0_ir retained_3 bound norms
+  else
+    ((0 : Int64), retained_2)
+termination_by Array.size norms - retained_2
+
+partial def __lll_short_span_from_norms_ir (norms : Array QQ) (bound : ZZ) : Array Nat :=
+  let retained_1 : Nat := (Array.size norms)
+  let __loop_ret___lll_short_span_from_norms_0_1 : (Int64 × Nat) := (_loop___lll_short_span_from_norms_0_ir retained_1 bound norms)
+  let retained_2 : Nat := __loop_ret___lll_short_span_from_norms_0_1.snd
+  let rows_1 : Array Nat := (Array.replicate ((retained_2).toNat) default)
+  let rows_2 : Array Nat := (Array.range_init rows_1 (0 : Nat))
+  rows_2

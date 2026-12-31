@@ -20,6 +20,12 @@ theorem validatePartition_factor_primitive
   rw [← hp]
   exact List.dvd_prod (List.mem_map.mpr ⟨factor, hf, rfl⟩)
 
+theorem degreeAdd_value (a b value : Int64) (h : CheckedInt.add64 a b = .ok value) :
+    value = a + b := by
+  unfold CheckedInt.add64 CheckedInt.narrow64 at h
+  split at h <;> try contradiction
+  simpa using (Except.ok.inj h).symm
+
 theorem partitionProductLoop_projection
     (group : Array Int32) (lifted : Array SparsePolyZZ) (modulus : ZZ)
     (index : Nat) (product output : SparsePolyZZ) (degree finalDegree : Int64)
@@ -44,17 +50,23 @@ theorem partitionProductLoop_projection
           | error fault => simp [hm, bind, Except.bind] at hrun
           | ok next =>
             simp only [hm, bind, Except.bind] at hrun
-            have ht := ih (group.size - (index + 1)) (by omega)
-              (index + 1) next output (degree + get_deg lifted[group[index].toInt64.toNat])
-              finalDegree hrun rfl
-            have hn : 0 ≤ group[index] := by
-              rw [Int32.le_iff_toInt_le]
-              rw [Int32.lt_iff_toInt_lt] at hnonnegative
-              simpa using hnonnegative
-            rw [Generated.StrictRecombine.trialProductLoop, dif_pos hi]
-            dsimp only
-            rw [dif_pos hn, dif_pos hp, hm]
-            exact ht
+            cases ha : CheckedInt.add64 degree (get_deg lifted[group[index].toInt64.toNat]) with
+            | error fault => simp [ha, bind, Except.bind] at hrun
+            | ok added =>
+              have heq := degreeAdd_value _ _ _ ha
+              subst added
+              simp only [ha, bind, Except.bind] at hrun
+              have ht := ih (group.size - (index + 1)) (by omega)
+                (index + 1) next output (degree + get_deg lifted[group[index].toInt64.toNat])
+                finalDegree hrun rfl
+              have hn : 0 ≤ group[index] := by
+                rw [Int32.le_iff_toInt_le]
+                rw [Int32.lt_iff_toInt_lt] at hnonnegative
+                simpa using hnonnegative
+              rw [Generated.StrictRecombine.trialProductLoop, dif_pos hi]
+              dsimp only
+              rw [dif_pos hn, dif_pos hp, hm]
+              exact ht
         next hout => simp at hrun
     next hdone =>
       have he := (Prod.mk.inj (Except.ok.inj hrun)).1

@@ -67,7 +67,7 @@ theorem columnLoop_complete_origin (execution : ControllerExecution)
           next he =>
             have hd := execution.targetDecreases target width ht he targetBound
             rw [hmeasure] at hd
-            exact ih _ hd (nextCldTarget target width)
+            exact ih _ hd (nextCldTarget target width ht targetBound)
               (execution.targetBound target width ht he targetBound) next hn hrun rfl
     next ht =>
       have he : before = after := Except.ok.inj hrun

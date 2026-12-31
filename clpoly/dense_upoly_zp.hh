@@ -1089,7 +1089,10 @@ public:
         __precompute();
         if (sparse.empty()) return;
         int64_t d = sparse.front().first.deg();  // 稀疏降幂，首项最高次
-        _coeffs.resize(d + 1, 0);
+        // deg() and the dense kernels also use signed lengths.
+        if (d < 0 || d == INT64_MAX)
+            throw std::overflow_error("dense polynomial length exceeds int64_t");
+        _coeffs.resize(static_cast<size_t>(d) + 1, 0);
         for (auto& term : sparse)
             _coeffs[term.first.deg()] = term.second.number();
     }

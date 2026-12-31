@@ -246,11 +246,24 @@ poly[i].coeff = nmod_mul(poly[i].coeff, lc_inv, p, ninv, norm);
 ```
 
 ```lean
-let coeff_new := nmod_mul_ir (poly[i]!.coeff) lc_inv p ninv norm h_ub...
--- require: i < poly.size
+let term ← CheckedOps.get poly i
+let coeff_new := nmod_mul_ir term.coeff lc_inv p ninv norm h_ub...
 ```
 
 ## 4. UB 证明目标系统
+
+[修正方案](../../fixes/cpp2lean-fix-ub-compensation.md) 覆盖支持的内建 Int32、Int64 算术。下文的 require 签名描述逻辑目标。执行层也可在操作处使用 RawExec，精化层须独立证明合法路径不会触发新增故障。
+
+1. Pass 5 在内建有符号计算节点上记录操作、计算类型和函数内编号。按分支传递，不能在条件语句前统一求值。
+2. Pass 6 重命名操作数时保留站点。Pass 7 之后的消费者必须支持对应 CFG 形状。标量发射器只接受无环子集。一般 CFG 发射器处理受支持的循环、调用、汇合点和短路。
+3. Pass 8 结构化生成检查，核对站点清单。闭合常量由 Lean 证明成功才可取值。变量在原分支绑定一次，按错误传播。禁止将受检节点交给旧纯表达式输出。
+4. Strict 独立定义和 Pass 8 执行都接受同一数学规格检查。独立生成器保留带条件的不可编译模板，核对 CFG 和条件后才能改变表示。诊断输出、独立生成和公开定理分别验收。
+
+幂模循环按 MIR 的两个分支汇合点输出，使用每个除数的非零证明和入口正性证明。固定的终止引理只接受除二。翻译范围的算术与条件清单用于发现新增和消失的站点，独立于可执行定义的 Lean 检查。详见[修正方案第五节](../../fixes/cpp2lean-fix-ub-compensation.md)。
+
+对已登记的单位自增，检验计算位宽、归属、控制流和回边。自增结果携带精确整数等式，必须提供非最大值证明。守卫与递归状态的联系见[两个计数器的修正方案](../../fixes/cpp2lean-fix-ub-compensation.md)。
+
+诊断聚合现走 [RawExec 生成器](../../../proof/cpp2lean_v2/passes/pass8_raw.py)。Pass 5 在检查处保留运算及类型，数组访问、除数和转换在表达式求值处检查。三元和短路的分支各有独立的 `do` 作用域。函数、循环、汇合点和 lambda 对错误使用相同的绑定语义。无参 lambda 在调用处强制求值。数组写入返回长度等式，供原有的终止性证明使用。Strict 的模板输入须显式选择，不能对要求内联检查的函数改走旧模板。van Hoeij 列数更新在两个生成器中共用受检标量输出，调用处传入正性及宽度证明。对角线循环的下标后继在矩阵更新成功后执行，证明使用源计数的 Int32 上界。EDF 随机多项式在非正次数分支保留随机数状态。其余分支的循环初值及每次回边都使用带数学整数等式的减一。对 `for` 步进按语句解析，保留复合赋值的计算类型。Mignotte 上界在空输入时返回故障。二项式循环将差值和后继的可表示性及除数正性带到相应运算。详见[修正方案第七至十节](../../fixes/cpp2lean-fix-ub-compensation.md)。
 
 ### 4.1 分类
 

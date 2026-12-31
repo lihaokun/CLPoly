@@ -1,0 +1,6 @@
+partial def __vanhoeij_cld_bound_upoly_ir (f : SparsePolyZZ) : ZZ :=
+  @cpp2lean_require (h_fits_int32): (((get_deg f) >= (-2147483648 : Int64)) && ((get_deg f) <= (2147483647 : Int64)))
+  let n_1 : Int32 := (((get_deg f)).toInt32)
+  @cpp2lean_assert (n_1 > (0 : Int32))
+  @cpp2lean_require (h_nonneg): ((n_1 - (1 : Int32)) >= (0 : Int32))
+  (((n_1).toInt * (((1 : Int32)).toInt <<< (((n_1 - (1 : Int32))).toInt64.toUInt64))) * (__upoly_norm_l1_ir f))

@@ -872,7 +872,8 @@ def derivative (f : SparsePolyZp) : SparsePolyZp :=
     f.filterMap (fun (m, c) =>
       if m.deg == 0 then none
       else
-        let new_val := c.val * m.deg.toUInt64 % p
+        -- C++ multiplies in Zp; reduce the full product before narrowing.
+        let new_val := ((c.val.toNat * m.deg.toUInt64.toNat) % p.toNat).toUInt64
         if new_val = 0 then none
         else some (⟨m.deg - 1⟩, ⟨new_val, p⟩))
 
@@ -923,6 +924,12 @@ def next_advance (seed upper : UInt64) : UInt64 × UInt64 :=
   (next seed upper, step seed)
 
 end Rng
+
+/-- Executable Pass 8 binding for the EDF coefficient draw, with positive
+exclusive bound. Strict EDF parameterizes this primitive over its RNG engine;
+the corpus binding does not model the `std::mt19937` distribution. -/
+def edfDrawBelow (rng upper : UInt64) : UInt64 × UInt64 :=
+  Rng.next_advance rng upper
 
 -- ============================================================
 -- §5a2. 迭代器压缩模式的函数式等价（设计 §6）—— SparsePolyZZ 操作

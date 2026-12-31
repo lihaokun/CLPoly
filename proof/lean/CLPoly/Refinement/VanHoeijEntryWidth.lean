@@ -14,11 +14,15 @@ theorem CldSeparationData.truncated_width_toInt
     (truncated : Array SparsePolyZZ) (divisor : ZZ)
     (htruncate : Generated.StrictVanHoeij.truncateCld original divisor = .ok truncated)
     (hfits : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 31) :
-    (Generated.StrictVanHoeijParameters.cldWidth truncated).toInt =
+    ∃ width, Generated.StrictVanHoeijParameters.cldWidth truncated = .ok width ∧
+      width.toInt =
       (Generated.StrictRecombine.cldSpiralWidth truncated : Int) := by
   have hw := truncateCld_width_le original truncated divisor htruncate
     (fun i hi => (data.values i hi).canonical) _ data.degrees
-  apply (cldWidth_eq_natural truncated ?_).1
+  suffices fits : ∀ i (hi : i < truncated.size), truncated[i].isEmpty = false →
+      truncated[i][0]!.1.deg + 1 < 2 ^ 31 by
+    obtain ⟨width, hr, hwid, _⟩ := cldWidth_eq_natural truncated fits
+    exact ⟨width, hr, hwid⟩
   intro i hi he
   have hhead := cldSpiralWidth_covers truncated i hi
   rw [getElem!_pos truncated i hi, he] at hhead

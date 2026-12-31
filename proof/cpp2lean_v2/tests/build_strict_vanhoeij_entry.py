@@ -48,19 +48,21 @@ def tryRecombine (execution : EntryExecution) (f : SparsePolyZZ)
           match ht : truncateCld original parameters.divisor with
           | .error fault => .error fault
           | .ok truncated =>
-            let width := cldWidth truncated
-            let target := min (2 : Int32) width
-            have countSize : count.toInt.toNat = truncated.size := by
-              have hr : count.toInt.toNat = lifted.size := by
-                dsimp only [count]
-                rw [Int32.toInt_ofNat_of_lt countFits]
-                exact Int.toNat_natCast _
-              exact hr.trans ((execution.cldSize f lifted modulus original hc).symm.trans
-                (execution.truncateSize original parameters.divisor truncated ht).symm)
-            columnLoop execution.controller f lifted truncated modulus parameters.modulus 32
-              parameters.residual count width target countSize (by decide)
-              (execution.parameterModulus count height modulus parameters hp)
-              (execution.initialBound width) checked.2
+            match cldWidth truncated with
+            | .error fault => .error fault
+            | .ok width =>
+              let target := min (2 : Int32) width
+              have countSize : count.toInt.toNat = truncated.size := by
+                have hr : count.toInt.toNat = lifted.size := by
+                  dsimp only [count]
+                  rw [Int32.toInt_ofNat_of_lt countFits]
+                  exact Int.toNat_natCast _
+                exact hr.trans ((execution.cldSize f lifted modulus original hc).symm.trans
+                  (execution.truncateSize original parameters.divisor truncated ht).symm)
+              columnLoop execution.controller f lifted truncated modulus parameters.modulus 32
+                parameters.residual count width target countSize (by decide)
+                (execution.parameterModulus count height modulus parameters hp)
+                (execution.initialBound width) checked.2
   else .error .assertionFailure
 
 end Generated.StrictVanHoeijEntry

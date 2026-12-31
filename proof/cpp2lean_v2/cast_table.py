@@ -104,6 +104,7 @@ CAST_TABLE: dict[tuple[str, str], CastResolution] = {
     ("int64",  "int64"):   CastResolution("{x}", None),
     ("uint32", "uint32"):  CastResolution("{x}", None),
     ("uint64", "uint64"):  CastResolution("{x}", None),
+    ("uint64", "nat"):     CastResolution("({x}).toNat", None),
     ("nat",    "nat"):     CastResolution("{x}", None),
     ("bool",   "bool"):    CastResolution("{x}", None),
 

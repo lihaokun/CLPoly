@@ -1,4 +1,5 @@
 import CLPoly.Refinement.VanHoeijControllerTotal
+import CLPoly.Refinement.VanHoeijArithmetic
 import CLPoly.Refinement.VanHoeijCldExecution
 import CLPoly.Refinement.VanHoeijTruncateExecution
 import CLPoly.Refinement.VanHoeijEntrySufficient
@@ -19,7 +20,11 @@ theorem cldBound_succeeds (f : SparsePolyZZ)
     rw [hcast, Int32.lt_iff_toInt_lt, Int32.toInt_zero, Int32.toInt_ofNat_of_lt hfits]
     exact_mod_cast hdegree
   unfold cldBound
-  rw [if_pos hp]
+  have hempty : f.isEmpty = false := by simp [Array.isEmpty, Nat.ne_of_gt hnonempty]
+  have hhead : f[0]!.1.deg < 2 ^ 31 := by
+    rw [getElem!_pos f 0 hnonempty, ← sparsePolyZZ_natDegree_eq_head f hcanonical hnonempty]
+    exact hfits
+  simp only [hempty, Bool.false_eq_true, ↓reduceIte, if_pos hhead, dif_pos hp]
   exact ⟨_, rfl⟩
 
 theorem hensel_tryRecombine_succeeds
@@ -63,8 +68,28 @@ theorem hensel_tryRecombine_succeeds
     rw [Int32.le_iff_toInt_le, Int32.toInt_zero, hcountValue]; positivity)
   have hvalid := singletonGroups_indices_valid (Int32.ofNat lifted.1.size) singletons hsingleton
   rw [hcountNat] at hvalid
+  have hdegrees : LiftedDegrees lifted.1 := by
+    constructor
+    · intro i hi
+      rw [getElem!_pos _ i hi]
+      exact hentry.outputCanonical i hi
+    · intro i hi
+      rw [getElem!_pos _ i hi]
+      obtain ⟨head, tail, hlist⟩ := hentry.outputOneHead i hi
+      have hlength := congrArg List.length hlist
+      simp only [Array.length_toList, List.length_cons] at hlength
+      omega
+    · intro i hi
+      rw [getElem!_pos _ i hi]
+      exact lt_of_le_of_lt (hensel_output_degree_le_source hcount hfactors hleading
+        hselection hentry i hi) hfits
+  have hsizes : ∀ i (hi : i < singletons.size), singletons[i].size ≤ 2 ^ 31 := by
+    intro i hi
+    rw [singletonGroups_entries _ _ hsingleton i hi]
+    change 1 ≤ 2 ^ 31
+    decide
   obtain ⟨checked, hv⟩ := validatePartition_succeeds f lifted.1 modulus (by omega)
-    singletons hvalid hcanonical {}
+    singletons hvalid hdegrees hsizes hcanonical {}
   unfold tryRecombine
   dsimp only
   rw [if_pos hguard]
@@ -90,9 +115,14 @@ theorem hensel_tryRecombine_succeeds
         next truncated' ht' =>
           have he := Except.ok.inj (ht'.symm.trans ht)
           subst truncated'
+          have data := hensel_cld_execution_separation_data hcount hfactors hleading
+            hselection hentry hcanonical hnonempty hdegree hfits modulus hmodulus original hc
+          obtain ⟨⟨width, hwr, _⟩, domains⟩ := data.columnDomains truncated parameters.divisor
+            ht hfits lifted.1.size hcountFits
+          rw [hwr]
           apply columnLoop_succeeds f lifted.1 truncated modulus (by omega)
             parameters.modulus 32 parameters.residual (Int32.ofNat lifted.1.size)
-            _ _ _ (by decide) _ hcountNat (by omega) (by omega) hcanonical
+            _ _ _ (by decide) _ hcountNat (by omega) domains.countFits.le hdegrees hcanonical
 
 theorem tryRecombine_above_input_threshold_exists_irreducible
     {f : SparsePolyZZ} {selection : PrimeSelectionResult}

@@ -35,6 +35,51 @@ def selectPrimeTermination {State : Type}
     exact Generated.StrictPrimeEnumeration.nextPrimeRaw_decreases
       useLargePrime p p' hrun }
 
+private theorem nextSearch_eq_corpus (fallback : UInt64) (candidate : Nat) :
+    (Generated.StrictPrimeEnumeration.nextPrimeSearch candidate).toOption.getD fallback =
+      next_prime_64_scan fallback candidate := by
+  rw [Generated.StrictPrimeEnumeration.nextPrimeSearch, next_prime_64_scan]
+  by_cases hbound : candidate < UInt64.size
+  · by_cases hp : Nat.Prime candidate
+    · simp [hbound, hp, Except.toOption]
+    · simpa [hbound, hp] using nextSearch_eq_corpus fallback (candidate + 1)
+  · simp [hbound, Except.toOption]
+termination_by UInt64.size - candidate
+decreasing_by omega
+
+private theorem prevSearch_eq_corpus (fallback : UInt64) (candidate : Nat) :
+    (Generated.StrictPrimeEnumeration.prevPrimeSearch candidate).toOption.getD fallback =
+      prev_prime_64_scan fallback candidate := by
+  rw [Generated.StrictPrimeEnumeration.prevPrimeSearch, prev_prime_64_scan]
+  by_cases hp : Nat.Prime candidate
+  · simp [hp, Except.toOption]
+  · by_cases hz : candidate = 0
+    · simp [hz, Nat.not_prime_zero, Except.toOption]
+    · simpa [hp, hz] using prevSearch_eq_corpus fallback (candidate - 1)
+termination_by candidate
+decreasing_by omega
+
+/-- The Pass 8 and Strict enumerators select the same successful word. The
+legacy pure binding erases the source exception by returning its input; the
+Strict binding propagates it instead of following a non-decreasing edge. -/
+theorem nextPrimeRaw_eq_corpus (large : Bool) (p : UInt64) :
+    (Generated.StrictPrimeEnumeration.nextPrimeRaw large p).toOption.getD p =
+      if large then prev_prime_64 p else next_prime_64 p := by
+  cases large with
+  | false => simpa [Generated.StrictPrimeEnumeration.nextPrimeRaw,
+      Generated.StrictPrimeEnumeration.next_prime_64_raw, next_prime_64] using
+        nextSearch_eq_corpus p (p.toNat + 1)
+  | true =>
+    by_cases hs : p.toNat ≤ 2
+    · simp [Generated.StrictPrimeEnumeration.nextPrimeRaw,
+        Generated.StrictPrimeEnumeration.prev_prime_64_raw, prev_prime_64, hs, Except.toOption]
+    · simpa [Generated.StrictPrimeEnumeration.nextPrimeRaw,
+        Generated.StrictPrimeEnumeration.prev_prime_64_raw, prev_prime_64, hs] using
+          prevSearch_eq_corpus p (p.toNat - 1)
+
+-- Both candidate selection and FactorZp execute the same generated normalization.
+alias pass8_makeMonic_eq := StrictFactorZp.pass8_makeMonic_eq
+
 /-- Raw storage of the C++ dense arithmetic object, indexed by its modulus.
 The reconstructed object's `_p` field is definitionally `p`; refinement
 proofs therefore never transport polynomials between propositionally equal
@@ -59,7 +104,7 @@ structure CandidatePhysical (p : UInt64) where
   arithmetic : CandidateArithmetic p
   configured : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured
     arithmetic.dense
-  providers : @StrictDDF.DDFRawProviders arithmetic.dense ⟨prime⟩
+  mul : StrictDDF.RawMulWorkspaceProvider arithmetic.dense
 
 abbrev CandidatePhysical.dense {p : UInt64}
     (physical : CandidatePhysical p) : DenseUPolyZp :=
@@ -84,7 +129,7 @@ structure CandidateRuntimeProvider {State : Type}
     let candidate := physical p hp
     letI : Fact (Nat.Prime candidate.dense._p.toNat) := ⟨candidate.prime⟩
     Generated.StrictEDF.EDFTermination
-      (StrictEDF.strictEDFRawOps engine candidate.dense candidate.providers)
+      (StrictEDF.strictEDFRawOps engine candidate.dense)
 
 instance candidateFact {p : UInt64} (physical : CandidatePhysical p) :
     Fact (Nat.Prime physical.dense._p.toNat) := by
@@ -95,20 +140,16 @@ noncomputable def strictCandidateRawOps {State : Type}
     (engine : Generated.StrictEDF.RandomEngine State)
     {p : UInt64} (physical : CandidatePhysical p)
     (edfTermination : Generated.StrictEDF.EDFTermination
-      (StrictEDF.strictEDFRawOps engine physical.dense physical.providers)) :
+      (StrictEDF.strictEDFRawOps engine physical.dense)) :
     Generated.StrictSelectPrime.CandidateRawOps State := {
   lcMod := fun coefficient modulus =>
     .ok (ZZ.fdiv_r 0 coefficient modulus.toNat)
   polynomialMod := Generated.StrictPolynomialMod.polynomial_mod_raw_ir
-  derivative := fun source => .ok
-    (StrictSquarefreeZp.derivativeIR physical.dense source)
-  gcd := fun left right =>
-    StrictDDF.strictGCDIR physical.dense left right
-      (physical.providers.gcd left right)
-  makeMonic := StrictSquarefreeZp.upolyMakeMonicIR physical.dense
-  ddf := StrictFactorZp.strictDDFCall physical.dense physical.providers
-  edf := StrictFactorZp.strictEDFCall engine physical.dense
-    physical.providers edfTermination }
+  derivative := fun source => .ok (derivative source)
+  gcd := StrictDDF.strictDDFGCDIR
+  makeMonic := Generated.StrictSelectPrime.makeMonic
+  ddf := Generated.StrictDDF.__ddf_Zp_raw_ir
+  edf := StrictFactorZp.strictEDFCall engine physical.dense edfTermination }
 
 /-- Actual runtime callback: reject a non-prime machine word and otherwise
 execute the complete strict candidate body at that very word. -/
@@ -139,9 +180,13 @@ theorem appendFactorsLoop_refines (p : Nat) (source : Array SparsePolyZp)
   induction hmeasure : source.size - index using Nat.strong_induction_on
       generalizing index result with
   | h measure ih =>
-      rw [Generated.StrictSelectPrime.appendFactorsLoop]
+      rw [Generated.StrictSelectPrime.appendFactorsLoop, Generated.StrictSelectPrime._loop___select_prime_upoly_0_ir]
       split
       next hindex =>
+        dsimp only
+        rw [Array.set_getElem_self hindex]
+        change factorArrayToL2 p (Generated.StrictSelectPrime.appendFactorsLoop source
+          (index + 1) (result.push source[index])) = _
         rw [ih (source.size - (index + 1)) (by omega)
           (index + 1) (result.push source[index]) rfl]
         have hsuffix : source.toList.drop index =
@@ -167,9 +212,11 @@ theorem appendFactorsLoop_preserves_canonical (p : Nat)
   induction hmeasure : source.size - index using Nat.strong_induction_on
       generalizing index result with
   | h measure ih =>
-      rw [Generated.StrictSelectPrime.appendFactorsLoop]
+      rw [Generated.StrictSelectPrime.appendFactorsLoop, Generated.StrictSelectPrime._loop___select_prime_upoly_0_ir]
       split
       next hindex =>
+        dsimp only
+        rw [Array.set_getElem_self hindex]
         apply ih (source.size - (index + 1)) (by omega)
           (index + 1) (result.push source[index])
         · intro factor hfactor
@@ -187,11 +234,10 @@ of the actual strict EDF calls, including the concrete final RNG state. -/
 theorem factorComponentsLoop_refines {State : Type}
     (engine : Generated.StrictEDF.RandomEngine State)
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
-    (providers : StrictDDF.DDFRawProviders this)
     (termination : Generated.StrictEDF.EDFTermination
-      (StrictEDF.strictEDFRawOps engine this providers))
+      (StrictEDF.strictEDFRawOps engine this))
     (ops : Generated.StrictSelectPrime.CandidateRawOps State)
-    (hedf : ops.edf = StrictFactorZp.strictEDFCall engine this providers termination)
+    (hedf : ops.edf = StrictFactorZp.strictEDFCall engine this termination)
     (components : Array (SparsePolyZp × UInt64))
     (hready : ∀ item ∈ components.toList,
       StrictEDF.EDFEntryInvariant this item.1 item.2)
@@ -219,13 +265,12 @@ theorem factorComponentsLoop_refines {State : Type}
           List.getElem_mem (by simpa using hindex)
         have hinvariant := hready component hmem
         obtain ⟨edfOutput, rngNext, edfFactors, hedfRun, hedfDecode,
-            hedfPayload⟩ := StrictFactorZp.strictEDFCall_refines engine this providers
+            hedfPayload⟩ := StrictFactorZp.strictEDFCall_refines engine this
             termination component.1 component.2 rng hinvariant
         have hedfCorrect := hedfPayload.1
         have hedfOutputCanonical := hedfPayload.2
-        simp only
-        rw [hedf]
-        rw [hedfRun]
+        dsimp only
+        rw [Array.set_getElem_self hindex, hedf, hedfRun]
         rcases ih (components.size - (index + 1)) (by omega)
             (index + 1) rngNext
             (Generated.StrictSelectPrime.appendFactorsLoop edfOutput 0 result)
@@ -492,15 +537,13 @@ theorem selectPrimeLoop_refines {State : Type}
           refine ⟨by omega, hchosen.1, hchosen.2, ?_⟩
           dsimp [best, bestCount]
           split
-          next hbetter => simp [Nat.min_eq_right (Nat.le_of_lt hbetter)]
+          next hbetter => simp [hbetter]
           next hnotBetter =>
             rcases hinvariant with hinitial | hbest
             · exact False.elim (hnotBetter (by
                 rw [hinitial.2]
                 simpa [factorArrayToL2] using hcorrect.1.sizeFits))
-            · rw [hbest.2.2.2]
-              exact Nat.min_eq_left (Nat.le_of_not_gt
-                (hbest.2.2.2 ▸ hnotBetter))
+            · simpa [hnotBetter] using hbest.2.2.2
         · exact hrun
   exact hall state hprime hinvariant result hrun
 
@@ -611,26 +654,28 @@ private theorem canonical_degree_bound
     (StrictDDF.canonical_term_degree_le_natDegree p f hcanonical term hterm)
     hbound
 
-/-- A successful execution of the fully expanded candidate body establishes
-the good-prime and irreducible-factor facts used by prime selection. -/
-theorem tryCandidateRaw_factored_refines {State : Type}
+/-- Every attempt either skips the candidate or completes its entire
+DDF/EDF loop. Only the interpretation of the factors uses the leading
+coefficient equation. -/
+theorem tryCandidateRaw_total {State : Type}
     (engine : Generated.StrictEDF.RandomEngine State)
     {p : UInt64} (physical : CandidatePhysical p)
     (edfTermination : Generated.StrictEDF.EDFTermination
-      (StrictEDF.strictEDFRawOps engine physical.dense physical.providers))
-    (f : SparsePolyZZ) (degF : Int64) (lcF : ZZ) (rng rng' : State)
+      (StrictEDF.strictEDFRawOps engine physical.dense))
+    (f : SparsePolyZZ) (degF : Int64) (lcF : ZZ) (rng : State)
     (hcanonicalZZ : StrictPolynomialMod.SparsePolyZZCanonical f)
-    (hdegreeBound : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 62)
-    (hlcSemantic : (lcF : ZMod p.toNat) =
-      ((SparsePolyZZ.toPoly f).leadingCoeff : ZMod p.toNat))
-    (fp : SparsePolyZp) (factors : Array SparsePolyZp)
-    (hrun : Generated.StrictSelectPrime.tryCandidateRaw
-      (strictCandidateRawOps engine physical edfTermination)
-      f degF lcF p rng = .ok (.factored fp factors rng')) :
-    CandidateCorrect (SparsePolyZZ.toPoly f) p.toNat
-        (factorArrayToL2 p.toNat factors) ∧
-      (∀ factor ∈ factors.toList,
-        SparsePolyZp.Canonical p.toNat factor) := by
+    (hdegreeBound : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 62) :
+    ∃ result, Generated.StrictSelectPrime.tryCandidateRaw
+        (strictCandidateRawOps engine physical edfTermination)
+        f degF lcF p rng = .ok result ∧
+      match result with
+      | .skip _ => True
+      | .factored _ factors _ =>
+        (lcF : ZMod p.toNat) =
+          ((SparsePolyZZ.toPoly f).leadingCoeff : ZMod p.toNat) →
+        CandidateCorrect (SparsePolyZZ.toPoly f) p.toNat
+          (factorArrayToL2 p.toNat factors) ∧
+        ∀ factor ∈ factors.toList, SparsePolyZp.Canonical p.toNat factor := by
   let rawMod := polynomial_mod f p
   letI : Fact (Nat.Prime p.toNat) := ⟨physical.prime⟩
   have hp : 0 < p.toNat := physical.prime.pos
@@ -644,21 +689,21 @@ theorem tryCandidateRaw_factored_refines {State : Type}
       Polynomial.map (Int.castRingHom (ZMod p.toNat))
         (SparsePolyZZ.toPoly f) :=
     StrictPolynomialMod.polynomial_mod_toPoly f p hp
-  unfold Generated.StrictSelectPrime.tryCandidateRaw at hrun
-  simp only [strictCandidateRawOps] at hrun
-  split at hrun
-  · simp_all
+  unfold Generated.StrictSelectPrime.tryCandidateRaw
+  simp only [strictCandidateRawOps]
+  split
+  · exact ⟨.skip rng, rfl, trivial⟩
   next hlcNonzero =>
-    rw [hmodRun] at hrun
-    simp only at hrun
-    split at hrun
-    · simp_all
+    rw [hmodRun]
+    simp only [StrictSquarefreeEntry.pass8Derivative_eq_derivativeIR
+      physical.dense rawMod physical.configured hrawCanonical]
+    split
+    · exact ⟨.skip rng, rfl, trivial⟩
     next hvalidRaw =>
-      let derivative := StrictSquarefreeZp.derivativeIR physical.dense rawMod
-      split at hrun
-      · simp_all
+      let derivative := StrictSquarefreeZp.derivativeIR physical.dense physical.configured.1 rawMod
+      split
+      · exact ⟨.skip rng, rfl, trivial⟩
       next hderivativeNonempty =>
-        let workspace := physical.providers.gcd rawMod derivative
         have hrawNonempty : 0 < rawMod.size := by
           apply Nat.pos_of_ne_zero
           have hguard : (rawMod.isEmpty || get_deg rawMod != degF) = false := by
@@ -675,46 +720,21 @@ theorem tryCandidateRaw_factored_refines {State : Type}
         have hderivativeCanonicalDense :
             SparsePolyZp.Canonical physical.dense._p.toNat derivative := by
           exact hderivativeCanonical
-        have hderivativeNonzero : SparsePolyZp.toPoly p.toNat derivative ≠ 0 := by
-          intro hzero
-          have hempty := StrictSquarefreeZp.sparsePolyZp_size_pos_of_toPoly_ne_zero
-            p.toNat derivative
-          have : derivative.isEmpty = false :=
-            Bool.eq_false_of_not_eq_true hderivativeNonempty
-          have hpos : 0 < derivative.size := by
-            apply Nat.pos_of_ne_zero
-            simpa [Array.isEmpty] using this
-          exact (Nat.ne_of_gt hpos) (by
-            have := hderivativeCanonical
-            simpa [hzero, SparsePolyZp.toPoly] using
-              (show derivative.size = 0 from by
-                by_contra hne
-                have hd := StrictSquarefreeZp.sparsePolyZp_toPoly_degree_eq_head
-                  p.toNat derivative hderivativeCanonical (Nat.pos_of_ne_zero hne)
-                rw [hzero] at hd
-                simp at hd))
-        rcases StrictDDF.strictGCDIR_refines physical.dense rawMod derivative
-            workspace hrawCanonicalDense hderivativeCanonicalDense
-            (by
-              simpa using (show SparsePolyZp.toPoly p.toNat rawMod ≠ 0 from by
-                intro hzero
-                have hd := StrictSquarefreeZp.sparsePolyZp_toPoly_degree_eq_head
-                  p.toNat rawMod hrawCanonical hrawNonempty
-                rw [hzero] at hd
-                simp at hd))
-            hderivativeNonzero with
+        rcases StrictDDF.strictDDFGCDIR_refines physical.dense._p rawMod derivative
+            hrawCanonicalDense hderivativeCanonicalDense with
           ⟨gcd, hgcdRun, hgcdCanonical, hgcdSemantic⟩
-        rw [hgcdRun] at hrun
-        simp only at hrun
-        split at hrun
-        · simp_all
+        rw [hgcdRun]
+        simp only
+        split
+        · exact ⟨.skip rng, rfl, trivial⟩
         next hgcdDegree =>
           rcases StrictFactorZp.upolyMakeMonicIR_refines physical.dense rawMod
               hrawCanonical hrawNonempty with
             ⟨lc, monic, hmonicRun, hmonicCanonical, hmonic,
               hreconstruct, hmonicSize, hmonicDegree⟩
-          rw [hmonicRun] at hrun
-          simp only at hrun
+          rw [pass8_makeMonic_eq physical.dense rawMod hrawCanonicalDense hrawNonempty,
+            hmonicRun]
+          simp only
           have hrawDegree : (SparsePolyZp.toPoly p.toNat rawMod).natDegree <
               2 ^ 62 := by
             rw [hrawSemantic]
@@ -796,25 +816,21 @@ theorem tryCandidateRaw_factored_refines {State : Type}
               canonical_degree_bound physical.dense._p.toNat monic hmonicCanonical
                 (hmonicDegree.trans_lt hrawDegreeDense),
               hmonic, hsquarefreeMonic⟩
-          rcases StrictFactorZp.strictDDFCall_refines physical.dense
-              physical.providers monic ready with
+          rcases StrictFactorZp.strictDDFCall_refines physical.dense monic ready with
             ⟨components, hddfRun, hddfDecode, hedfReady⟩
-          rw [hddfRun] at hrun
-          simp only at hrun
-          rcases factorComponentsLoop_refines engine physical.dense
-              physical.providers edfTermination
+          rw [hddfRun]
+          simp only
+          rcases factorComponentsLoop_refines engine physical.dense edfTermination
               (strictCandidateRawOps engine physical edfTermination) rfl
               components hedfReady 0 rng #[] (by simp) with
             ⟨output, rngOut, decoded, hloops, hdecode, hcomponentProduct,
               hquality, houtputCanonical⟩
           have hloops' := hloops
           simp only [strictCandidateRawOps] at hloops'
-          rw [hloops'] at hrun
-          simp only at hrun
-          have hout : monic = fp ∧ output = factors ∧ rngOut = rng' := by
-            exact Generated.StrictSelectPrime.CandidateResult.factored.inj
-              (Except.ok.inj hrun)
-          rcases hout with ⟨rfl, rfl, rfl⟩
+          rw [hloops']
+          simp only
+          refine ⟨.factored monic output rngOut, rfl, ?_⟩
+          intro hlcSemantic
           have hdecoded : factorArrayToL2 p.toNat output = decoded := by
             simpa using hdecode
           have hddfCorrect := ddf_correct
@@ -899,6 +915,48 @@ theorem tryCandidateRaw_factored_refines {State : Type}
                 simpa using hmonicDegree
               exact lt_trans (hmonicDegreeP.trans_lt hrawDegree) (by norm_num))
 
+/-- A successful execution of the fully expanded candidate body establishes
+the good-prime and irreducible-factor facts used by prime selection. -/
+theorem tryCandidateRaw_factored_refines {State : Type}
+    (engine : Generated.StrictEDF.RandomEngine State)
+    {p : UInt64} (physical : CandidatePhysical p)
+    (edfTermination : Generated.StrictEDF.EDFTermination
+      (StrictEDF.strictEDFRawOps engine physical.dense))
+    (f : SparsePolyZZ) (degF : Int64) (lcF : ZZ) (rng rng' : State)
+    (hcanonicalZZ : StrictPolynomialMod.SparsePolyZZCanonical f)
+    (hdegreeBound : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 62)
+    (hlcSemantic : (lcF : ZMod p.toNat) =
+      ((SparsePolyZZ.toPoly f).leadingCoeff : ZMod p.toNat))
+    (fp : SparsePolyZp) (factors : Array SparsePolyZp)
+    (hrun : Generated.StrictSelectPrime.tryCandidateRaw
+      (strictCandidateRawOps engine physical edfTermination)
+      f degF lcF p rng = .ok (.factored fp factors rng')) :
+    CandidateCorrect (SparsePolyZZ.toPoly f) p.toNat
+        (factorArrayToL2 p.toNat factors) ∧
+      (∀ factor ∈ factors.toList,
+        SparsePolyZp.Canonical p.toNat factor) := by
+  obtain ⟨result, he, hs⟩ := tryCandidateRaw_total engine physical edfTermination
+    f degF lcF rng hcanonicalZZ hdegreeBound
+  have eq := Except.ok.inj (he.symm.trans hrun)
+  subst result
+  exact hs hlcSemantic
+
+/-- This applies to the initial prime and to each successful advance of
+the iterator, independently of which candidates eventually get selected. -/
+theorem concreteTryCandidate_succeeds {State : Type}
+    (engine : Generated.StrictEDF.RandomEngine State)
+    (provider : CandidateRuntimeProvider engine)
+    (f : SparsePolyZZ) (degF : Int64) (lcF : ZZ)
+    (hcanonical : StrictPolynomialMod.SparsePolyZZCanonical f)
+    (hdegreeBound : (SparsePolyZZ.toPoly f).natDegree < 2 ^ 62)
+    (p : UInt64) (rng : State) (hp : Nat.Prime p.toNat) :
+    ∃ result, concreteTryCandidate engine provider f degF lcF p rng = .ok result := by
+  unfold concreteTryCandidate
+  rw [dif_pos hp]
+  obtain ⟨result, he, _⟩ := tryCandidateRaw_total engine (provider.physical p hp)
+    (provider.termination p hp) f degF lcF rng hcanonical hdegreeBound
+  exact ⟨result, he⟩
+
 /-- The concrete runtime callback satisfies the outer loop's execution
 contract by running the already-refined strict candidate body at the prime
 proved by the generated iterator. -/
@@ -964,6 +1022,8 @@ theorem __select_prime_raw_ir_refines {State : Type}
       { tried := 0, p := initialPrime, rng := initialRng,
         bestCount := 18446744073709551615, best := default }
       hinitialPrime (by left; exact ⟨rfl, rfl⟩) result
-    simpa [initialPrime] using hrun
+    have hstart : (CheckedInt.constant (CheckedInt.neg32 1) (by decide)).toInt64.toUInt64 =
+        (18446744073709551615 : UInt64) := by decide
+    simpa only [initialPrime, SparsePolyZZ.front!, getElem!_pos f 0 hnonempty, hstart] using hrun
 
 end Refinement.StrictSelectPrime

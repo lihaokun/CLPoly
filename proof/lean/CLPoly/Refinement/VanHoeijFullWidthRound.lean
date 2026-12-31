@@ -95,7 +95,7 @@ theorem columnRound_full_width_accepts
     32 parameters.divisor height bound built.1 htruncate hcanonical (by decide)
     (by rw [← hmod]; exact hm.le) ready hB hdimensions.2 hbound reduced hl hheight hh hcutoff
     hsourceCanonical hsourcePrimitive hsourcePositive hsourceFits hresultant hcoordinates
-    { before with cldColumns := Int32.ofNat built.2, retainedRows := Int32.ofNat (Generated.StrictVanHoeij.shortSpanFromNorms reduced.2.2.2 bound).size }
+    { before with cldColumns := Int32.ofNat built.2, retainedRows := (Generated.StrictVanHoeij.shortSpanFromNorms reduced.2.2.2 bound).size }
   have hgroups : returned = groups := by
     apply Except.ok.inj
     exact he.symm.trans (by simpa only [hcountNat] using hg)

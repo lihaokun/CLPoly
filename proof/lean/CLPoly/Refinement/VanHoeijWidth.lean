@@ -46,7 +46,8 @@ theorem cldWidthLoop_eq_natural (cld : Array SparsePolyZZ)
       cld[i][0]!.1.deg + 1 < 2 ^ 31)
     (index maximum : Nat) (width : Int32)
     (hwidth : width.toInt = (maximum : Int)) (hmaximum : maximum < 2 ^ 31) :
-    (cldWidthLoop cld index width).toInt = (cldSpiralWidthLoop cld index maximum : Int) ∧
+    ∃ result, cldWidthLoop cld index width = .ok result ∧
+      result.toInt = (cldSpiralWidthLoop cld index maximum : Int) ∧
       cldSpiralWidthLoop cld index maximum < 2 ^ 31 := by
   induction hmeasure : cld.size - index using Nat.strong_induction_on
       generalizing index maximum width with
@@ -59,22 +60,22 @@ theorem cldWidthLoop_eq_natural (cld : Array SparsePolyZZ)
         simp only [he, ↓reduceIte, Nat.max_zero]
         exact ih _ (by omega) (index + 1) maximum width hwidth hmaximum rfl
       | false =>
-        simp only [he, Bool.false_eq_true, ↓reduceIte]
         have hp := hfits index hi he
+        simp only [he, Bool.false_eq_true, ↓reduceIte, dif_pos hp]
         apply ih (cld.size - (index + 1)) (by omega) (index + 1)
           (max maximum (cld[index][0]!.1.deg + 1))
-          (max width ((get_deg cld[index]).toInt32 + 1))
-        · rw [int32_max_toInt, hwidth, cld_poly_width_toInt cld[index] he hp]
+          (max width (Int32.ofNat (cld[index][0]!.1.deg + 1)))
+        · rw [int32_max_toInt, hwidth, Int32.toInt_ofNat_of_lt hp]
           omega
         · omega
         · rfl
     · simp only [dif_neg hi]
-      exact ⟨hwidth, hmaximum⟩
+      exact ⟨width, rfl, hwidth, hmaximum⟩
 
 theorem cldWidth_eq_natural (cld : Array SparsePolyZZ)
     (hfits : ∀ i (hi : i < cld.size), cld[i].isEmpty = false →
       cld[i][0]!.1.deg + 1 < 2 ^ 31) :
-    (cldWidth cld).toInt = (cldSpiralWidth cld : Int) ∧
+    ∃ width, cldWidth cld = .ok width ∧ width.toInt = (cldSpiralWidth cld : Int) ∧
       cldSpiralWidth cld < 2 ^ 31 := by
   exact cldWidthLoop_eq_natural cld hfits 0 0 0 (by decide) (by decide)
 
@@ -88,8 +89,10 @@ theorem initialCldTarget_bound (width : Int32) :
 theorem cldWidth_initialTarget_nonnegative (cld : Array SparsePolyZZ)
     (hfits : ∀ i (hi : i < cld.size), cld[i].isEmpty = false →
       cld[i][0]!.1.deg + 1 < 2 ^ 31) :
-    0 ≤ (min (2 : Int32) (cldWidth cld)).toInt := by
-  rw [int32_min_toInt, (cldWidth_eq_natural cld hfits).1]
+    ∃ width, cldWidth cld = .ok width ∧ 0 ≤ (min (2 : Int32) width).toInt := by
+  obtain ⟨width, hr, hw, _⟩ := cldWidth_eq_natural cld hfits
+  refine ⟨width, hr, ?_⟩
+  rw [int32_min_toInt, hw]
   change 0 ≤ min (2 : Int) (cldSpiralWidth cld : Int)
   omega
 

@@ -1,0 +1,35 @@
+def _loop___vanhoeij_truncate_cld_upoly_0_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : SparsePolyZZ) (divisor : ZZ) : (Int64 × SparsePolyZZ) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let term_1 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let term_2 : (UMonomial × ZZ) := { term_1 with snd := (ZZ.fdiv_q term_1.snd term_1.snd divisor) }
+    let __rangefor_cont_1_3 : SparsePolyZZ := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 term_2)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___vanhoeij_truncate_cld_upoly_0_ir __rangefor_idx_1_3 __rangefor_cont_1_3 divisor
+  else
+    ((0 : Int64), __rangefor_cont_1_2)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
+def _loop___vanhoeij_truncate_cld_upoly_1_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_2 : Array SparsePolyZZ) (divisor : ZZ) : (Int64 × Array SparsePolyZZ) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_2)) then
+    let poly_1 : SparsePolyZZ /- ref residual -/ := (__rangefor_cont_0_2[(__rangefor_idx_0_2)]!)
+    let __rangefor_cont_1_1 : SparsePolyZZ := poly_1
+    let __rangefor_idx_1_1 : Nat := (0 : Nat)
+    let __loop_ret___vanhoeij_truncate_cld_upoly_0_1 : (Int64 × SparsePolyZZ) := (_loop___vanhoeij_truncate_cld_upoly_0_ir __rangefor_idx_1_1 __rangefor_cont_1_1 divisor)
+    let __rangefor_cont_1_2 : SparsePolyZZ := __loop_ret___vanhoeij_truncate_cld_upoly_0_1.snd
+    let poly_2 : SparsePolyZZ := __rangefor_cont_1_2
+    let poly_3 : SparsePolyZZ := (SparsePolyZZ.normalization poly_2)
+    let __rangefor_cont_0_3 : Array SparsePolyZZ := (Array.set! __rangefor_cont_0_2 __rangefor_idx_0_2 poly_3)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___vanhoeij_truncate_cld_upoly_1_ir __rangefor_idx_0_3 __rangefor_cont_0_3 divisor
+  else
+    ((0 : Int64), __rangefor_cont_0_2)
+termination_by Array.size __rangefor_cont_0_2 - __rangefor_idx_0_2
+
+partial def __vanhoeij_truncate_cld_upoly_ir (cld : Array SparsePolyZZ) (divisor : ZZ) : Array SparsePolyZZ :=
+  @cpp2lean_assert (divisor > ((0 : Int32)).toInt)
+  let __rangefor_cont_0_1 : Array SparsePolyZZ := cld
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___vanhoeij_truncate_cld_upoly_1_1 : (Int64 × Array SparsePolyZZ) := (_loop___vanhoeij_truncate_cld_upoly_1_ir __rangefor_idx_0_1 __rangefor_cont_0_1 divisor)
+  let __rangefor_cont_0_2 : Array SparsePolyZZ := __loop_ret___vanhoeij_truncate_cld_upoly_1_1.snd
+  let cld_1 : Array SparsePolyZZ := __rangefor_cont_0_2
+  cld_1

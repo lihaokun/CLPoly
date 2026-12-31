@@ -19,6 +19,7 @@ sys.path.insert(0, str(V2_ROOT))
 sys.path.insert(0, str(V2_ROOT / "passes"))
 sys.path.insert(0, str(V2_ROOT / "tests"))
 
+from functools import lru_cache
 from scripts.survey_ast import dump_ast_json
 from pass1_parse import parse_pass
 from pass2_ref_elim import ref_elim_pass
@@ -30,6 +31,7 @@ from pass5_operator_resolve import operator_resolve_pass
 from pass6_ssa_build import ssa_build_pass
 from pass7_loop_lower import loop_lower_pass
 from pass8_codegen import codegen_corpus
+from checked_words import guard_words, verify_assertions
 from ir_types import BinOp, Cast, IfStmt, UnaryOp, Var
 
 
@@ -51,10 +53,16 @@ CONSTRUCTOR_ARITIES = {
 }
 
 
-def dense_constructor_ast(name: str):
+@lru_cache(maxsize=1)
+def dense_record():
     record = dump_ast_json("dense_upoly_zp", timeout=120)
     if record is None or record.get("kind") != "CXXRecordDecl":
         raise RuntimeError("missing dense_upoly_zp record AST")
+    return record
+
+
+def dense_constructor_ast(name: str):
+    record = dense_record()
     arity = CONSTRUCTOR_ARITIES[name]
     matches = []
     for node in record.get("inner", []):
@@ -82,9 +90,7 @@ def dense_method_ast(name: str):
     This is required for names such as `gcd` that collide with free/template
     functions elsewhere in the translation unit.
     """
-    record = dump_ast_json("dense_upoly_zp", timeout=120)
-    if record is None or record.get("kind") != "CXXRecordDecl":
-        raise RuntimeError("missing dense_upoly_zp record AST")
+    record = dense_record()
     matches = [node for node in record.get("inner", [])
                if node.get("kind") == "CXXMethodDecl" and
                node.get("name") == name and
@@ -96,10 +102,10 @@ def dense_method_ast(name: str):
     return matches[0]
 
 
-def lower_method(name: str):
+def method_stages(name: str):
     ast = (dense_constructor_ast(name) if name in CONSTRUCTOR_ARITIES else
-           dense_method_ast(name) if name == "gcd" else
-           dump_ast_json(name, timeout=120))
+           dump_ast_json(name, timeout=120) if name == "inv_prime" else
+           dense_method_ast(name))
     expected_kind = ("CXXConstructorDecl" if name in CONSTRUCTOR_ARITIES else
                      "FunctionDecl" if name == "inv_prime" else "CXXMethodDecl")
     if ast is None or ast.get("kind") != expected_kind:
@@ -112,16 +118,23 @@ def lower_method(name: str):
     hir = lambda_lift_pass(hir)
     hir = lambda_ref_elim_pass(hir)
     hir = iter_recognize_pass(hir)
+    from pass5_operator_resolve import verify_arithmetic_sites, verify_execution_sites
     hir, gaps = operator_resolve_pass(hir)
+    verify_arithmetic_sites(ast, hir)
     if any((gaps.unresolved_op, gaps.cast_miss, gaps.method_miss,
             gaps.op_miss, gaps.constructor_miss)):
         raise RuntimeError(f"unresolved {name} translation gaps: {gaps}")
     mir = loop_lower_pass(ssa_build_pass(hir))
+    verify_execution_sites(mir)
     mir.base_name = (
         "dense_upoly_zp_divrem_nonalias" if name == "divrem" else
         name if name == "inv_prime" or name in CONSTRUCTOR_ARITIES else
         f"dense_upoly_zp_{name}")
-    return mir
+    return ast, hir, mir
+
+
+def lower_method(name: str):
+    return method_stages(name)[2]
 
 
 def _strip_casts(expr):
@@ -178,9 +191,9 @@ def _specialize_divrem_nonalias(body):
 
 
 def generate_strict_gcd() -> str:
-    source = codegen_corpus(
-        [lower_method(name) for name in METHOD_ROOTS],
-        namespace="Generated.StrictGCD")
+    roots = [lower_method(name) for name in METHOD_ROOTS]
+    verify_assertions(roots)
+    source = guard_words(codegen_corpus(roots, namespace="Generated.StrictGCD", template=True))
     forbidden = (
         "sorry", "partial def", "unresolved call", "Array.get!", "Array.set!",
         "get!", "set!", " default", "fuel", "Safe", "oracle", "fallback",

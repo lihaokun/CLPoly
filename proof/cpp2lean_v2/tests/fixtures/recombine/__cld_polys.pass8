@@ -1,0 +1,27 @@
+def _loop___cld_polys_upoly_0_ir (__rangefor_idx_0_2 : Nat) (result_2 : Array SparsePolyZZ) (__rangefor_cont_0_1 : Array SparsePolyZZ) (f_star : SparsePolyZZ) (m : ZZ) : (Int64 × Array SparsePolyZZ) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let h_i_1 : SparsePolyZZ /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    let q_i_1 : SparsePolyZZ := (SparsePolyZZ.empty)
+    let r_i_1 : SparsePolyZZ := (SparsePolyZZ.empty)
+    let __refret_0_1 : (SparsePolyZZ × SparsePolyZZ) := (__upoly_divmod_mod_ir q_i_1 r_i_1 f_star h_i_1 m)
+    let q_i_2 : SparsePolyZZ := __refret_0_1.fst
+    let r_i_2 : SparsePolyZZ := __refret_0_1.snd
+    @cpp2lean_assert (Array.isEmpty r_i_2)
+    let h_prime_1 : SparsePolyZZ := (derivative h_i_1)
+    let h_prime_2 : SparsePolyZZ := (__upoly_mod_coeff_ir h_prime_1 m)
+    let C_i_1 : SparsePolyZZ := (__upoly_mul_mod_ir q_i_2 h_prime_2 m)
+    let C_i_2 : SparsePolyZZ := (__upoly_symmetric_mod_ir C_i_1 m)
+    let result_3 : Array SparsePolyZZ := (Array.push result_2 (id C_i_2))
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___cld_polys_upoly_0_ir __rangefor_idx_0_3 result_3 __rangefor_cont_0_1 f_star m
+  else
+    ((0 : Int64), result_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+partial def __cld_polys_upoly_ir (f_star : SparsePolyZZ) (active_factors : Array SparsePolyZZ) (m : ZZ) : Array SparsePolyZZ :=
+  let result_1 : Array SparsePolyZZ := (#[])
+  let __rangefor_cont_0_1 : Array SparsePolyZZ := active_factors
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___cld_polys_upoly_0_1 : (Int64 × Array SparsePolyZZ) := (_loop___cld_polys_upoly_0_ir __rangefor_idx_0_1 result_1 __rangefor_cont_0_1 f_star m)
+  let result_2 : Array SparsePolyZZ := __loop_ret___cld_polys_upoly_0_1.snd
+  result_2

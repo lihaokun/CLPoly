@@ -733,6 +733,21 @@ def _build_filter_map_lambda(
 # Structured-binding desugar
 # ============================================================
 
+def _repack_before_jump(stmts: list[StmtIR], repack: AssignStmt) -> list[StmtIR]:
+    """Only jumps owned by this loop. Nested loops repack their own element."""
+    out = []
+    for stmt in stmts:
+        if isinstance(stmt, (ContinueStmt, BreakStmt)):
+            out.append(replace(repack))
+        elif isinstance(stmt, IfStmt):
+            stmt = replace(stmt, then_body=_repack_before_jump(stmt.then_body, repack),
+                           else_body=_repack_before_jump(stmt.else_body, repack))
+        elif isinstance(stmt, BlockStmt):
+            stmt = replace(stmt, stmts=_repack_before_jump(stmt.stmts, repack))
+        out.append(stmt)
+    return out
+
+
 def _desugar_decomposition(rf: RangeForStmt) -> RangeForStmt:
     """若 decomposition 非空，在 body 头部注入 LetStmt 展开。"""
     if not rf.decomposition: return rf
@@ -809,7 +824,11 @@ def _desugar_decomposition(rf: RangeForStmt) -> RangeForStmt:
             value=TupleExpr(elems=elems, ty=elem_ty),
         ))
 
-    return replace(rf, body=prelude + list(rf.body) + postlude,
+    # Clang may only expose value_type & for a decomposed map element.
+    # Retain the inferred pair type in the binder as well as its projections.
+    ty = replace(rf.var_ty, inner=elem_ty) if isinstance(rf.var_ty, RefType) else elem_ty
+    body = _repack_before_jump(rf.body, postlude[0]) if postlude else list(rf.body)
+    return replace(rf, var_ty=ty, body=prelude + body + postlude,
                    decomposition=[])
 
 

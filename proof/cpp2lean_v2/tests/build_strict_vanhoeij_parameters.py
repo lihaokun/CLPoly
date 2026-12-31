@@ -51,16 +51,19 @@ def selectParameters (count : Int32) (height originalModulus : ZZ) : Option Para
       if modulus ≤ 8 * count.toInt * residual then none
       else some ⟨divisor, modulus, residual⟩
 
-def cldWidthLoop (cld : Array SparsePolyZZ) (index : Nat) (width : Int32) : Int32 :=
+def cldWidthLoop (cld : Array SparsePolyZZ) (index : Nat) (width : Int32) : RawExec Int32 :=
   if hi : index < cld.size then
     let poly := cld[index]
-    let width := if poly.isEmpty then width else max width ((get_deg poly).toInt32 + 1)
-    cldWidthLoop cld (index + 1) width
-  else width
+    if poly.isEmpty then cldWidthLoop cld (index + 1) width
+    else if fits : poly[0]!.1.deg + 1 < 2 ^ 31 then
+      let next := Int32.ofNat (⟨poly[0]!.1.deg + 1, fits⟩ : Fin (2 ^ 31)).val
+      cldWidthLoop cld (index + 1) (max width next)
+    else .error .arithmeticOverflow
+  else .ok width
 termination_by cld.size - index
-decreasing_by omega
+decreasing_by all_goals omega
 
-def cldWidth (cld : Array SparsePolyZZ) : Int32 := cldWidthLoop cld 0 0
+def cldWidth (cld : Array SparsePolyZZ) : RawExec Int32 := cldWidthLoop cld 0 0
 
 end Generated.StrictVanHoeijParameters
 '''

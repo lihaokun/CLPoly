@@ -1,4 +1,4 @@
-"""Pass 8 codegen 全 corpus smoke：65 + factorize x3 = 67 函数。
+"""Pass 8 codegen 全 corpus smoke：当前翻译范围及 factorize 三个实例。
 
 不验证 lake build（S4 阶段做），仅确保 codegen 不抛异常 + 输出可写。
 按 sorry 数量与代码大小做 quick stats。
@@ -16,15 +16,7 @@ sys.path.insert(0, str(V2_ROOT / "passes"))
 sys.path.insert(0, str(V2_ROOT / "tests"))
 
 from class_map import TRANSLATION_SCOPE
-from pass1_parse import parse_pass
-from pass2_ref_elim import ref_elim_pass
-from pass2b_callsite_ref_elim import callsite_ref_elim_pass
-from pass3_lambda_lift import lambda_lift_pass
-from pass3b_lambda_ref_elim import lambda_ref_elim_pass
-from pass4_iter_recognize import iter_recognize_pass
-from pass5_operator_resolve import operator_resolve_pass
-from pass6_ssa_build import ssa_build_pass
-from pass7_loop_lower import loop_lower_pass
+from build_pass8_corpus import lower_to_mir
 from pass8_codegen import codegen_pass
 from smoke_pass2_full import _get_factorize_instances
 
@@ -48,13 +40,7 @@ def main():
     def process(tag: str, ast):
         nonlocal ok, fail, sorry_total, line_total
         try:
-            h = lambda_ref_elim_pass(lambda_lift_pass(callsite_ref_elim_pass(
-                ref_elim_pass(parse_pass(ast)))))
-            h3 = iter_recognize_pass(h)
-            h4, _ = operator_resolve_pass(h3)
-            mir0 = ssa_build_pass(h4)
-            mir1 = loop_lower_pass(mir0)
-            lean = codegen_pass(mir1)
+            lean = codegen_pass(lower_to_mir(ast, inline_checks=ast["name"] != "__upoly_powmod"))
             (OUT_DIR / f"{tag}.lean").write_text(lean)
             n_sorry = lean.count("sorry")
             n_lines = lean.count("\n") + 1

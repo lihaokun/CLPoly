@@ -1,0 +1,18 @@
+partial def _loop___vanhoeij_singleton_groups_0_ir (i_2 : Int32) (singletons_2 : Array (Array Int32)) (r : Int32) : (Int64 × Array (Array Int32)) :=
+  if (i_2 < r) then
+    @cpp2lean_require (h_nonneg): (i_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((i_2).toInt64.toUInt64) < (Array.size singletons_2))
+    let singletons_3 : Array (Array Int32) := (Array.set! singletons_2 (((i_2).toInt64.toUInt64)).toNat (Array.push (singletons_2[((i_2).toInt64.toUInt64).toNat]!) i_2))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___vanhoeij_singleton_groups_0_ir i_3 singletons_3 r
+  else
+    ((0 : Int64), singletons_2)
+
+partial def __vanhoeij_singleton_groups_ir (r : Int32) : Array (Array Int32) :=
+  @cpp2lean_assert (r >= (0 : Int32))
+  @cpp2lean_require (h_nonneg): (r >= (0 : Int32))
+  let singletons_1 : Array (Array Int32) := (Array.replicate ((((r).toInt64.toUInt64)).toNat) default)
+  let i_1 : Int32 := (0 : Int32)
+  let __loop_ret___vanhoeij_singleton_groups_0_1 : (Int64 × Array (Array Int32)) := (_loop___vanhoeij_singleton_groups_0_ir i_1 singletons_1 r)
+  let singletons_2 : Array (Array Int32) := __loop_ret___vanhoeij_singleton_groups_0_1.snd
+  singletons_2

@@ -9,6 +9,7 @@ import CLPoly.Refinement.VanHoeijRetryRecovery
 import CLPoly.Refinement.VanHoeijRetryCorrectness
 import CLPoly.Refinement.VanHoeijFactorZZ
 import CLPoly.Refinement.VanHoeijRetryTotal
+import CLPoly.Refinement.VanHoeijPass8Total
 
 #print axioms Refinement.StrictHensel.henselTreeInternalNodeCount_add_one
 #print axioms Refinement.StrictHensel.extract_factors_success_size
@@ -18,6 +19,15 @@ import CLPoly.Refinement.VanHoeijRetryTotal
 #print axioms Refinement.StrictRecombine.retryLoop_success_origin
 #print axioms Refinement.StrictRecombine.lllFactorize_success_origin
 #print axioms Refinement.StrictRecombine.nextPrecision_success_exact
+#print axioms Refinement.VanHoeijPass8Pipeline.precisionStep_spec
+#print axioms CheckedInt.narrow32_exact
+#print axioms CheckedInt.narrow64_exact
+#print axioms CheckedInt.double32_exact
+#print axioms CheckedInt.increment32_exact
+#print axioms CheckedInt.notMax_of_lt
+#print axioms Generated.StrictHensel.explicitTargetIndexStep
+#print axioms Refinement.VanHoeijPass8Pipeline.sourceFullLoop_eq
+#print axioms Refinement.StrictRecombine.nextPrecision_fault_iff
 #print axioms Refinement.StrictRecombine.nextPrecision_overflow
 #print axioms Refinement.StrictRecombine.retryLoop_success_nonnegative
 #print axioms Generated.StrictVanHoeijRetry.nextPrecision_increases
@@ -44,3 +54,14 @@ import CLPoly.Refinement.VanHoeijRetryTotal
 #print axioms Refinement.StrictRecombine.concreteRetryAtPrime
 #print axioms Refinement.StrictRecombine.concreteSelectedPrime
 #print axioms Refinement.StrictRecombine.concreteFactorSquarefree_refines_FactorZZCorrect
+
+#print axioms Generated.StrictVanHoeij.nextCldTargetRun_exact
+#print axioms Generated.StrictVanHoeij.nextCldTarget_toInt
+#print axioms Refinement.VanHoeijPass8Pipeline.diagonalNext_exact
+#print axioms Refinement.VanHoeijPass8Pipeline.targetStepRun_exact
+#print axioms Refinement.VanHoeijPass8Pipeline.sourceMatrix_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.starting_ready
+#print axioms Refinement.VanHoeijPass8Pipeline.lift_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.evidence
+#print axioms Refinement.VanHoeijPass8Pipeline.lllFactorize_eq
+#print axioms Refinement.VanHoeijPass8Pipeline.concrete_lllFactorize_succeeds

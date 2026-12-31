@@ -556,7 +556,7 @@ theorem loop_inv_prime_ir_refines (input p s2 s1 c b a : UInt64)
       (a.toNat : ZMod p.toNat))
     (hs2 : (s2.toNat : ZMod p.toNat) * (input.toNat : ZMod p.toNat) =
       (b.toNat : ZMod p.toNat)) :
-    let out := Generated.StrictGCD._loop_inv_prime_0_ir s2 s1 c b a p
+    let out := Generated.StrictGCD._loop_inv_prime_0_ir s2 s1 c b a p hp hb
     out.2.toNat < p.toNat ∧
       (out.2.toNat : ZMod p.toNat) * (input.toNat : ZMod p.toNat) =
         (Nat.gcd a.toNat b.toNat : ZMod p.toNat) := by
@@ -624,12 +624,16 @@ theorem loop_inv_prime_ir_refines (input p s2 s1 c b a : UInt64)
       rw [Nat.gcd_eq_right hdvd]
       exact hs2
 
+theorem word_ne_zero {v : UInt64} (h : 0 < v.toNat) : v ≠ 0 := by
+  intro he
+  simp [he] at h
+
 /-- Correctness of the exact generated inverse entry for a nonzero residue
 modulo a prime. -/
 theorem inv_prime_ir_correct (i p : UInt64)
     (hprime : Nat.Prime p.toNat)
     (hiPos : 0 < i.toNat) (hiP : i.toNat < p.toNat) :
-    let out := Generated.StrictGCD.inv_prime_ir i p
+    let out := Generated.StrictGCD.inv_prime_ir i p (word_ne_zero hprime.pos) (word_ne_zero hiPos)
     out.toNat < p.toNat ∧
       (out.toNat : ZMod p.toNat) * (i.toNat : ZMod p.toNat) = 1 := by
   have hp : p ≠ 0 := by
@@ -657,7 +661,7 @@ theorem inv_prime_ir_correct (i p : UInt64)
 theorem dense_upoly_zp_nmod_inv_ir_correct (this : DenseUPolyZp)
     (a : UInt64) (hprime : Nat.Prime this._p.toNat)
     (haPos : 0 < a.toNat) (haP : a.toNat < this._p.toNat) :
-    let out := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this a
+    let out := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this a (word_ne_zero hprime.pos) (word_ne_zero haPos)
     out.toNat < this._p.toNat ∧
       (out.toNat : ZMod this._p.toNat) *
         (a.toNat : ZMod this._p.toNat) = 1 := by
@@ -667,10 +671,10 @@ theorem dense_upoly_zp_nmod_inv_ir_correct (this : DenseUPolyZp)
 theorem dense_upoly_zp_nmod_inv_ir_mul_mod (this : DenseUPolyZp)
     (a : UInt64) (hprime : Nat.Prime this._p.toNat)
     (haPos : 0 < a.toNat) (haP : a.toNat < this._p.toNat) :
-    let out := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this a
+    let out := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this a (word_ne_zero hprime.pos) (word_ne_zero haPos)
     out.toNat < this._p.toNat ∧
       (out.toNat * a.toNat) % this._p.toNat = 1 := by
-  let out := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this a
+  let out := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this a (word_ne_zero hprime.pos) (word_ne_zero haPos)
   have hcorrect := dense_upoly_zp_nmod_inv_ir_correct this a hprime haPos haP
   dsimp only at hcorrect ⊢
   refine ⟨hcorrect.1, ?_⟩
@@ -818,7 +822,7 @@ theorem preinvert_numerator_value (pn : UInt64) :
 -/
 theorem preinvert_limb_spec (pn : UInt64)
     (hnorm : limbBase / 2 ≤ pn.toNat) :
-    limbBase + (dense_upoly_zp___preinvert_limb_ir pn).toNat =
+    limbBase + (dense_upoly_zp___preinvert_limb_ir pn hnorm).toNat =
       (limbBase ^ 2 - 1) / pn.toNat := by
   have hpnlt : pn.toNat < limbBase := by
     simpa [limbBase] using UInt64.toNat_lt pn
@@ -867,7 +871,7 @@ theorem preinvert_limb_spec (pn : UInt64)
 -/
 theorem preinverse_mul_bounds (pn : UInt64)
     (hnorm : limbBase / 2 ≤ pn.toNat) :
-    let pinv := dense_upoly_zp___preinvert_limb_ir pn
+    let pinv := dense_upoly_zp___preinvert_limb_ir pn hnorm
     let m := limbBase + pinv.toNat
     m * pn.toNat < limbBase ^ 2 ∧
       limbBase ^ 2 ≤ (m + 1) * pn.toNat := by
@@ -875,7 +879,7 @@ theorem preinverse_mul_bounds (pn : UInt64)
   have hpnpos : 0 < pn.toNat := by
     have hhalf : 0 < limbBase / 2 := by norm_num [limbBase]
     omega
-  let pinv := dense_upoly_zp___preinvert_limb_ir pn
+  let pinv := dense_upoly_zp___preinvert_limb_ir pn hnorm
   let m := limbBase + pinv.toNat
   have hm : m = (limbBase ^ 2 - 1) / pn.toNat := by
     simpa [m, pinv] using hspec
@@ -974,8 +978,8 @@ constructor.  This is representation state, not an arithmetic oracle. -/
 def DensePreinvConfigured (this : DenseUPolyZp) : Prop :=
   this._p ≠ 0 ∧
   this._norm = denseNorm this._p ∧
-  this._ninv = dense_upoly_zp___preinvert_limb_ir
-    (this._p <<< this._norm)
+  ∃ high : 2 ^ 63 ≤ (this._p <<< this._norm).toNat,
+    this._ninv = dense_upoly_zp___preinvert_limb_ir (this._p <<< this._norm) high
 
 /-- All arithmetic side conditions consumed by generated preinverse reduction
 follow from the actual dense-object precomputation fields. -/
@@ -991,7 +995,7 @@ theorem densePreinvConfigured_conditions (this : DenseUPolyZp)
     limbBase ^ 2 ≤
       (limbBase + this._ninv.toNat + 1) *
         (this._p <<< this._norm).toNat := by
-  rcases hcfg with ⟨hp, hnormField, hinvField⟩
+  rcases hcfg with ⟨hp, hnormField, _, hinvField⟩
   have hclz := clz_normalizes_uint64 this._p hp
   have hspec := denseNormalizedModulus_spec this._p hp
   let n := this._p.toBitVec.clz.toNat
@@ -2147,8 +2151,8 @@ theorem lll_mod_preinv_ir_correct_of_configured (this : DenseUPolyZp)
 
 /-- Structural factoring of generated nmod multiplication through the exact
 source-level preinverse round. -/
-theorem nmod_mul_eq_preinvRoundIR_core (this : DenseUPolyZp) (a b : UInt64) :
-    dense_upoly_zp_nmod_mul_ir this a b =
+theorem nmod_mul_eq_preinvRoundIR_core (this : DenseUPolyZp) (a b : UInt64) (hp : this._p ≠ 0) :
+    dense_upoly_zp_nmod_mul_ir this a b hp =
       let prod : UInt128 :=
         uint128_of_uint64 (a <<< this._norm) * uint128_of_uint64 b
       (preinvRoundIR
@@ -2179,7 +2183,7 @@ theorem nmod_mul_ir_correct (this : DenseUPolyZp) (a b : UInt64)
       (limbBase + this._ninv.toNat + 1) *
         (this._p <<< this._norm).toNat)
     (ha : a.toNat < this._p.toNat) :
-    (dense_upoly_zp_nmod_mul_ir this a b).toNat =
+    (dense_upoly_zp_nmod_mul_ir this a b (word_ne_zero (Nat.zero_lt_of_lt ha))).toNat =
       (a.toNat * b.toNat) % this._p.toNat := by
   let pn := this._p <<< this._norm
   let ashift := a <<< this._norm
@@ -2233,7 +2237,7 @@ theorem nmod_mul_ir_correct (this : DenseUPolyZp) (a b : UInt64)
 theorem nmod_mul_ir_correct_of_configured (this : DenseUPolyZp)
     (a b : UInt64) (hcfg : DensePreinvConfigured this)
     (ha : a.toNat < this._p.toNat) :
-    (dense_upoly_zp_nmod_mul_ir this a b).toNat =
+    (dense_upoly_zp_nmod_mul_ir this a b (word_ne_zero (Nat.zero_lt_of_lt ha))).toNat =
       (a.toNat * b.toNat) % this._p.toNat := by
   rcases densePreinvConfigured_conditions this hcfg with
     ⟨hn, hpn, hpnB, hnorm, hmul, hlower⟩
@@ -2246,12 +2250,12 @@ theorem quotientCoeff_eliminates_lead (this : DenseUPolyZp)
     (hprime : Nat.Prime this._p.toNat)
     (hr : r.toNat < this._p.toNat)
     (hleadPos : 0 < lead.toNat) (hlead : lead.toNat < this._p.toNat) :
-    let invLc := dense_upoly_zp_nmod_inv_ir this lead
-    let qi := dense_upoly_zp_nmod_mul_ir this r invLc
+    let invLc := dense_upoly_zp_nmod_inv_ir this lead hcfg.1 (word_ne_zero hleadPos)
+    let qi := dense_upoly_zp_nmod_mul_ir this r invLc hcfg.1
     qi.toNat < this._p.toNat ∧
       (qi.toNat * lead.toNat) % this._p.toNat = r.toNat := by
-  let invLc := dense_upoly_zp_nmod_inv_ir this lead
-  let qi := dense_upoly_zp_nmod_mul_ir this r invLc
+  let invLc := dense_upoly_zp_nmod_inv_ir this lead hcfg.1 (word_ne_zero hleadPos)
+  let qi := dense_upoly_zp_nmod_mul_ir this r invLc hcfg.1
   have hpPos : 0 < this._p.toNat := hprime.pos
   have hmul : qi.toNat = (r.toNat * invLc.toNat) % this._p.toNat := by
     exact nmod_mul_ir_correct_of_configured this r invLc hcfg hr
@@ -2282,14 +2286,14 @@ theorem quotientCoeff_eliminates_lead (this : DenseUPolyZp)
   definitions therefore gives the same fixed-width program; no `% p`, L2
   multiplication, or specification oracle is introduced.
 -/
-theorem nmod_mul_eq_preinvRoundIR (this : DenseUPolyZp) (a b : UInt64) :
-    dense_upoly_zp_nmod_mul_ir this a b =
+theorem nmod_mul_eq_preinvRoundIR (this : DenseUPolyZp) (a b : UInt64) (hp : this._p ≠ 0) :
+    dense_upoly_zp_nmod_mul_ir this a b hp =
       let prod : UInt128 :=
         uint128_of_uint64 (a <<< this._norm) * uint128_of_uint64 b
       (preinvRoundIR
         (uint128_lo (prod >>> (64 : UInt128)))
         (uint128_lo prod)
         (this._p <<< this._norm) this._ninv) >>> this._norm :=
-  nmod_mul_eq_preinvRoundIR_core this a b
+  nmod_mul_eq_preinvRoundIR_core this a b hp
 
 end CLPoly.Impl.StrictWordArithmetic

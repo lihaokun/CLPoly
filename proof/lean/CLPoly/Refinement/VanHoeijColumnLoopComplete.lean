@@ -58,15 +58,15 @@ theorem columnLoop_complete_of_full_width (execution : ControllerExecution)
         · rw [dif_neg he] at hrun
           have hp := nextCldTarget_progress target width hpositive
             (column_target_lt target width he targetBound)
-          have hn : 0 < nextCldTarget target width := by
+          have hn : 0 < nextCldTarget target width hpositive targetBound := by
             apply Int32.lt_iff_toInt_lt.mpr
             have ht := Int32.lt_iff_toInt_lt.mp hpositive
-            change (0 : Int) < (nextCldTarget target width).toInt
+            change (0 : Int) < (nextCldTarget target width hpositive targetBound).toInt
             change (0 : Int) < target.toInt at ht
             omega
           have hd := execution.targetDecreases target width hpositive he targetBound
           rw [hmeasure] at hd
-          exact ih _ hd (nextCldTarget target width)
+          exact ih _ hd (nextCldTarget target width hpositive targetBound)
             (execution.targetBound target width hpositive he targetBound) hn next hrun rfl
 
 end Refinement.StrictRecombine

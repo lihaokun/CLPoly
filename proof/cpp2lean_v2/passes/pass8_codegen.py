@@ -31,12 +31,13 @@ Sorry 降级（残留容错，不阻塞 Pass 8）：
 from __future__ import annotations
 import sys
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 from typing import Optional
 
 sys.path.insert(0, str(Path(__file__).resolve().parent.parent))
 
+from class_map import CHECKED_COUNTERS, OPTIONAL_OUTPUT_TYPES
 from ir_types import (
     BaseType, NamedType, UnknownType, TypeIR, PairType, TupleType,
     OptionType, StdMapType, ArrayType, RefType, PtrType,
@@ -52,6 +53,9 @@ from ir_types import (
 # ============================================================
 # 常量表（与 v1 lean_codegen 对齐 + v2 新增）
 # ============================================================
+
+HENSEL_COUNTER = CHECKED_COUNTERS["__hensel_lift"][1]
+FULL_COUNTER = CHECKED_COUNTERS["__vanhoeij_full_precision"][1]
 
 # Lean 4 关键字（不全，只列 SSA 名常见冲突；如撞需 «»）
 LEAN_KEYWORDS = frozenset({
@@ -136,6 +140,11 @@ class EmitCtx:
     # 阶段 G 收尾：当前函数 body 中所有被引用的 (var_name, version) 集合
     # emit_stmt 看 LetStmt 的 var 是否在此集合，否则加 `_` 前缀避免 unused 警告
     used_vars: set[tuple[str, int]] = field(default_factory=set)
+    aggregate: bool = False
+    optional_output: Optional[str] = None
+    raw: bool = False
+    template: bool = False
+    arities: dict[str, int] = field(default_factory=dict)
 
 
 # ============================================================
@@ -213,6 +222,9 @@ def emit_type(ty: Optional[TypeIR]) -> str:
         # MIR 阶段不应有 RefType 残留——降级为 inner 类型 + 注释
         return f"{emit_type(ty.inner)} /- ref residual -/"
     if isinstance(ty, PtrType):
+        # The model's immutable polynomial order is a value tag, not a heap slice.
+        if ty.elem == NamedType("MonomialOrder") and ty.is_const:
+            return "MonomialOrder"
         return f"RawPtr {_paren(emit_type(ty.elem))}"
     # FuncType: Pass 3 lifted lambda 的具体签名（阶段 F #3）
     from ir_types import FuncType
@@ -271,6 +283,16 @@ def emit_lit(l: Lit) -> str:
 
 def emit_expr(e: ExprIR, ctx: EmitCtx) -> str:
     """ExprIR → Lean 表达式字符串。"""
+    if ctx.raw:
+        from pass8_raw import checked_expr
+        result = checked_expr(e, ctx)
+        if result is not None:
+            return result
+    if isinstance(e, (BinOp, UnaryOp)):
+        from pass5_operator_resolve import verify_operation
+        verify_operation(e)
+        if e.site is not None and not ctx.template:
+            raise ValueError(f"checked operation in pure emitter: {e.site}")
     if isinstance(e, Var):
         return emit_var_name(e, ctx)
 
@@ -393,21 +415,44 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
     """Call → Lean 调用表达式。callee 解析顺序：FUNC_MAP / LEAN_BUILTINS /
     LEAN_STDLIB / NOOP_FUNCS / TRANSLATION_SCOPE（加 _ir）/ 显式带 . 方法 /
     _lambda_/_loop_/已 _ir 后缀 / 兜底 sorry。"""
+    def apply(name, args):
+        call = f"({name} {args})" if args else name
+        if ctx.raw:
+            from pass8_raw import bind_call
+            return bind_call(e, ctx, name, call)
+        return call
+
     callee = e.callee
     if isinstance(callee, UnresolvedOp):
         return _sorry(f"unresolved call: {callee.op_name}")
     # 阶段 G-A：callee 是 Var（local var lambda 调用）→ 直 emit `(var args...)`
     if isinstance(callee, Var):
         callee_str = emit_var_name(callee, ctx)
-        if not e.args:
-            return callee_str
         args_str = " ".join(_paren(emit_expr(a, ctx)) for a in e.args)
-        return f"({callee_str} {args_str})"
+        return apply(callee_str, args_str)
     if not isinstance(callee, str):
         return _sorry(f"non-str callee: {type(callee).__name__}")
 
+    if any(name == callee for name, _ in OPTIONAL_OUTPUT_TYPES):
+        output = OPTIONAL_OUTPUT_TYPES.get((callee, len(e.args)))
+        if (output is None or not isinstance(e.args[-1], Lit)
+                or e.args[-1].ty != BaseType.BOOL or type(e.args[-1].value) is not bool
+                or not isinstance(e.ty, PairType) or e.ty.snd != OptionType(output)):
+            raise ValueError(f"{callee}: unlowered optional output call")
     args_str = " ".join(_paren(emit_expr(a, ctx)) for a in e.args)
-    no_args = not args_str.strip()
+
+    if callee == "__iterator_succ":
+        if not ctx.template or len(e.args) != 1:
+            raise ValueError("iterator step requires checked emission")
+        return f"({args_str} + (1 : Int64))"
+
+    if callee == "Array.sort" and len(e.args) == 2:
+        array, cmp = (emit_expr(a, ctx) for a in e.args)
+        # std::sort uses a strict comparator, List.mergeSort needs a weak one.
+        # Bind the comparator outside the two arguments' scope. This also
+        # gives partial applications and lambdas the same precedence.
+        return (f"({_paren(array)}.toList.mergeSort "
+                f"(let cmp := ({cmp}); fun a b => !(cmp b a))).toArray")
 
     # 查表（顺序与 v1 一致）
     try:
@@ -424,6 +469,7 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
         "Array.empty": "#[]",
         "Array.mk": "Array.mk",
         "Array.set!": "Array.set!",
+        "List.set": "List.set",
         "Array.size_u64": "Array.size_u64",
         "Array.filter": "Array.filter",
         "Array.filterMap": "Array.filterMap",
@@ -434,9 +480,8 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
     }
     NOOP_FUNCS = {"reserve"}
 
-    # assert / unknown_func → ()
     if callee in ASSERT_FAIL_NAMES or callee == "unknown_func":
-        return "()"
+        raise ValueError(f"unlowered call: {callee}")
 
     # `__builtin_expect` is a compiler branch-prediction hint and has exactly
     # the operational value of its first argument.
@@ -449,6 +494,23 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
     # 模板含 {a0}/{a1}/... 占位符，按位置 args 替换为实际表达式
     if callee.startswith("__ctor__"):
         template = callee[len("__ctor__"):]
+        if template == "Rng.mk {a0}":
+            if len(e.args) != 1:
+                raise ValueError("unexpected Rng.mk arity")
+            seed = e.args[0]
+            while isinstance(seed, Cast) and seed.target_ty in (BaseType.UINT32, BaseType.UINT64):
+                seed = seed.expr
+            if (isinstance(seed, Call) and seed.callee == "__cast__({x}).toUInt64"
+                    and len(seed.args) == 1):
+                seed = seed.args[0]
+            if seed is e.args[0] and getattr(seed, "ty", None) == NamedType("Rng"):
+                return emit_expr(seed, ctx)
+            if (isinstance(seed, Lit) and type(seed.value) is int
+                    and seed.ty in (BaseType.INT32, BaseType.INT64, BaseType.UINT32,
+                                    BaseType.UINT64, BaseType.NAT)
+                    and 0 <= seed.value < 2**31):
+                return f"(Rng.mk ({seed.value} : Int32))"
+            raise ValueError("unsupported Rng.mk seed: expected a nonnegative Int32 literal")
         # vector(n, T()) 特判：模板 `Array.replicate (({a0}).toNat) {a1}` 中
         # {a1} 若是 Unit literal（来自 C++ 默认构造的 fallback），改用 `default`
         # 让 Lean 按上下文 Inhabited 实例推断 element 默认值。
@@ -473,8 +535,11 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
         # ZZ:1 特判：模板 `(({a0}) : Int)` 是类型 ascription 不实际转换。
         # 按 a0 实际类型选 .toInt / .toNat → Int 等。
         if template == "(({a0}) : Int)" and len(e.args) == 1:
-            inner = emit_expr(e.args[0], ctx)
-            arg_ty = getattr(e.args[0], 'ty', None)
+            arg = e.args[0]
+            if isinstance(arg, Call) and arg.callee == "__cast__{x}":
+                arg = arg.args[0]
+            inner = emit_expr(arg, ctx)
+            arg_ty = getattr(arg, "ty", None)
             if arg_ty in (BaseType.INT64, BaseType.INT32):
                 return f"({inner}).toInt"
             if arg_ty in (BaseType.UINT64, BaseType.UINT32):
@@ -529,7 +594,7 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
         return f"{{ {obj} with {field} := {val} }}"
 
     if callee in LEAN_BUILTINS:
-        return callee if no_args else f"({callee} {args_str})"
+        return apply(callee, args_str)
     if callee in FUNC_MAP:
         lean_name = FUNC_MAP[callee][0]
         # 阶段 G7：poly_convert 3-arg overload 派生（Pass 2b 仅处理顶层 Call，
@@ -542,13 +607,13 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
         # degree 2-arg: poly + main_var (vs 1-arg: poly only)
         if callee == "degree" and len(e.args) == 2:
             lean_name = "degree2"
-        return lean_name if no_args else f"({lean_name} {args_str})"
+        return apply(lean_name, args_str)
     _func_map_targets = {v[0] for v in FUNC_MAP.values()}
     if callee in _func_map_targets:
-        return callee if no_args else f"({callee} {args_str})"
+        return apply(callee, args_str)
     if callee in LEAN_STDLIB:
         lean_name = LEAN_STDLIB[callee]
-        return lean_name if no_args else f"({lean_name} {args_str})"
+        return apply(lean_name, args_str)
     if callee in NOOP_FUNCS:
         return args_str.split()[0] if args_str else "()"
     if callee in TRANSLATION_SCOPE:
@@ -576,21 +641,21 @@ def emit_call(e: Call, ctx: EmitCtx) -> str:
             ir_name = f"{callee}_{picked}_ir"
         else:
             ir_name = f"{callee}_ir"
-        return ir_name if no_args else f"({ir_name} {args_str})"
+        return apply(ir_name, args_str)
     # 已带 _ir 后缀（loop / lifted lambda）
     if callee.endswith("_ir"):
-        return callee if no_args else f"({callee} {args_str})"
+        return apply(callee, args_str)
     # _lambda_<host>_N / _loop_<host>_<id> — Call.callee 来自 base_name（无 _ir），
     # MIRFunc.lean_name 给它加了 _ir，所以这里也要加。
     if callee.startswith(("_lambda_", "_loop_")):
         ir_name = f"{callee}_ir"
-        return ir_name if no_args else f"({ir_name} {args_str})"
+        return apply(ir_name, args_str)
     # 含 "." 的方法名（CLASS_MAP 已映射）
     if "." in callee:
-        return callee if no_args else f"({callee} {args_str})"
+        return apply(callee, args_str)
     # 普通 ident
     if callee.isidentifier():
-        return callee if no_args else f"({callee} {args_str})"
+        return apply(callee, args_str)
     return _sorry(f"unknown callee: {raw}")
 
 
@@ -646,18 +711,16 @@ def emit_stmt(s: MIRStmt, ctx: EmitCtx) -> str:
     pad = "  " * ctx.indent
 
     if isinstance(s, LetStmt):
-        # Clang lowers `assert(c)` to a dummy side-effect value containing an
-        # assert-failure call.  Pass 2 already records `c` as a RequireStmt;
-        # the dummy Unit/0 conditional is not part of the C++ result value and
-        # is ill-typed if emitted literally in Lean.
+        # An assert must already be an explicit RequireStmt by this point.
         if s.var.name.startswith("__sideeff") \
                 and isinstance(s.value, CondExpr):
             branches = (s.value.then_e, s.value.else_e)
             if any(isinstance(x, Call) and isinstance(x.callee, str)
                    and x.callee in {"__assert_fail", "__assert_rtn", "__assert"}
                    for x in branches):
-                return f"{pad}-- assert side effect represented by RequireStmt"
-        ty_str = emit_type(s.ty)
+                raise ValueError("unlowered assert side effect")
+        from pass8_raw import result_type
+        ty_str = result_type(s.ty) if ctx.raw else emit_type(s.ty)
         # 上下文对齐：RHS 是 Lit 且 ty 与 LetStmt.ty 不一致 → 重标 Lit 类型对齐
         # （修上游 Pass 5 cast 缺失的 silent bug，如 RangeFor i 索引 Nat 但
         # Lit 标 Int32）
@@ -681,9 +744,23 @@ def emit_stmt(s: MIRStmt, ctx: EmitCtx) -> str:
         return f"{pad}let {var_str} : {ty_str} := {val_str}"
 
     if isinstance(s, RequireStmt):
-        # MIR 中 require 通常已被 hoist 到 func sig；body 内残留作注释
+        if ctx.raw:
+            faults = {"assert": "RawFault.assertionFailure", "uniform_int_distribution": "RawFault.arithmeticDomain",
+                      "UB-3 empty_container": "(RawFault.outOfBounds 0 0)"}
+            if s.source not in faults:
+                raise ValueError(f"unexpected detached obligation {s.source}")
+            return f"{pad}if !({emit_expr(s.cond, ctx)}) then throw {faults[s.source]}"
+        if not ctx.template:
+            raise ValueError(f"obligation {s.source} requires RawExec or a proof emitter")
+        if s.source not in {"UB-1 div_by_zero", "UB-2 array_oob", "UB-3 empty_container",
+                            "UB cast: nonneg", "UB cast: fits_int32", "UB cast: fits_int64",
+                            "assert", "uniform_int_distribution"}:
+            raise ValueError(f"unsupported template condition: {s.source}")
+        # Unconsumed template conditions must never form valid Lean.
         cond = emit_expr(s.cond, ctx)
-        return f"{pad}-- require ({s.name}): {cond}"
+        if s.source == "assert":
+            return f"{pad}@cpp2lean_assert {cond}"
+        return f"{pad}@cpp2lean_require ({s.name}): {cond}"
 
     if isinstance(s, PhiStmt):
         # PhiStmt 在 emit_cfg 中通过 merge BB lambda params 处理；
@@ -709,7 +786,7 @@ def emit_param(p: HIRParam) -> str:
     return f"({_safe_ident(name)} : {emit_type(p.ty)})"
 
 
-def emit_params(params: list[HIRParam], used_names: Optional[set[str]] = None) -> str:
+def emit_params(params: list[HIRParam], used_names: Optional[set[str]] = None, *, raw=False) -> str:
     """params → Lean 参数列表（空格分隔）。
     阶段 G 收尾：若提供 used_names（函数体中读到的 Var.name 集合），未读 param 加 `_` 前缀。"""
     if not params:
@@ -722,7 +799,8 @@ def emit_params(params: list[HIRParam], used_names: Optional[set[str]] = None) -
         if used_names is not None and name and name not in used_names \
                 and not name.startswith("_"):
             name = f"_{name}"
-        parts.append(f"({_safe_ident(name)} : {emit_type(p.ty)})")
+        from pass8_raw import result_type
+        parts.append(f"({_safe_ident(name)} : {result_type(p.ty) if raw else emit_type(p.ty)})")
     return " ".join(parts)
 
 
@@ -730,10 +808,111 @@ def emit_params(params: list[HIRParam], used_names: Optional[set[str]] = None) -
 # S2: CFG / 终止子 emit
 # ============================================================
 
+def _emit_powmod_loop(f: MIRFunc, ctx: EmitCtx) -> str:
+    """Keep the positive guard in scope across two single-phi diamonds.
+
+    Only the proof shape is specialized. Read both arms, phi inputs, arithmetic
+    and tail arguments from the CFG, including the actual UB-1 obligations.
+    """
+    def check(ok, what):
+        if not ok:
+            raise ValueError(f"{f.lean_name}: unsupported powmod {what}")
+
+    seen = set()
+
+    def take(index, term, *kinds):
+        block = f.cfg.blocks.get(index)
+        check(block is not None and index == block.bb_id and index not in seen
+              and isinstance(block.terminator, term)
+              and tuple(map(type, block.stmts)) == kinds, f"block {index}")
+        seen.add(index)
+        return block
+
+    def diamond(branch, condition, term, *extra):
+        yes = take(branch.then_bb, JumpTerm, LetStmt, LetStmt)
+        no = take(branch.else_bb, JumpTerm)
+        check(yes.terminator == no.terminator, "join")
+        join = take(yes.terminator.target, term, PhiStmt, *extra)
+        phi = join.stmts[0]
+        check(set(phi.sources) == {yes.bb_id, no.bb_id}, "phi predecessors")
+        lines = [f"    let {emit_var_name(phi.target)} : {emit_type(phi.ty)} :=",
+                 f"      if {condition} then"]
+        for arm in (yes, no):
+            for stmt in arm.stmts:
+                # No extra nested arithmetic or side-effect-only statements.
+                v = stmt.value
+                check((isinstance(v, BinOp) and v.op == "*" and v.ty == poly
+                       and isinstance(v.lhs, Var) and isinstance(v.rhs, Var))
+                      or (isinstance(v, Call) and v.callee == "__upoly_mod"
+                          and len(v.args) == 2 and all(isinstance(a, Var) for a in v.args)),
+                      "polynomial operation")
+                lines.append(emit_stmt(stmt, replace(ctx, indent=4)))
+            source = phi.sources[arm.bb_id]
+            check(isinstance(source, Var), "phi input")
+            lines.append("        " + emit_expr(source, ctx))
+            if arm is yes:
+                lines.append("      else")
+        return join, lines
+
+    zz, poly = NamedType("ZZ"), NamedType("SparsePolyZp")
+    zero = Call("__ctor__(({a0}) : Int)", [Lit(0)], zz)
+    two = Call("__ctor__(({a0}) : Int)", [Lit(2)], zz)
+
+    def checked(op, expr, req):
+        check(isinstance(expr, BinOp) and expr.op == op and expr.ty == zz
+              and expr.site is None and expr.lhs == exponent and expr.rhs == two,
+              f"{op} by two")
+        check(req.source == "UB-1 div_by_zero" and req.name == "h_nonzero"
+              and req.cond == BinOp("!=", expr.rhs, Lit(0, zz), BaseType.BOOL),
+              f"{op} nonzero obligation")
+        divisor = emit_expr(expr.rhs, ctx)
+        proof = f"(⟨{divisor}, by decide⟩ : {{d : ZZ // d ≠ 0}}).val"
+        return f"({emit_expr(expr.lhs, ctx)} {expr.op} {proof})"
+
+    check(not f.requires and len(f.params) == 4 and f.params[0].name == "e_2", "signature")
+    entry = take(f.cfg.entry, CondJumpTerm).terminator
+    check(isinstance(entry.cond, BinOp) and isinstance(entry.cond.lhs, Var)
+          and entry.cond.lhs.lean_name() == f.params[0].name
+          and entry.cond.lhs.ty == f.params[0].ty == zz, "exponent parameter")
+    exponent = entry.cond.lhs
+    check(entry.cond == BinOp(">", exponent, zero, BaseType.BOOL), "positive guard")
+    done = take(entry.else_bb, ReturnTerm)
+    output = done.terminator.value
+    check(isinstance(output, TupleExpr) and len(output.elems) == 2 and
+          isinstance(output.elems[0], Lit) and isinstance(output.elems[1], Var), "exit")
+    step = take(entry.then_bb, CondJumpTerm, RequireStmt)
+    parity = step.terminator.cond
+    check(isinstance(parity, BinOp) and parity.op == "!=" and parity.rhs == zero
+          and parity.site is None and parity.ty == BaseType.BOOL, "parity")
+    rem = checked("%", parity.lhs, step.stmts[0])
+    half, result = diamond(step.terminator,
+                           f"({rem} {parity.op} {emit_expr(parity.rhs, ctx)})",
+                           CondJumpTerm, RequireStmt, LetStmt)
+    _, req, assign = half.stmts
+    div = checked("/", assign.value, req)
+    check(assign.ty == zz and half.terminator.cond ==
+          BinOp(">", assign.var, zero, BaseType.BOOL), "square guard")
+    recur, base = diamond(half.terminator, emit_expr(half.terminator.cond, ctx), TailCallTerm)
+    tail = recur.terminator
+    check(tail.target_func == f.base_name and len(tail.args) == 4 and
+          all(isinstance(arg, Var) for arg in tail.args) and tail.args[0] == assign.var,
+          "recursive descent")
+    check(seen == set(f.cfg.blocks), "unconsumed blocks")
+    inner = replace(ctx, indent=2)
+    return "\n".join([
+        f"  if hpos : {emit_expr(entry.cond, ctx)} then", *result,
+        f"    let {emit_var_name(assign.var)} : {emit_type(assign.ty)} := {div}", *base,
+        emit_terminator(tail, recur.bb_id, inner), "  else",
+        emit_terminator(done.terminator, done.bb_id, inner)])
+
+
 def emit_cfg(cfg: CFG, base_indent: int = 1,
               caller_instance: str = "",
               func_instances: Optional[dict[str, set[str]]] = None,
-              lifted_caps: Optional[dict[str, list[str]]] = None) -> str:
+              lifted_caps: Optional[dict[str, list[str]]] = None,
+              aggregate: bool = False, optional_output: Optional[str] = None,
+              powmod_loop: MIRFunc | None = None, raw: bool = False,
+              template: bool = False, arities: dict[str, int] | None = None) -> str:
     """MIRFunc.cfg → Lean 函数体表达式（不含 def 头/尾）。
 
     算法（见 pass8_codegen 文档 S2）：
@@ -796,8 +975,9 @@ def emit_cfg(cfg: CFG, base_indent: int = 1,
         for s in bb.stmts:
             if isinstance(s, LetStmt):
                 _scan_var_reads(s.value)
-            # RequireStmt 在 Pass 8 emit 为 Lean 注释（`-- require ...`），其中
-            # 的 Var 引用不算 Lean 实际 use → 跳过，否则被 linter 标 unused
+            elif isinstance(s, RequireStmt) and s.source == "assert":
+                # Keep the original SSA name for checked assertion operands.
+                _scan_var_reads(s.cond)
             elif isinstance(s, PhiStmt):
                 for src in s.sources.values():
                     _scan_var_reads(src)
@@ -813,11 +993,15 @@ def emit_cfg(cfg: CFG, base_indent: int = 1,
                    caller_instance=caller_instance,
                    func_instances=func_instances or {},
                    lifted_caps=lifted_caps or {},
-                   used_vars=used)
+                   used_vars=used, aggregate=aggregate, optional_output=optional_output,
+                   raw=raw, template=template, arities=arities or {})
     # 把 lean_name 形式（"name_ver"）也追加到 used_vars 集中（key=("name_ver", 0)
     # 与 (name, ver) 二选一匹配 emit_stmt 的 lookup 即可）
     for lname in used_lean_names:
         used.add((lname, 0))
+
+    if powmod_loop is not None:
+        return _emit_powmod_loop(powmod_loop, ctx)
 
     # 顺序：先 emit 所有 merge BB lambdas（被调用者后序），再 emit entry
     # BB inline。Merge BB body 引用 caller-scope vars 通过 Lean 闭包捕获——
@@ -838,7 +1022,23 @@ def emit_cfg(cfg: CFG, base_indent: int = 1,
     for ml in merge_lines:
         parts.append(ml)
     parts.append(entry_lines)
-    return "\n".join(parts)
+    body = "\n".join(parts)
+    if template:
+        check_template_conditions(cfg, ctx, body)
+    return body
+
+
+def check_template_conditions(cfg, ctx, body):
+    """Do not lose or duplicate requirements while hoisting join blocks."""
+    from collections import Counter
+
+    expected = Counter(emit_stmt(stmt, ctx).strip()
+                       for block in cfg.blocks.values() for stmt in block.stmts
+                       if isinstance(stmt, RequireStmt))
+    actual = Counter(line.strip() for line in body.splitlines()
+                     if line.lstrip().startswith("@cpp2lean_"))
+    if expected != actual:
+        raise ValueError(f"template conditions changed: missing {expected-actual}, extra {actual-expected}")
 
 
 def emit_merge_lambda(bb_id: int, ctx: EmitCtx) -> str:
@@ -868,13 +1068,9 @@ def emit_merge_lambda(bb_id: int, ctx: EmitCtx) -> str:
         header = f"{pad}let bb_{bb_id} := fun {params_str} =>"
     else:
         header = f"{pad}let bb_{bb_id} := (fun _ : Unit =>"
-    inner_ctx = EmitCtx(indent=ctx.indent + 1, cfg=ctx.cfg,
-                          merge_bbs=ctx.merge_bbs,
-                          caller_instance=ctx.caller_instance,
-                          func_instances=ctx.func_instances,
-                          merge_free_vars=ctx.merge_free_vars,
-                          lifted_caps=ctx.lifted_caps,
-                          used_vars=ctx.used_vars)
+    inner_ctx = replace(ctx, indent=ctx.indent + 1)
+    if ctx.raw:
+        header += " do"
     body = emit_bb_inline(bb_id, inner_ctx)
     if not all_params:
         return f"{header}\n{body}\n{pad}) ()"
@@ -1018,10 +1214,15 @@ def emit_bb_inline(bb_id: int, ctx: EmitCtx) -> str:
             continue  # phi 在 merge lambda params 中处理
         seen_non_phi = True
         if isinstance(s, RequireStmt):
-            # require 当前作注释（语义由调用方前置 prop 处理；S3 时再决定）
             lines.append(emit_stmt(s, ctx))
             continue
         if isinstance(s, LetStmt):
+            if ctx.aggregate and isinstance(s.value, UnknownExpr) and s.value.kind == "CXXThrowExpr":
+                if ctx.raw:
+                    lines.append(f"{pad}throw .arithmeticOverflow")
+                    return "\n".join(lines)
+                # A throw exits this block. The strict caller maps it to RawFault.
+                raise ValueError("C++ throw requires RawExec")
             lines.append(emit_stmt(s, ctx))
             continue
         # 不应到这（PhiStmt 在 phi 段后已 break；其它 MIRStmt 不允许）
@@ -1039,15 +1240,32 @@ def emit_terminator(t, src_bb_id: int, ctx: EmitCtx) -> str:
     if isinstance(t, JumpTerm):
         return emit_jump_to(t.target, src_bb_id, ctx)
     if isinstance(t, CondJumpTerm):
+        if (ctx.optional_output and isinstance(t.cond, Cast)
+                and t.cond.cast_kind == "PointerToBoolean"
+                and isinstance(t.cond.expr, Var) and t.cond.expr.name == ctx.optional_output):
+            # Both branches join the same continuation. Only the true arm
+            # writes through the pointer. Return the write as an optional value.
+            yes, no = ctx.cfg.blocks[t.then_bb], ctx.cfg.blocks[t.else_bb]
+            write = yes.stmts[0].value if len(yes.stmts) == 1 and isinstance(yes.stmts[0], LetStmt) else None
+            if not (isinstance(write, Call) and write.callee == "__write__" and len(write.args) == 2
+                    and isinstance(write.args[0], UnaryOp) and write.args[0].op == "*"
+                    and write.args[0].operand == t.cond.expr and not no.stmts
+                    and isinstance(write.args[1], Var) and write.args[1].ty == t.cond.expr.ty.elem
+                    and isinstance(yes.terminator, JumpTerm) and yes.terminator == no.terminator):
+                raise ValueError("unsupported optional pointer output control flow")
+            join = yes.terminator.target
+            when_set = emit_jump_to(join, t.then_bb, ctx).strip()
+            when_null = emit_jump_to(join, t.else_bb, ctx).strip()
+            if when_set != when_null:
+                raise ValueError("optional output changes the continuation")
+            flag = emit_var_name(t.cond.expr)
+            value = emit_expr(write.args[1], ctx)
+            if ctx.raw:
+                return f"{pad}pure ((← {when_set}), if {flag} then some {value} else none)"
+            return f"{pad}({when_set}, if {flag} then some {value} else none)"
         cond_str = emit_expr(t.cond, ctx)
         # 子分支缩进 +1
-        inner_ctx = EmitCtx(indent=ctx.indent + 1, cfg=ctx.cfg,
-                              merge_bbs=ctx.merge_bbs,
-                              caller_instance=ctx.caller_instance,
-                              func_instances=ctx.func_instances,
-                              merge_free_vars=ctx.merge_free_vars,
-                          lifted_caps=ctx.lifted_caps,
-                          used_vars=ctx.used_vars)
+        inner_ctx = replace(ctx, indent=ctx.indent + 1)
         then_str = emit_jump_to(t.then_bb, src_bb_id, inner_ctx)
         else_str = emit_jump_to(t.else_bb, src_bb_id, inner_ctx)
         return (f"{pad}if {cond_str} then\n"
@@ -1055,6 +1273,8 @@ def emit_terminator(t, src_bb_id: int, ctx: EmitCtx) -> str:
                 f"{pad}else\n"
                 f"{else_str}")
     if isinstance(t, ReturnTerm):
+        if ctx.raw:
+            return f"{pad}pure ({emit_expr(t.value, ctx) if t.value is not None else '()'})"
         if t.value is None:
             return f"{pad}()"
         return f"{pad}{emit_expr(t.value, ctx)}"
@@ -1072,10 +1292,10 @@ def emit_terminator(t, src_bb_id: int, ctx: EmitCtx) -> str:
 # S3: MIRFunc / 文件级 emit
 # ============================================================
 
-def _collect_used_names_in_cfg(cfg: 'CFG') -> set[str]:
+def _collect_used_names_in_cfg(cfg: 'CFG', raw=False) -> set[str]:
     """扫描 cfg 收集所有被读取的 Var 名称（含版本 lean_name）。
     阶段 G：emit_params 用这个判断 param 是否 unused。
-    跳过 RequireStmt（emit 为注释）。
+    RawExec 收集实际执行的 RequireStmt 操作数，模板中的派生条件复用原表达式。
     注：仅当 Var.version=0 时把 e.name 加入 used（param 是 version=0 形态）；
     Var.version>0 加 lean_name（"name_ver"）。这样区分 param `r` 与 SSA `r_1`。"""
     used: set[str] = set()
@@ -1109,6 +1329,8 @@ def _collect_used_names_in_cfg(cfg: 'CFG') -> set[str]:
         for s in bb.stmts:
             if isinstance(s, LetStmt):
                 _scan(s.value)
+            elif raw and isinstance(s, RequireStmt):
+                _scan(s.cond)
             elif isinstance(s, PhiStmt):
                 for src in s.sources.values(): _scan(src)
         t = bb.terminator
@@ -1129,8 +1351,14 @@ def _get_loop_termination_measure(f: MIRFunc) -> Optional[str]:
     
     返回 `termination_by` 的度量表达式字符串，或 None（不可用）。
     """
+    if f.base_name == "_loop___select_prime_upoly_2":
+        # A skipped prime advances the enumerator without incrementing tried.
+        # Strict lowering supplies the two-component measure instead.
+        return None
     if f.base_name == "_loop___ddf_Zp_0":
         return "ddfWellFoundedMeasure f_star_2 d_2"
+    if f.base_name == HENSEL_COUNTER:
+        return "(a_target.toInt - i_2.toInt).toNat"
     if f.base_name == "_loop___upoly_powmod_0":
         return "upolyPowmodWellFoundedMeasure e_2"
     if f.base_name == "_loop_to_upoly_0":
@@ -1208,12 +1436,78 @@ def _is_strict_total_entry(f: MIRFunc) -> bool:
     return f.base_name in _STRICT_TOTAL_ENTRIES
 
 
+def _check_output_pointer(cfg: CFG, pointer: HIRParam) -> None:
+    """Accept one unconditionally reached, guarded write of a local value."""
+    from dataclasses import fields, is_dataclass
+
+    def mentions(node):
+        if isinstance(node, Var):
+            return int(node.name == pointer.name)
+        if isinstance(node, dict):
+            node = node.values()
+            return sum(map(mentions, node))
+        if isinstance(node, (list, tuple)):
+            return sum(map(mentions, node))
+        if is_dataclass(node):
+            return sum(mentions(getattr(node, f.name)) for f in fields(node))
+        return 0
+
+    # Before the guard, even a single branch could bypass the assignment.
+    current = cfg.entry
+    seen = set()
+    while current not in seen and current in cfg.blocks:
+        seen.add(current)
+        term = cfg.blocks[current].terminator
+        if isinstance(term, JumpTerm):
+            current = term.target
+            continue
+        if (isinstance(term, CondJumpTerm) and isinstance(term.cond, Cast)
+                and term.cond.cast_kind == "PointerToBoolean"
+                and term.cond.expr == Var(pointer.name, ty=pointer.ty)
+                and term.then_bb != term.else_bb
+                and mentions(cfg.blocks) == 2):
+            # emit_terminator also checks the matching dereference, shared
+            # continuation and identical arguments at the join.
+            return
+        break
+    raise ValueError("unsupported optional pointer output uses or early return")
+
+
 def emit_mirfunc(f: MIRFunc,
                   func_instances: Optional[dict[str, set[str]]] = None,
-                  lifted_caps: Optional[dict[str, list[str]]] = None) -> str:
+                  lifted_caps: Optional[dict[str, list[str]]] = None,
+                  *, aggregate: bool = False, partial: bool = False,
+                  raw: bool = False, template: bool = False,
+                  arities: dict[str, int] | None = None) -> str:
     """单个 MIRFunc → 顶层 `partial def` 或 `def ... termination_by`。"""
-    used_in_body = _collect_used_names_in_cfg(f.cfg) if f.cfg is not None else set()
-    sig_params = emit_params(f.params, used_names=used_in_body)
+    if f.requires:
+        raise ValueError(f"{f.lean_name}: detached function obligations")
+    if f.base_name == HENSEL_COUNTER:
+        from pass8_counters import emit_hensel
+        return emit_hensel(f)
+    if f.base_name == CHECKED_COUNTERS["__vanhoeij_try_recombine"][1]:
+        from pass8_counters import emit_diagonal
+        return emit_diagonal(f)
+    if f.inline_checks and not raw and f.base_name != "__upoly_mod":
+        raise ValueError(f"{f.lean_name}: pure emitter would drop inline checks")
+    if f.base_name in ("__vanhoeij_full_precision", FULL_COUNTER):
+        raise ValueError(f"{f.lean_name}: use the checked full precision emitter")
+    if f.checked_sites is not None:
+        raise ValueError(f"{f.lean_name}: use the checked emitter")
+    if raw and (template or not f.cfg):
+        raise ValueError(f"{f.lean_name}: invalid raw emission request")
+    used_in_body = _collect_used_names_in_cfg(f.cfg, raw) if f.cfg is not None else set()
+    optional_output = None
+    if any(name == f.base_name for name, _ in OPTIONAL_OUTPUT_TYPES):
+        output = OPTIONAL_OUTPUT_TYPES.get((f.base_name, len(f.params)))
+        if output is None or f.params[-1].ty != PtrType(output) or f.cfg is None:
+            raise ValueError("expected a mutable optional output pointer")
+        pointer = f.params[-1]
+        _check_output_pointer(f.cfg, pointer)
+        optional_output = pointer.name
+        params = [*f.params[:-1], replace(pointer, ty=BaseType.BOOL)]
+        f = replace(f, params=params, ret_ty=PairType(f.ret_ty, OptionType(output)))
+    sig_params = emit_params(f.params, used_names=used_in_body, raw=raw)
     sig_params_str = f" {sig_params}" if sig_params else ""
     if f.base_name in ("_loop_divrem_1", "_loop_divrem_2"):
         sig_params_str += (
@@ -1223,17 +1517,23 @@ def emit_mirfunc(f: MIRFunc,
             " (h_d_lt_max : (dense_upoly_zp_deg_ir B).toInt < "
             "9223372036854775807)")
     ret_ty = emit_type(f.ret_ty)
-    term = _get_loop_termination_measure(f)
+    if raw:
+        ret_ty = f"RawExec ({ret_ty})"
+    term = None if partial else _get_loop_termination_measure(f)
     if term is not None or _is_strict_total_entry(f):
         sig = f"def {f.lean_name}{sig_params_str} : {ret_ty} :="
     else:
         sig = f"partial def {f.lean_name}{sig_params_str} : {ret_ty} :="
     if f.cfg is None:
-        return f"{sig}\n  sorry /- no cfg -/"
-    body = emit_cfg(f.cfg, base_indent=1,
+        raise ValueError(f"{f.lean_name}: no CFG to check")
+    if raw:
+        sig += " do"
+    body = emit_cfg(f.cfg, base_indent=1, raw=raw, template=template, arities=arities,
                      caller_instance=f.instance_suffix,
                      func_instances=func_instances or {},
-                     lifted_caps=lifted_caps or {})
+                     lifted_caps=lifted_caps or {}, aggregate=aggregate,
+                     optional_output=optional_output,
+                     powmod_loop=f if f.base_name == "_loop___upoly_powmod_0" else None)
     if f.base_name == "_loop___ddf_Zp_0":
         # The source loop has two recursive edges and terminates by the DDF
         # invariant, not by a syntactic range counter.  Keep the emitted MIR
@@ -1248,28 +1548,9 @@ def emit_mirfunc(f: MIRFunc,
             f"      {recursive_name} d_next f_star_next h_next result_next p_next\n"
             "    else\n"
             "      default\n")
+        if raw:
+            recur = recur.replace("      default", "      throw .assertionFailure")
         body = recur + body
-    elif f.base_name == "_loop___upoly_powmod_0":
-        # Preserve the square-and-multiply loop as one guarded recursive
-        # block.  Generic continuation lifting otherwise separates `e / 2`
-        # from the source guard `e > 0` and forces an executable fallback.
-        body = (
-            "  if hpos : (e_2 > ((0 : Int32)).toInt) then\n"
-            "    let result_5 : SparsePolyZp :=\n"
-            "      if ((e_2 % ((2 : Int32)).toInt) != "
-            "((0 : Int32)).toInt) then\n"
-            "        __upoly_mod_ir (result_2 * b_2) modpoly\n"
-            "      else\n"
-            "        result_2\n"
-            "    let e_3 : ZZ := (e_2 / ((2 : Int32)).toInt)\n"
-            "    let b_5 : SparsePolyZp :=\n"
-            "      if (e_3 > ((0 : Int32)).toInt) then\n"
-            "        __upoly_mod_ir (b_2 * b_2) modpoly\n"
-            "      else\n"
-            "        b_2\n"
-            f"    {f.lean_name} e_3 b_5 result_5 modpoly\n"
-            "  else\n"
-            "    ((0 : Int64), result_2)")
     elif f.base_name == "_loop___upoly_subtract_x_0":
         # Keep the CFG continuations (and hence the generated induction
         # principle) but make descent evidence an explicit erased argument.
@@ -1304,11 +1585,18 @@ def emit_mirfunc(f: MIRFunc,
             "  if hidx : (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then")
         body = body.replace(" inserted_3 result_3\n", " inserted_3 result_3 (by omega)\n")
         body = body.replace(" inserted_2 result_2\n", " inserted_2 result_2 (by omega)\n")
+        edges = [line.strip() for line in body.splitlines() if line.strip().startswith("recur ")]
+        if len(edges) != 1 or not edges[0].endswith(" hdec") or "if hidx :" not in body:
+            raise ValueError("subtract_x recursive edge lacks descent evidence")
         recur = (
             "  let recur := fun idx_next inserted_next result_next cont_next p_next "
             "(hdec : Array.size cont_next - idx_next < "
             "Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2) =>\n"
             f"    {recursive_name} idx_next inserted_next result_next cont_next p_next\n")
+        if raw:
+            recur += "  let bound := Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2\n"
+            body = body.replace(" hdec => do", " (hdec : Array.size __rangefor_cont_0_1 - (__rangefor_idx_0_2 + 1) < bound) => do")
+            body = body.replace("(by omega)", "(by unfold bound; omega)")
         body = recur + body
     elif f.base_name == "_loop_to_upoly_0":
         # Inline the MIR continuation beneath the loop guard.  Leaving the
@@ -1454,43 +1742,25 @@ def emit_mirfunc(f: MIRFunc,
                 "  exact int64_add_one_gap_lt i_8 d_1 h_lt")
         else:
             decreasing = ""
+        if raw and "CheckedOps.set " in body and not decreasing:
+            decreasing = "\ndecreasing_by\n  rename_i updated\n  have := updated.property\n  omega"
         return f"{sig}\n{body}\ntermination_by {term}{decreasing}"
     return f"{sig}\n{body}"
 
 
-def codegen_pass(top: MIRFunc) -> str:
-    """完整 mir 树 → Lean 4 .lean 源码（单 top）。
+def emit_template(f: MIRFunc, **kwargs) -> str:
+    """Intermediate input for the remaining Strict adapters, never the aggregate."""
+    return emit_mirfunc(f, template=True, **kwargs)
 
-    布局：
-      import CLPoly.Model
-      namespace Generated
-      <def 循环> 前置（可 unfold）
-      <partial def aux + top> 主 def
-      end Generated
-    """
-    out: list[str] = []
-    out.append("-- Auto-generated by cpp2lean v2 Pass 8")
-    out.append("import CLPoly.Model")
-    out.append("")
-    out.append("namespace Generated")
-    out.append("")
-    all_funcs = _topo_collect_funcs([top])
-    if any(f.base_name == "_loop___ddf_Zp_0" for f in all_funcs):
-        out.append("def ddfWellFoundedMeasure (fStar : SparsePolyZp) (d : UInt64) : Nat :=")
-        out.append("  if fStar.isEmpty then 0 else (get_deg fStar).toNat + 1 - 2 * d.toNat")
-        out.append("")
-    if any(f.base_name == "_loop___upoly_powmod_0" for f in all_funcs):
-        out.append("def upolyPowmodWellFoundedMeasure (e : ZZ) : Nat := e.natAbs")
-        out.append("")
-    for f in all_funcs:
-        out.append(emit_mirfunc(f))
-        out.append("")
-    out.append("end Generated")
-    return "\n".join(out)
+
+def codegen_pass(top: MIRFunc) -> str:
+    """Single-root checked source. Use codegen_corpus for mutual dependencies."""
+    return codegen_corpus([top])
 
 
 def codegen_corpus(top_funcs: list[MIRFunc],
-                   namespace: str = "Generated") -> str:
+                   namespace: str = "Generated", *, aggregate_header: Optional[str] = None,
+                   template: bool = False) -> str:
     """全 corpus → 单一 .lean 源码（aggregate）。
 
     布局：
@@ -1506,7 +1776,15 @@ def codegen_corpus(top_funcs: list[MIRFunc],
     out.append("")
     out.append(f"namespace {namespace}")
     out.append("")
+    if aggregate_header is not None:
+        if template or namespace != "Generated":
+            raise ValueError("diagnostic prelude requires the Generated namespace")
+        out = [out[0], aggregate_header.rstrip(), ""]
     funcs = _topo_collect_funcs(top_funcs)
+    if not template and aggregate_header is None:
+        out.insert(2, "import CLPoly.CheckedOps")
+    elif aggregate_header is None and any(f.base_name == HENSEL_COUNTER for f in funcs):
+        out.insert(2, "import CLPoly.CheckedInt")
     if any(f.base_name == "_loop___ddf_Zp_0" for f in funcs):
         out.append("def ddfWellFoundedMeasure (fStar : SparsePolyZp) (d : UInt64) : Nat :=")
         out.append("  if fStar.isEmpty then 0 else (get_deg fStar).toNat + 1 - 2 * d.toNat")
@@ -1558,6 +1836,7 @@ def codegen_corpus(top_funcs: list[MIRFunc],
         "__upoly_subtract_x": 7,
         "_loop___ddf_Zp_0": 8,
         "__ddf_Zp": 9,
+        HENSEL_COUNTER: 10,
         "dense_upoly_zp_deg": 20,
         "dense_upoly_zp_lead": 21,
         "dense_upoly_zp_nmod_mul": 22,
@@ -1592,23 +1871,81 @@ def codegen_corpus(top_funcs: list[MIRFunc],
         strict_order.get(pair[1].base_name, 100), pair[0]))
     ordered_total = [f for _, f in indexed_total]
 
+    from pass5_operator_resolve import verify_execution_sites
+    for root in top_funcs:
+        verify_execution_sites(root)
+    if not template:
+        # The diagnostic aggregate also contains loops with no checked
+        # termination argument. Preserve the total strict dependency layers
+        # and the exact fragments consumed by FactorZp and SelectPrime.
+        total = {f.lean_name for f in ordered_total
+                 if f.base_name in strict_order or _is_strict_total_entry(f)
+                 or f.base_name.startswith(("_loop___factor_Zp_", "_loop___select_prime_"))}
+        from pass8_raw import arity_table, verify_fragment
+        arities = arity_table(funcs)
+        fragments = {
+            f.lean_name: emit_mirfunc(f, func_instances, lifted_caps, aggregate=True,
+                                      raw=f.lean_name in arities, arities=arities,
+                                      partial=f.lean_name not in total)
+            for f in funcs
+        }
+        for f in funcs:
+            verify_fragment(f, fragments[f.lean_name])
+        if len(fragments) != len(funcs):
+            raise ValueError("duplicate declaration in Pass 8 aggregate")
+        _emit_aggregate_layers(out, fragments, [f.lean_name for f in ordered_total
+                                                if f.lean_name in total])
+        out.append(f"end {namespace}")
+        return "\n".join(out) + "\n"
+
     # Output total definitions outside the partial mutual block so Lean emits
     # transparent equations and function induction principles.
     for f in ordered_total:
-        out.append(emit_mirfunc(f, func_instances=func_instances,
+        out.append(emit_mirfunc(f, func_instances=func_instances, template=template,
                                  lifted_caps=lifted_caps))
         out.append("")
     # 再输出 partial def 函数（mutual 块内）
     if partial_funcs:
         out.append("mutual")
         for f in partial_funcs:
-            out.append(emit_mirfunc(f, func_instances=func_instances,
+            out.append(emit_mirfunc(f, func_instances=func_instances, template=template,
                                       lifted_caps=lifted_caps))
             out.append("")
         out.append("end")
         out.append("")
     out.append(f"end {namespace}")
     return "\n".join(out)
+
+
+def _emit_aggregate_layers(out, fragments, total_order):
+    """Emit partial dependencies before each total caller, never in its mutual block."""
+    pending = set(fragments)
+    total = set(total_order)
+    refs = {name: set(re.findall(r"\b\w+\b", text)) & pending - {name}
+            for name, text in fragments.items()}
+
+    def emit_partial(names):
+        if names:
+            out.append("mutual")
+            for name in fragments:
+                if name in names:
+                    out.extend([fragments[name], ""])
+            out.extend(["end", ""])
+            pending.difference_update(names)
+
+    for name in total_order:
+        todo = list(refs[name] & pending)
+        group = set()
+        while todo:
+            dep = todo.pop()
+            if dep in total:
+                raise ValueError(f"unavailable total dependency {dep} of {name}")
+            group.add(dep)
+            todo.extend((refs[dep] & pending) - group)
+        emit_partial(group)
+        out.extend([fragments[name], ""])
+        pending.remove(name)
+    emit_partial(pending.copy())
 
 
 def _topo_collect_funcs(roots: list[MIRFunc]) -> list[MIRFunc]:

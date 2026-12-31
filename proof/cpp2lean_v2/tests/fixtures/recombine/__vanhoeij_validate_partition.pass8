@@ -1,0 +1,83 @@
+partial def _lambda___vanhoeij_validate_partition_upoly_1_ir (left : SparsePolyZZ) (right : SparsePolyZZ) : Bool :=
+  ((get_deg left) < (get_deg right))
+
+def _loop___vanhoeij_validate_partition_upoly_0_ir (__rangefor_idx_1_2 : Nat) (degree_2 : Int64) (candidate_3 : SparsePolyZZ) (__rangefor_cont_1_1 : Array Int32) (lifted : Array SparsePolyZZ) (m : ZZ) : (Int64 × SparsePolyZZ × Int64) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_1)) then
+    let index_1 : Int32 := (__rangefor_cont_1_1[(__rangefor_idx_1_2)]!)
+    @cpp2lean_require (h_nonneg): (index_1 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((index_1).toInt64.toUInt64) < (Array.size lifted))
+    let candidate_4 : SparsePolyZZ := (__upoly_mul_mod_ir candidate_3 (lifted[((index_1).toInt64.toUInt64).toNat]!) m)
+    @cpp2lean_require (h_nonneg): (index_1 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((index_1).toInt64.toUInt64) < (Array.size lifted))
+    let degree_3 : Int64 := (degree_2 + (get_deg (lifted[((index_1).toInt64.toUInt64).toNat]!)))
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___vanhoeij_validate_partition_upoly_0_ir __rangefor_idx_1_3 degree_3 candidate_4 __rangefor_cont_1_1 lifted m
+  else
+    ((0 : Int64), candidate_3, degree_2)
+termination_by Array.size __rangefor_cont_1_1 - __rangefor_idx_1_2
+
+def _loop___vanhoeij_validate_partition_upoly_1_ir (__rangefor_idx_0_2 : Nat) (factors_2 : Array SparsePolyZZ) (remaining_2 : SparsePolyZZ) (__rangefor_cont_0_1 : Array (Array Int32)) (lifted : Array SparsePolyZZ) (m : ZZ) : (Int64 × Array SparsePolyZZ × SparsePolyZZ) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let group_1 : Array Int32 /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    if ((Array.isEmpty remaining_2) || ((get_deg remaining_2) <= (0 : Int64))) then
+      ((1 : Int64), factors_2, remaining_2)
+    else
+      let candidate_1 : SparsePolyZZ := (SparsePolyZZ.empty)
+      @cpp2lean_require (h_nonempty): (! (Array.isEmpty remaining_2))
+      let candidate_2 : SparsePolyZZ := (Array.push candidate_1 (((UMonomial.mk (0 : Int64)), (SparsePolyZZ.front! remaining_2).snd)))
+      let degree_1 : Int64 := (0 : Int64)
+      let __rangefor_cont_1_1 : Array Int32 := group_1
+      let __rangefor_idx_1_1 : Nat := (0 : Nat)
+      let __loop_ret___vanhoeij_validate_partition_upoly_0_1 : (Int64 × SparsePolyZZ × Int64) := (_loop___vanhoeij_validate_partition_upoly_0_ir __rangefor_idx_1_1 degree_1 candidate_2 __rangefor_cont_1_1 lifted m)
+      let candidate_3 : SparsePolyZZ := __loop_ret___vanhoeij_validate_partition_upoly_0_1.2.1
+      let degree_2 : Int64 := __loop_ret___vanhoeij_validate_partition_upoly_0_1.2.2
+      let primitive_1 : (ZZ × SparsePolyZZ) := (__upoly_primitive_ir (__upoly_symmetric_mod_ir candidate_3 m))
+      let factor_1 : SparsePolyZZ /- ref residual -/ := primitive_1.snd
+      if (((Array.isEmpty factor_1) || ((get_deg factor_1) != degree_2)) || (degree_2 <= (0 : Int64))) then
+        ((2 : Int64), factors_2, remaining_2)
+      else
+        let quotient_1 : SparsePolyZZ := (SparsePolyZZ.empty)
+        let remainder_1 : SparsePolyZZ := (SparsePolyZZ.empty)
+        let __refret_0_1 : (SparsePolyZZ × SparsePolyZZ) := (pair_vec_div5 quotient_1 remainder_1 remaining_2 factor_1 (SparsePolyZZ.comp remaining_2))
+        let quotient_2 : SparsePolyZZ := __refret_0_1.fst
+        let remainder_2 : SparsePolyZZ := __refret_0_1.snd
+        if (! (Array.isEmpty remainder_2)) then
+          ((3 : Int64), factors_2, remaining_2)
+        else
+          let factors_3 : Array SparsePolyZZ := (Array.push factors_2 (id factor_1))
+          let remaining_3 : SparsePolyZZ := (id quotient_2)
+          let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+          _loop___vanhoeij_validate_partition_upoly_1_ir __rangefor_idx_0_3 factors_3 remaining_3 __rangefor_cont_0_1 lifted m
+  else
+    ((0 : Int64), factors_2, remaining_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+partial def __vanhoeij_validate_partition_upoly_ir (f : SparsePolyZZ) (lifted : Array SparsePolyZZ) (m : ZZ) (groups : Array (Array Int32)) (answer : VanHoeijResult) : (Bool × VanHoeijResult) :=
+  if (Array.isEmpty groups) then
+    (false, answer)
+  else
+    let remaining_1 : SparsePolyZZ := f
+    let factors_1 : Array SparsePolyZZ := (#[])
+    let __rangefor_cont_0_1 : Array (Array Int32) := groups
+    let __rangefor_idx_0_1 : Nat := (0 : Nat)
+    let __loop_ret___vanhoeij_validate_partition_upoly_1_1 : (Int64 × Array SparsePolyZZ × SparsePolyZZ) := (_loop___vanhoeij_validate_partition_upoly_1_ir __rangefor_idx_0_1 factors_1 remaining_1 __rangefor_cont_0_1 lifted m)
+    let factors_2 : Array SparsePolyZZ := __loop_ret___vanhoeij_validate_partition_upoly_1_1.2.1
+    let remaining_2 : SparsePolyZZ := __loop_ret___vanhoeij_validate_partition_upoly_1_1.2.2
+    let __loop_ret___vanhoeij_validate_partition_upoly_1__kind_1 : Int64 := __loop_ret___vanhoeij_validate_partition_upoly_1_1.1
+    if (__loop_ret___vanhoeij_validate_partition_upoly_1__kind_1 == (0 : Int64)) then
+      @cpp2lean_require (h_nonempty): ((((SparsePolyZZ.size_u64 remaining_2) != (1 : UInt64)) || ((get_deg remaining_2) != (0 : Int64))) || (! (Array.isEmpty remaining_2)))
+      if ((((SparsePolyZZ.size_u64 remaining_2) != (1 : UInt64)) || ((get_deg remaining_2) != (0 : Int64))) || ((SparsePolyZZ.front! remaining_2).snd != ((1 : Int32)).toInt)) then
+        (false, answer)
+      else
+        let factors_4 : Array SparsePolyZZ := (factors_2.toList.mergeSort (let cmp := (_lambda___vanhoeij_validate_partition_upoly_1_ir); fun a b => !(cmp b a))).toArray
+        let answer_1 : VanHoeijResult := { answer with factors := (id factors_4) }
+        let answer_2 : VanHoeijResult := { answer_1 with complete := true }
+        (true, answer_2)
+    else
+      if (__loop_ret___vanhoeij_validate_partition_upoly_1__kind_1 == (1 : Int64)) then
+        (false, answer)
+      else
+        if (__loop_ret___vanhoeij_validate_partition_upoly_1__kind_1 == (2 : Int64)) then
+          (false, answer)
+        else
+          (false, answer)

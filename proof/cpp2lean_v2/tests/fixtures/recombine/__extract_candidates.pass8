@@ -1,0 +1,131 @@
+partial def _loop___extract_candidates_0_ir (j_2 : Int32) (U_short_3 : Array (Array ZZ)) (U : LLLMatrix) (k_2 : Nat) (r : Int32) (short_rows : Array Nat) : (Int64 × Array (Array ZZ)) :=
+  if (j_2 < r) then
+    @cpp2lean_require (h_nonneg): (j_2 >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (j_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (k_2 < (Array.size U_short_3))
+    @cpp2lean_require (h_in_bounds): (((j_2).toInt64.toUInt64) < (Array.size (U_short_3[(k_2)]!)))
+    @cpp2lean_require (h_in_bounds): (k_2 < (Array.size short_rows))
+    @cpp2lean_require (h_in_bounds): ((short_rows[(k_2)]!) < (Array.size U))
+    @cpp2lean_require (h_in_bounds): (((j_2).toInt64.toUInt64) < (Array.size (U[(short_rows[(k_2)]!)]!)))
+    let U_short_4 : Array (Array ZZ) := (Array.set! U_short_3 k_2 (Array.set! (U_short_3[(k_2)]!) (((j_2).toInt64.toUInt64)).toNat ((U[(short_rows[(k_2)]!)]!)[((j_2).toInt64.toUInt64).toNat]!)))
+    let j_3 : Int32 := (j_2 + (1 : Int32))
+    _loop___extract_candidates_0_ir j_3 U_short_4 U k_2 r short_rows
+  else
+    ((0 : Int64), U_short_3)
+
+def _loop___extract_candidates_1_ir (k_2 : Nat) (U_short_2 : Array (Array ZZ)) (U : LLLMatrix) (r : Int32) (s_1 : Nat) (short_rows : Array Nat) : (Int64 × Array (Array ZZ)) :=
+  if (k_2 < s_1) then
+    let j_1 : Int32 := (0 : Int32)
+    let __loop_ret___extract_candidates_0_1 : (Int64 × Array (Array ZZ)) := (_loop___extract_candidates_0_ir j_1 U_short_2 U k_2 r short_rows)
+    let U_short_3 : Array (Array ZZ) := __loop_ret___extract_candidates_0_1.snd
+    let k_3 : Nat := (k_2 + (1 : Nat))
+    _loop___extract_candidates_1_ir k_3 U_short_3 U r s_1 short_rows
+  else
+    ((0 : Int64), U_short_2)
+termination_by Array.size U_short_2 - k_2
+
+def _loop___extract_candidates_2_ir (k_5 : Nat) (U_short_2 : Array (Array ZZ)) (j_5 : Int32) (j2_2 : Int32) (s_1 : Nat) : Int64 :=
+  if (k_5 < s_1) then
+    @cpp2lean_require (h_nonneg): (j_5 >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (j2_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (k_5 < (Array.size U_short_2))
+    @cpp2lean_require (h_in_bounds): (((j_5).toInt64.toUInt64) < (Array.size (U_short_2[(k_5)]!)))
+    @cpp2lean_require (h_in_bounds): (k_5 < (Array.size U_short_2))
+    @cpp2lean_require (h_in_bounds): (((j2_2).toInt64.toUInt64) < (Array.size (U_short_2[(k_5)]!)))
+    if (((U_short_2[(k_5)]!)[((j_5).toInt64.toUInt64).toNat]!) != ((U_short_2[(k_5)]!)[((j2_2).toInt64.toUInt64).toNat]!)) then
+      (1 : Int64)
+    else
+      let k_6 : Nat := (k_5 + (1 : Nat))
+      _loop___extract_candidates_2_ir k_6 U_short_2 j_5 j2_2 s_1
+  else
+    (0 : Int64)
+termination_by Array.size U_short_2 - k_5
+
+partial def _loop___extract_candidates_3_ir (j2_2 : Int32) (part_5 : Array Int32) (U_short_2 : Array (Array ZZ)) (j_5 : Int32) (num_classes_2 : Int32) (r : Int32) (s_1 : Nat) : (Int64 × Array Int32) :=
+  let bb_23 := fun j2_2 U_short_2 j_5 num_classes_2 r s_1 part_6 =>
+    let j2_3 : Int32 := (j2_2 + (1 : Int32))
+    _loop___extract_candidates_3_ir j2_3 part_6 U_short_2 j_5 num_classes_2 r s_1
+  let bb_39 := fun j2_2 U_short_2 j_5 num_classes_2 r s_1 part_8 =>
+    bb_23 j2_2 U_short_2 j_5 num_classes_2 r s_1 part_8
+  let bb_32 := fun j2_2 part_5 num_classes_2 U_short_2 j_5 r s_1 equal_3 =>
+    if equal_3 then
+      @cpp2lean_require (h_nonneg): (j2_2 >= (0 : Int32))
+      @cpp2lean_require (h_in_bounds): (((j2_2).toInt64.toUInt64) < (Array.size part_5))
+      let part_7 : Array Int32 := (Array.set! part_5 (((j2_2).toInt64.toUInt64)).toNat num_classes_2)
+      bb_39 j2_2 U_short_2 j_5 num_classes_2 r s_1 part_7
+    else
+      bb_39 j2_2 U_short_2 j_5 num_classes_2 r s_1 part_5
+  if (j2_2 < r) then
+    @cpp2lean_require (h_nonneg): (j2_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((j2_2).toInt64.toUInt64) < (Array.size part_5))
+    if ((part_5[((j2_2).toInt64.toUInt64).toNat]!) != (- (1 : Int32))) then
+      bb_23 j2_2 U_short_2 j_5 num_classes_2 r s_1 part_5
+    else
+      let equal_1 : Bool := true
+      let k_4 : Nat := (0 : Nat)
+      let __loop_ret___extract_candidates_2_1 : Int64 := (_loop___extract_candidates_2_ir k_4 U_short_2 j_5 j2_2 s_1)
+      let __loop_ret___extract_candidates_2__kind_1 : Int64 := __loop_ret___extract_candidates_2_1
+      if (__loop_ret___extract_candidates_2__kind_1 == (0 : Int64)) then
+        bb_32 j2_2 part_5 num_classes_2 U_short_2 j_5 r s_1 equal_1
+      else
+        let equal_2 : Bool := false
+        bb_32 j2_2 part_5 num_classes_2 U_short_2 j_5 r s_1 equal_2
+  else
+    ((0 : Int64), part_5)
+
+partial def _loop___extract_candidates_4_ir (num_classes_2 : Int32) (part_2 : Array Int32) (j_5 : Int32) (U_short_2 : Array (Array ZZ)) (r : Int32) (s_1 : Nat) : (Int64 × Int32 × Array Int32) :=
+  let bb_15 := fun j_5 U_short_2 r s_1 num_classes_3 part_3 =>
+    let j_6 : Int32 := (j_5 + (1 : Int32))
+    _loop___extract_candidates_4_ir num_classes_3 part_3 j_6 U_short_2 r s_1
+  if (j_5 < r) then
+    @cpp2lean_require (h_nonneg): (j_5 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((j_5).toInt64.toUInt64) < (Array.size part_2))
+    if ((part_2[((j_5).toInt64.toUInt64).toNat]!) != (- (1 : Int32))) then
+      bb_15 j_5 U_short_2 r s_1 num_classes_2 part_2
+    else
+      @cpp2lean_require (h_nonneg): (j_5 >= (0 : Int32))
+      @cpp2lean_require (h_in_bounds): (((j_5).toInt64.toUInt64) < (Array.size part_2))
+      let part_4 : Array Int32 := (Array.set! part_2 (((j_5).toInt64.toUInt64)).toNat num_classes_2)
+      let j2_1 : Int32 := (j_5 + (1 : Int32))
+      let __loop_ret___extract_candidates_3_1 : (Int64 × Array Int32) := (_loop___extract_candidates_3_ir j2_1 part_4 U_short_2 j_5 num_classes_2 r s_1)
+      let part_5 : Array Int32 := __loop_ret___extract_candidates_3_1.snd
+      let num_classes_4 : Int32 := (num_classes_2 + (1 : Int32))
+      bb_15 j_5 U_short_2 r s_1 num_classes_4 part_5
+  else
+    ((0 : Int64), num_classes_2, part_2)
+
+partial def _loop___extract_candidates_5_ir (candidates_2 : Array (Array Int32)) (j_8 : Int32) (part_2 : Array Int32) (r : Int32) : (Int64 × Array (Array Int32)) :=
+  if (j_8 < r) then
+    @cpp2lean_require (h_nonneg): (j_8 >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): ((part_2[((j_8).toInt64.toUInt64).toNat]!) >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((j_8).toInt64.toUInt64) < (Array.size part_2))
+    @cpp2lean_require (h_in_bounds): ((((part_2[((j_8).toInt64.toUInt64).toNat]!)).toInt64.toUInt64) < (Array.size candidates_2))
+    let candidates_3 : Array (Array Int32) := (Array.set! candidates_2 ((((part_2[((j_8).toInt64.toUInt64).toNat]!)).toInt64.toUInt64)).toNat (Array.push (candidates_2[(((part_2[((j_8).toInt64.toUInt64).toNat]!)).toInt64.toUInt64).toNat]!) j_8))
+    let j_9 : Int32 := (j_8 + (1 : Int32))
+    _loop___extract_candidates_5_ir candidates_3 j_9 part_2 r
+  else
+    ((0 : Int64), candidates_2)
+
+partial def __extract_candidates_ir (short_rows : Array Nat) (U : LLLMatrix) (r : Int32) : Array (Array Int32) :=
+  if (Array.isEmpty short_rows) then
+    (#[])
+  else
+    let s_1 : Nat := (Array.size short_rows)
+    @cpp2lean_require (h_nonneg): (r >= (0 : Int32))
+    let U_short_1 : Array (Array ZZ) := (Array.replicate (s_1) (Array.replicate ((((r).toInt64.toUInt64)).toNat) default))
+    let k_1 : Nat := (0 : Nat)
+    let __loop_ret___extract_candidates_1_1 : (Int64 × Array (Array ZZ)) := (_loop___extract_candidates_1_ir k_1 U_short_1 U r s_1 short_rows)
+    let U_short_2 : Array (Array ZZ) := __loop_ret___extract_candidates_1_1.snd
+    @cpp2lean_require (h_nonneg): (r >= (0 : Int32))
+    let part_1 : Array Int32 := (Array.replicate ((((r).toInt64.toUInt64)).toNat) (- (1 : Int32)))
+    let num_classes_1 : Int32 := (0 : Int32)
+    let j_4 : Int32 := (0 : Int32)
+    let __loop_ret___extract_candidates_4_1 : (Int64 × Int32 × Array Int32) := (_loop___extract_candidates_4_ir num_classes_1 part_1 j_4 U_short_2 r s_1)
+    let num_classes_2 : Int32 := __loop_ret___extract_candidates_4_1.2.1
+    let part_2 : Array Int32 := __loop_ret___extract_candidates_4_1.2.2
+    @cpp2lean_require (h_nonneg): (num_classes_2 >= (0 : Int32))
+    let candidates_1 : Array (Array Int32) := (Array.replicate ((((num_classes_2).toInt64.toUInt64)).toNat) default)
+    let j_7 : Int32 := (0 : Int32)
+    let __loop_ret___extract_candidates_5_1 : (Int64 × Array (Array Int32)) := (_loop___extract_candidates_5_ir candidates_1 j_7 part_2 r)
+    let candidates_2 : Array (Array Int32) := __loop_ret___extract_candidates_5_1.snd
+    candidates_2

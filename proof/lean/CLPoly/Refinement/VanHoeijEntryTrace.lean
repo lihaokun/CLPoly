@@ -22,12 +22,13 @@ theorem tryRecombine_complete_trace (execution : EntryExecution) (f : SparsePoly
         cldPolys execution.cld f lifted modulus = .ok original ∧
         truncateCld original parameters.divisor = .ok truncated ∧
         before.complete = false ∧
+        ∃ width, cldWidth truncated = .ok width ∧
         ∃ countSize : (Int32.ofNat lifted.size).toInt.toNat = truncated.size,
         ∃ modulusNonzero : parameters.modulus ≠ 0,
         columnLoop execution.controller f lifted truncated modulus parameters.modulus 32
-          parameters.residual (Int32.ofNat lifted.size) (cldWidth truncated)
-          (min (2 : Int32) (cldWidth truncated)) countSize (by decide) modulusNonzero
-          (execution.initialBound (cldWidth truncated)) before = .ok after) := by
+          parameters.residual (Int32.ofNat lifted.size) width
+          (min (2 : Int32) width) countSize (by decide) modulusNonzero
+          (execution.initialBound width) before = .ok after) := by
   unfold tryRecombine at hrun
   dsimp only at hrun
   split at hrun
@@ -71,8 +72,9 @@ theorem tryRecombine_complete_trace (execution : EntryExecution) (f : SparsePoly
                 split at hrun
                 next fault ht => contradiction
                 next truncated ht =>
-                  exact Or.inr ⟨parameters, original, truncated, before, hp, hc, ht,
-                    hbefore, _, _, hrun⟩
+                  split at hrun <;> try contradiction
+                  next width hw => exact Or.inr ⟨parameters, original, truncated, before, hp, hc, ht,
+                    hbefore, width, hw, _, _, hrun⟩
   next hguard => contradiction
 
 end Refinement.StrictRecombine

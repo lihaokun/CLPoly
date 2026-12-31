@@ -17,9 +17,9 @@
 #include <vector>
 #include <algorithm>
 #include <numeric>
-#include <limits>
 #include <stdexcept>
 #include <cassert>
+#include <climits>
 #ifdef CLPOLY_PROFILE
 #include <chrono>
 #include <cstdio>
@@ -331,10 +331,16 @@ namespace clpoly{
         int leaf_end;           // 叶子范围结束
     };
 
+    static_assert(INT_MAX == 2147483647 && INT_MIN == -2147483647 - 1, "Lean Int32 requires 32-bit signed indices");
+
+    inline constexpr int __hensel_midpoint(int start, int end)
+    {
+        return start + (end - start) / 2;
+    }
+
     inline bool __hensel_factor_count_fits(size_t factor_count)
     {
-        return factor_count <= static_cast<size_t>(
-            std::numeric_limits<int>::max());
+        return factor_count <= static_cast<size_t>(INT_MAX);
     }
 
     // ZZ 多项式乘法并 mod m
@@ -356,7 +362,8 @@ namespace clpoly{
         int start, int end,   // factors[start..end)
         int parent_idx)       // 在 nodes 中的索引
     {
-        int mid = (start + end) / 2;
+        assert(0 <= start && start <= end && end - start >= 2);
+        int mid = __hensel_midpoint(start, end);
 
         // 计算 g = product of factors[start..mid)
         upolynomial_<Zp> g_zp = factors[start];
@@ -628,8 +635,8 @@ namespace clpoly{
     // 返回 {实际使用的精度, Mignotte 完整精度}
     inline int __vanhoeij_clamp_precision(double value)
     {
-        if (std::isnan(value) || value >= static_cast<double>(std::numeric_limits<int>::max()))
-            return std::numeric_limits<int>::max();
+        if (std::isnan(value) || value >= static_cast<double>(INT_MAX))
+            return INT_MAX;
         if (value <= 1.0) return 1;
         return std::max(1, static_cast<int>(value));
     }
@@ -641,7 +648,7 @@ namespace clpoly{
         ZZ pa(1);
         while (pa <= target)
         {
-            if (exponent == std::numeric_limits<int>::max())
+            if (exponent == INT_MAX)
                 throw std::overflow_error("Hensel precision exceeds int range");
             pa *= ZZ(p);
             ++exponent;
@@ -1299,7 +1306,8 @@ namespace clpoly{
         std::vector<upolynomial_<ZZ>> factors;
         bool complete = false;
         int cld_columns = 0;
-        int retained_rows = 0;
+        // The span may contain both factor and modulus rows.
+        size_t retained_rows = 0;
     };
 
     // Validate a whole partition, publishing the answer only after every
@@ -1456,7 +1464,7 @@ namespace clpoly{
             __lll_reduce(matrix, transform, bound, &norms);
             auto retained = __lll_short_span_from_norms(norms, bound);
             answer.cld_columns = added;
-            answer.retained_rows = (int)retained.size();
+            answer.retained_rows = retained.size();
             auto groups = __extract_candidates(retained, transform, r);
             if (__vanhoeij_validate_partition(f, lifted, m, groups, answer)) return answer;
             if (target == width) break;
@@ -1628,10 +1636,10 @@ namespace clpoly{
 
     inline int __vanhoeij_next_precision(int precision, int full_precision)
     {
-        if (precision == std::numeric_limits<int>::max())
+        if (precision == INT_MAX || precision < INT_MIN / 2)
             throw std::overflow_error("van Hoeij precision exceeds int range");
-        if (precision > std::numeric_limits<int>::max() / 2)
-            return std::numeric_limits<int>::max();
+        if (precision > INT_MAX / 2)
+            return INT_MAX;
         return std::max(full_precision, std::max(1, 2 * precision));
     }
 

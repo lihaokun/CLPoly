@@ -29,8 +29,10 @@ import sys
 import json
 import time
 import argparse
+from functools import lru_cache
 import subprocess
 from collections import Counter, defaultdict
+from collections.abc import Callable
 from pathlib import Path
 
 
@@ -98,7 +100,9 @@ if os.path.isdir(_GMP_NIX):
     SYS_INCLUDES.append(f"-I{_GMP_NIX}")
 
 
-def dump_ast_json(func_name: str, timeout: int = 30) -> dict | None:
+def dump_ast_json(
+    func_name: str, timeout: int = 30, *, overload: Callable[[dict], bool] | None = None,
+) -> dict | None:
     """通过 clang++ -ast-dump-filter 拿单个函数的 AST JSON。
 
     filter 是子串匹配，可能命中多个；我们选 name 精确匹配的。
@@ -128,6 +132,8 @@ def dump_ast_json(func_name: str, timeout: int = 30) -> dict | None:
     # 检查 clang 报错（即使 stdout 有内容，stderr 中的 error 会导致 AST
     # type annotation 错乱，例如 `upolynomial_<Zp> &` 退化为 `int &`）
     err_lines = [ln for ln in result.stderr.splitlines() if " error: " in ln]
+    if result.returncode != 0:
+        raise ValueError(f"{func_name}: Clang exited {result.returncode}: {result.stderr[:800]}")
     if err_lines:
         print(f"\n  CLANG ERRORS ({len(err_lines)}):", file=sys.stderr)
         for ln in err_lines[:5]:
@@ -150,12 +156,14 @@ def dump_ast_json(func_name: str, timeout: int = 30) -> dict | None:
             pos += end
             while pos < len(raw) and raw[pos] in " \t\n\r":
                 pos += 1
-        except json.JSONDecodeError:
-            break
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"{func_name}: incomplete Clang JSON at {pos + exc.pos}") from exc
 
     # has_body: 检查 FunctionDecl 是否有 CompoundStmt body（非仅声明）
     def has_body(node: dict) -> bool:
-        if node.get("kind") == "FunctionDecl":
+        if node.get("kind") == "CXXRecordDecl":
+            return node.get("completeDefinition") is True
+        if node.get("kind") in ("FunctionDecl", "CXXMethodDecl", "CXXConstructorDecl"):
             for c in node.get("inner", []):
                 if isinstance(c, dict) and c.get("kind") == "CompoundStmt":
                     return True
@@ -184,27 +192,41 @@ def dump_ast_json(func_name: str, timeout: int = 30) -> dict | None:
     for c in exact_named:
         expanded.extend(expand(c))
 
-    # 优先级：
-    # 1. 有 mangledName + 有 body（= 已实例化且带实现）
-    # 2. 有 mangledName（即使无 body，意味着它至少是具体声明，不是模板定义）
-    # 3. 有 body（模板定义 fallback）
-    # 4. 任一
-    mangled_with_body = [n for n in expanded
-                         if n.get("mangledName") and has_body(n)]
-    if mangled_with_body:
-        return mangled_with_body[-1]  # 若有多个实例化，取最后一个
+    if overload is not None:
+        matches = [node for node in expanded if has_body(node) and overload(node)]
+        if len(matches) != 1:
+            raise ValueError(f"{func_name}: expected one matching definition, got {len(matches)}")
+        return _attach_fields(matches[0])
 
-    mangled_only = [n for n in expanded if n.get("mangledName")]
-    if mangled_only:
-        return mangled_only[-1]
+    # Prefer the instantiated definition to the generic template. Never
+    # resolve two bodies by incidental order, or use a declaration as a body.
+    bodies = [n for n in expanded if has_body(n)]
+    choices = [n for n in bodies if n.get("mangledName")] or bodies
+    if len(choices) > 1:
+        raise ValueError(f"{func_name}: ambiguous Clang definitions, supply an overload selector")
+    return _attach_fields(choices[0]) if choices else None
 
-    with_body = [n for n in expanded if has_body(n)]
-    if with_body:
-        return with_body[-1]
 
-    if expanded:
-        return expanded[0]
-    return None
+@lru_cache(maxsize=1)
+def _hensel_layout(_digest):
+    record = dump_ast_json("__hensel_node")
+    if not record or not record.get("completeDefinition") or record.get("bases"):
+        raise ValueError("expected complete Hensel record without base classes")
+    return tuple((f["name"], f["type"]["qualType"]) for f in record["inner"]
+                 if f["kind"] == "FieldDecl")
+
+
+def _attach_fields(node):
+    """Preserve positional aggregate layout in the same cache as its initializer."""
+    if node.get("kind") == "InitListExpr":
+        ty = node.get("type", {})
+        name = ty.get("desugaredQualType") or ty.get("qualType", "")
+        if name.removeprefix("clpoly::") == "__hensel_node":
+            node["_record_fields"] = [list(f) for f in _hensel_layout(source_digest())]
+    for child in node.get("inner", []):
+        if isinstance(child, dict):
+            _attach_fields(child)
+    return node
 
 
 # clang 在某些版本会把未完整实例化的模板函数 dump 成"参数全是 raw int &"
@@ -282,6 +304,22 @@ def _strip_large(obj: object, max_string: int = 200) -> object:
     return obj
 
 
+def source_digest() -> str:
+    """Local input freshness, independent of absolute checkout paths."""
+    from hashlib import sha256
+    digest = sha256()
+    headers = sorted(p for p in (PROJECT_ROOT / "clpoly").rglob("*") if p.is_file()
+                     and p.suffix in {".hh", ".h", ".hpp", ".inc", ".tpp"})
+    # Source-mutation tests overlay PROJECT_ROOT while keeping the original
+    # extraction script and translation unit.
+    for path in [Path(__file__).resolve(), INSTANTIATE_CC]:
+        digest.update(sha256(path.read_bytes()).digest())
+    for path in headers:
+        digest.update(str(path.relative_to(PROJECT_ROOT)).encode() + b"\0")
+        digest.update(sha256(path.read_bytes()).digest())
+    return digest.hexdigest()
+
+
 def cache_path(func_name: str) -> Path:
     # 清理文件名
     safe = func_name.replace("/", "_")
@@ -294,9 +332,12 @@ DEGRADED: list[tuple[str, str]] = []
 
 def get_ast(func_name: str, refresh: bool = False) -> dict | None:
     p = cache_path(func_name)
+    digest = source_digest()
     if not refresh and p.exists():
         with open(p) as f:
             cached = json.load(f)
+        if cached.get("_source_digest") != digest:
+            return get_ast(func_name, refresh=True)
         # 复用 cache 时也检查（防止上次写入了退化数据）
         deg, why = _is_degraded(cached)
         if deg:
@@ -305,12 +346,19 @@ def get_ast(func_name: str, refresh: bool = False) -> dict | None:
 
     print(f"  dumping {func_name}...", end="", flush=True, file=sys.stderr)
     t0 = time.time()
-    ast = dump_ast_json(func_name)
+    # The survey stores one representative. The corpus independently
+    # requires the full set of factorize specializations.
+    if func_name == "factorize":
+        ast = dump_ast_json(func_name, overload=lambda n: bool(n.get("mangledName"))
+                            and "grlex_<" in n["type"]["qualType"])
+    else:
+        ast = dump_ast_json(func_name)
     dt = time.time() - t0
     if ast is None:
         print(f" FAILED ({dt:.1f}s)", file=sys.stderr)
         return None
     slim = _strip_large(ast)
+    slim["_source_digest"] = digest
     deg, why = _is_degraded(slim)
     if deg:
         DEGRADED.append((func_name, why))
@@ -614,6 +662,9 @@ def main():
 
     targets = sorted(TRANSLATION_SCOPE)
     if args.only:
+        unknown = set(args.only).difference(targets)
+        if args.strict and unknown:
+            raise SystemExit(f"unknown AST targets: {sorted(unknown)}")
         targets = [t for t in targets if t in args.only]
 
     print(f"Target: {len(targets)} functions", file=sys.stderr)
@@ -637,6 +688,9 @@ def main():
 
     print(f"\nOutput in: {SURVEY_DIR}", file=sys.stderr)
     print(f"Cache in: {AST_CACHE_DIR}", file=sys.stderr)
+
+    if args.strict and missing:
+        raise SystemExit(f"missing AST targets: {missing}")
 
     if DEGRADED:
         print(f"\n!! {len(DEGRADED)} target(s) DEGRADED (instantiation incomplete) !!",

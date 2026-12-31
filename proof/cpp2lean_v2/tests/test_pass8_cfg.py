@@ -128,7 +128,16 @@ def test_tailcall():
         terminator=ReturnTerm(value=Lit(0, BaseType.INT64)),
     )
     cfg = _make_cfg(0, {0: bb0, 1: bb1, 2: bb2})
-    out = emit_cfg(cfg)
+    try:
+        emit_cfg(cfg)
+    except ValueError as error:
+        assert "untagged signed" in str(error)
+    else:
+        raise AssertionError("untagged tail argument accepted")
+    from ir_types import ArithmeticSite
+    bb1.terminator.args[0].site = ArithmeticSite("_loop_foo_0", 0, "-", BaseType.INT64)
+    out = emit_cfg(cfg, raw=True, arities={"_loop_foo_0_ir": 1})
+    assert "CheckedInt.sub64" in out
     print("--- tailcall ---")
     print(out)
     # tail call 添加 _ir 后缀
@@ -186,9 +195,21 @@ def test_subtract_x_loop_guards_generalized_recursive_edge():
                 [idx, inserted, result, cont, p]],
         ret_ty=TupleType((BaseType.INT64, BaseType.BOOL,
                           NamedType("SparsePolyZp"))), cfg=cfg)
-    out = emit_mirfunc(f)
-    assert "if hdec : Array.size cont_next - idx_next <" in out
-    assert "recur __rangefor_idx_0_2 inserted_2 result_2" in out
+    # The synthetic self-call does not advance its index and must fail.
+    try:
+        emit_mirfunc(f)
+    except ValueError as error:
+        assert "descent evidence" in str(error)
+    else:
+        raise AssertionError("unguarded subtract_x recursion was accepted")
+
+    import json
+    from build_pass8_corpus import AST_CACHE, lower_to_mir
+    root = lower_to_mir(json.loads((AST_CACHE / "__upoly_subtract_x.json").read_text()))
+    loop, = root.aux_defs
+    out = emit_mirfunc(loop)
+    assert "(hdec : Array.size cont_next - idx_next <" in out
+    assert "recur __rangefor_idx_0_3 inserted_5 result_5 __rangefor_cont_0_1 p hdec" in out
     assert "decreasing_by exact hdec" in out
     print("PASS test_subtract_x_loop_guards_generalized_recursive_edge")
 

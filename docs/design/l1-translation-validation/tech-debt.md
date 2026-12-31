@@ -66,34 +66,19 @@
 - **修复成本**：~30 行 Pass 1 + CONSTRUCTOR_MAP 加 HenselNode/PrimeSelectionResult/WangLcResult 字段构造
 - **暴露时间**：Pass 5 第二轮审视（commit `ee8e5cb`）
 
-## TD-5: UB-6 signed 溢出 require 113 个未生成
+## TD-5: UB-6 有符号算术的覆盖范围
 
-- **状态**：open（设计文档 `type-system.md §2.4` 已说"L1 必须保守生成"但 Pass 5 实际没做）
-- **触发**：Lean L1 精化定理时无法 discharge "C++ signed 溢出 == Lean Int 算术"——证明义务缺一个前提
-- **影响范围**：113 个 signed 算术 site，~10 个独立 require 参数（循环不变量自动消化大部分）
-- **根因**：Pass 5 `_collect_ub_requires` 只处理除零/越界/空容器三类，UB-6 留 TODO
-- **修复方案**：扩展 `_collect_ub_requires` 对 `BinOp("+/-/*", _, _)` 当 ty ∈ {Int8/16/32/64} 时生成 `RequireStmt(Int.noOverflow_op a b, "h_no_ovf")`；type-system.md §2.4 已规约模板
-- **修复成本**：~30 行 + 重跑 smoke 看 require 数量爆增情况
-- **暴露时间**：Pass 5 设计阶段（hir-design.md §7.6 已写 TODO）
+2026-12-22 在当前支持的 Int32、Int64 内建运算范围内完成。Pass 5 记录提升后的运算、位宽和站点，Pass 8 和独立模板按执行分支生成受检操作或证明参数。见[完整修正方案](../../fixes/cpp2lean-fix-ub-compensation.md)和[所有输入的算术规格](../../../proof/lean/CLPoly/Refinement/CheckedArithmetic.lean)。
 
-## TD-6: UB-7 unsigned→signed 截断 require 8 个未生成
+[清单](../../../proof/cpp2lean_v2/tests/fixtures/ub-sites.txt)有 228 条有符号运算记录，按路径分别为 166 条 raw、10 条 checked、6 条 proved-step、46 条 proved。同一源码可以经多条路径。另有 278 条独立 MIR 条件。历史数字 113 来自旧范围。清单核对变化，Lean 检查实际程序与证明。诊断聚合支持故障传播，不保证任意输入成功。一般移位、重载、自定义算术和未支持的副作用不在这项结论内。
 
-- **状态**：open（同 TD-5）
-- **影响范围**：8 个 cast 站点
-- **根因**：CAST_TABLE `ub_kind="fits_int32/fits_int64"` 在 Pass 5 P0-5 修复后已能生成 RequireStmt；本项是检查 P0-5 是否覆盖全部 UB-7 site
-- **修复方案**：实测 Pass 5 输出，若漏插则补 `_emit_cast_ub_require` 的覆盖
-- **修复成本**：5 行（基本由 P0-5 覆盖，需验证）
-- **暴露时间**：Pass 5 设计阶段
+## TD-6: UB-7 窄化转换
 
-## TD-7: 短路 `&&`/`||` 条件 require 错误提取
+当前聚合的参考路径列出 38 个 fits 条件，执行程序绑定 36 次 narrow32 和 2 次 narrow64。独立路径另有 13 个 fits 条件，按实际输入使用范围证明、守卫或有界自然数。无符号源只需上界，有符号 Int64 转 Int32 必须同时检查上下界。普通有符号转无符号按模转换。转自然数表示的下标仍须检查非负。历史调查的 8 处不能用作全量分母。尚未给任意 C++ 隐式类型转换建立完备性证明。
 
-- **状态**：open
-- **触发**：`if (cond1 && arr[i] != 0)` 中 `arr[i]` 的 oob require 被提到 if 之前，破坏 C++ `&&` 短路语义
-- **影响范围**：`__hensel_lift` line 50-52 已确认 1 处；其他 `&&`/`||` 含 ArrayAccess 的 if cond 同样问题
-- **根因**：`_collect_ub_requires` 在 IfStmt cond 上一律深扫提取 require，不区分逻辑分支
-- **修复方案**：identify `&&`/`||` short-circuit；右操作数的 require 只在左操作数为 true（`&&`）/ false（`||`）时才注入，需要嵌入分支 cond
-- **修复成本**：~40 行
-- **暴露时间**：Pass 5 第二轮审视（agent 报告）
+## TD-7: 短路求值
+
+执行路径已修复。RawExec 发射器在 `&&`、`||` 和三元各分支内建立独立的 do 作用域。未选中的除法、窄化和数组读取不执行。旧式分离条件仅用于比对中间模板，禁止直接作为执行代码。独立生成器对照控制流保留实际分支，例如 Hensel 的非空判断先于首项读取。见[控制流测试](../../../proof/cpp2lean_v2/tests/test_raw_cfg.py)。
 
 ## TD-8: `__upoly_divmod` 的 TRANSLATION_SCOPE_OUTPUT_PARAMS 漏注册
 

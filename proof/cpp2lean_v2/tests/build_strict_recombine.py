@@ -76,8 +76,8 @@ def setInitialDiagonalLoop (scale : ZZ) (size index : Nat)
       if hcolumn : index < matrix[index].size then
         setInitialDiagonalLoop scale size (index + 1)
           (matrix.set index (matrix[index].set index scale))
-      else .error (.outOfBounds index matrix[index].size)
-    else .error (.outOfBounds index matrix.size)
+      else .error (.outOfBounds 1 index)
+    else .error (.outOfBounds 0 index)
   else .ok matrix
 termination_by size - index
 decreasing_by omega
@@ -100,7 +100,7 @@ def gatherActiveLoop (active : Array Int32) (lifted : Array SparsePolyZZ)
       if hsource : sourceNat < lifted.size then
         gatherActiveLoop active lifted (index + 1)
           (result.push lifted[sourceNat])
-      else .error (.outOfBounds sourceNat lifted.size)
+      else .error (.outOfBounds 8 sourceNat)
     else .error .arithmeticDomain
   else .ok result
 termination_by active.size - index
@@ -137,9 +137,9 @@ def removeConsumedLoop (consumed : Array Bool) :
           if hactive : index < active.size then
             removeConsumedLoop consumed remaining
               (active.eraseIdxIfInBounds index)
-          else .error (.outOfBounds index active.size)
+          else .error (.outOfBounds 9 index)
         else removeConsumedLoop consumed remaining active
-      else .error (.outOfBounds index consumed.size)
+      else .error (.outOfBounds 10 index)
 termination_by remaining _ => remaining
 
 def removeConsumed (active : Array Int32) (consumed : Array Bool) :
@@ -273,7 +273,7 @@ def selectedLeadingProductLoop (candidate : Array Nat)
           (acc * (factor[0]'(by
             have : factor.size ≠ 0 := by simpa [Array.isEmpty] using hempty
             omega)).2)
-    else .error (.outOfBounds activeIndex activeLifted.size)
+    else .error (.outOfBounds 11 activeIndex)
   else .ok acc
 termination_by candidate.size - index
 decreasing_by omega
@@ -287,7 +287,7 @@ def selectedConstantProductLoop (candidate : Array Nat)
     if hactive : activeIndex < activeLifted.size then
       selectedConstantProductLoop candidate activeLifted (index + 1)
         (acc * constantTerm activeLifted[activeIndex])
-    else .error (.outOfBounds activeIndex activeLifted.size)
+    else .error (.outOfBounds 11 activeIndex)
   else .ok acc
 termination_by candidate.size - index
 decreasing_by omega
@@ -303,7 +303,7 @@ def candidateAvailableLoop (candidate : Array Int32) (consumed : Array Bool)
       if hactive : activeNat < consumed.size then
         if consumed[activeNat] then .ok false
         else candidateAvailableLoop candidate consumed (index + 1)
-      else .error (.outOfBounds activeNat consumed.size)
+      else .error (.outOfBounds 10 activeNat)
     else .error .arithmeticDomain
   else .ok true
 termination_by candidate.size - index
@@ -321,7 +321,7 @@ def markConsumedLoop (candidate : Array Int32) (index : Nat)
       let activeNat := activeIndex.toInt64.toNat
       if hactive : activeNat < consumed.size then
         markConsumedLoop candidate (index + 1) (consumed.set activeNat true)
-      else .error (.outOfBounds activeNat consumed.size)
+      else .error (.outOfBounds 10 activeNat)
     else .error .arithmeticDomain
   else .ok consumed
 termination_by candidate.size - index
@@ -395,7 +395,7 @@ def trialProductLoop (_ops : TrialProductRawOps)
         | .error fault => .error fault
         | .ok product' => trialProductLoop _ops candidate activeLifted modulus
             (index + 1) product'
-      else .error (.outOfBounds activeNat activeLifted.size)
+      else .error (.outOfBounds 11 activeNat)
     else .error .arithmeticDomain
   else .ok product
 termination_by candidate.size - index
@@ -524,7 +524,7 @@ def fillCldDataRowLoop (cld : Array SparsePolyZZ) (degree index : Nat)
     if hrow : index < row.size then
       fillCldDataRowLoop cld degree (index + 1)
         (row.set index (sparseCoeff cld[index] degree))
-    else .error (.outOfBounds index row.size)
+    else .error (.outOfBounds 1 index)
   else .ok row
 termination_by cld.size - index
 decreasing_by omega
@@ -538,7 +538,7 @@ def appendCldColumn (matrix : LLLMatrix) (cld : Array SparsePolyZZ)
   let row ← fillCldDataRowLoop cld spiralDegree 0 (zeroMatrixRow rowLength)
   if hidentity : cld.size + existingColumns < row.size then
     .ok (extended.push (row.set (cld.size + existingColumns) 1))
-  else .error (.outOfBounds (cld.size + existingColumns) row.size)
+  else .error (.outOfBounds 1 (cld.size + existingColumns))
 
 /-- Exact bounded source loop of `__build_cld_matrix`. -/
 def buildCldMatrixLoop (cld : Array SparsePolyZZ) (current target width : Nat) :
@@ -568,7 +568,7 @@ def dotRowsLoop (left right : Array ZZ) (index : Nat) (sum : ZZ) :
   if hindex : index < left.size then
     if hright : index < right.size then
       dotRowsLoop left right (index + 1) (sum + left[index] * right[index])
-    else .error (.outOfBounds index right.size)
+    else .error (.outOfBounds 12 index)
   else .ok sum
 termination_by left.size - index
 decreasing_by omega
@@ -597,10 +597,10 @@ def subtractRowsLoop (targetM sourceM targetU sourceU : Array ZZ)
               (index + 1)
               (resultM.push (targetM[index] - coefficient * sourceM[index]))
               (resultU.push (targetU[index] - coefficient * sourceU[index]))
-          else .error (.outOfBounds index sourceU.size)
-        else .error (.outOfBounds index targetU.size)
-      else .error (.outOfBounds index sourceM.size)
-    else .error (.outOfBounds index targetM.size)
+          else .error (.outOfBounds 15 index)
+        else .error (.outOfBounds 16 index)
+      else .error (.outOfBounds 13 index)
+    else .error (.outOfBounds 14 index)
   else .ok (resultM, resultU)
 termination_by size - index
 decreasing_by omega
@@ -616,17 +616,17 @@ def subtractMatrixRows (matrix transform : LLLMatrix) (target source : Nat)
           | .error fault => .error fault
           | .ok (rowM, rowU) =>
             .ok (matrix.set target rowM, transform.set target rowU)
-        else .error (.outOfBounds source transform.size)
-      else .error (.outOfBounds target transform.size)
-    else .error (.outOfBounds source matrix.size)
-  else .error (.outOfBounds target matrix.size)
+        else .error (.outOfBounds 2 source)
+      else .error (.outOfBounds 2 target)
+    else .error (.outOfBounds 0 source)
+  else .error (.outOfBounds 0 target)
 
 def swapMatrixRows (matrix : LLLMatrix) (left right : Nat) : RawExec LLLMatrix :=
   if hleft : left < matrix.size then
     if hright : right < matrix.size then
       .ok ((matrix.set left matrix[right]).set right matrix[left] (by simpa))
-    else .error (.outOfBounds right matrix.size)
-  else .error (.outOfBounds left matrix.size)
+    else .error (.outOfBounds 0 right)
+  else .error (.outOfBounds 0 left)
 
 /-- Inner `l < j` subtraction in the Gram–Schmidt numerator. -/
 def gramNumeratorLoop (mu : QQMatrix) (norms : Array QQ) (i j : Nat) :
@@ -640,11 +640,11 @@ def gramNumeratorLoop (mu : QQMatrix) (norms : Array QQ) (i j : Nat) :
                 if hn : l < norms.size then
                   gramNumeratorLoop mu norms i j (l + 1)
                     (numerator - mu[i][l] * mu[j][l] * norms[l])
-                else .error (.outOfBounds l norms.size)
-              else .error (.outOfBounds l mu[j].size)
-            else .error (.outOfBounds l mu[i].size)
-          else .error (.outOfBounds j mu.size)
-        else .error (.outOfBounds i mu.size)
+                else .error (.outOfBounds 6 l)
+              else .error (.outOfBounds 5 l)
+            else .error (.outOfBounds 5 l)
+          else .error (.outOfBounds 4 j)
+        else .error (.outOfBounds 4 i)
       else .ok numerator
 termination_by l _ => j - l
 decreasing_by omega
@@ -669,11 +669,11 @@ def gramMuRowLoop (matrix : LLLMatrix) (i : Nat) :
                         if norms[j] = 0 then 0 else numerator / norms[j]
                       gramMuRowLoop matrix i (j + 1)
                         (mu.set i (mu[i].set j coefficient)) norms
-                    else .error (.outOfBounds j norms.size)
-                  else .error (.outOfBounds j mu[i].size)
-                else .error (.outOfBounds i mu.size)
-          else .error (.outOfBounds j matrix.size)
-        else .error (.outOfBounds i matrix.size)
+                    else .error (.outOfBounds 6 j)
+                  else .error (.outOfBounds 5 j)
+                else .error (.outOfBounds 4 i)
+          else .error (.outOfBounds 0 j)
+        else .error (.outOfBounds 0 i)
       else .ok (mu, norms)
 termination_by j _ _ => i - j
 decreasing_by omega
@@ -688,9 +688,9 @@ def gramNormLoop (mu : QQMatrix) (norms : Array QQ) (i : Nat) :
             if hn : j < norms.size then
               gramNormLoop mu norms i (j + 1)
                 (norm - mu[i][j] * mu[i][j] * norms[j])
-            else .error (.outOfBounds j norms.size)
-          else .error (.outOfBounds j mu[i].size)
-        else .error (.outOfBounds i mu.size)
+            else .error (.outOfBounds 6 j)
+          else .error (.outOfBounds 5 j)
+        else .error (.outOfBounds 4 i)
       else .ok norm
 termination_by j _ => i - j
 decreasing_by omega
@@ -712,7 +712,7 @@ def initializeGramSchmidtLoop (matrix : LLLMatrix) :
               if hn : i < norms'.size then
                 initializeGramSchmidtLoop matrix (i + 1) mu'
                   (norms'.set i norm)
-              else .error (.outOfBounds i norms'.size)
+              else .error (.outOfBounds 6 i)
       else .ok (mu, norms)
 termination_by i _ _ => matrix.size - i
 decreasing_by omega
@@ -753,10 +753,10 @@ def reduceMuPrefixLoop (mu : QQMatrix) (k source : Nat) (q : ZZ)
             let value := mu[k][index] - (q : QQ) * mu[source][index]
             reduceMuPrefixLoop (mu.set k (mu[k].set index value))
               k source q limit (index + 1)
-          else .error (.outOfBounds index mu[source].size)
-        else .error (.outOfBounds index mu[k].size)
-      else .error (.outOfBounds source mu.size)
-    else .error (.outOfBounds k mu.size)
+          else .error (.outOfBounds 5 index)
+        else .error (.outOfBounds 5 index)
+      else .error (.outOfBounds 4 source)
+    else .error (.outOfBounds 4 k)
   else .ok mu
 termination_by limit - index
 decreasing_by omega
@@ -782,10 +782,10 @@ def sizeReduceAt (state : LLLState) (j : Nat) : RawExec LLLState :=
                     (mu'.set state.k
                       (mu'[state.k].set j (mu'[state.k][j] - (q : QQ))))
                     state.norms state.k)
-                else .error (.outOfBounds j mu'[state.k].size)
-              else .error (.outOfBounds state.k mu'.size)
-    else .error (.outOfBounds j state.mu[state.k].size)
-  else .error (.outOfBounds state.k state.mu.size)
+                else .error (.outOfBounds 5 j)
+              else .error (.outOfBounds 4 state.k)
+    else .error (.outOfBounds 5 j)
+  else .error (.outOfBounds 4 state.k)
 
 /-- Descending source loop `j = k-2 .. 0` after a successful Lovász test. -/
 def extraSizeReduceLoop : Nat → LLLState → RawExec LLLState
@@ -808,8 +808,8 @@ def updateMuAfterSwapLoop (mu : QQMatrix) (k : Nat) (muOld muNew : QQ)
         let updated := updated.set (k - 1) (oldAtK + muNew * newAtK)
           (by rw [Array.size_set]; exact hpred)
         updateMuAfterSwapLoop (mu.set row updated) k muOld muNew (row + 1)
-      else .error (.outOfBounds (k - 1) mu[row].size)
-    else .error (.outOfBounds k mu[row].size)
+      else .error (.outOfBounds 5 (k - 1))
+    else .error (.outOfBounds 5 k)
   else .ok mu
 termination_by mu.size - row
 decreasing_by simp only [Array.size_set]; omega
@@ -818,8 +818,8 @@ def swapQQRows (matrix : QQMatrix) (left right : Nat) : RawExec QQMatrix :=
   if hleft : left < matrix.size then
     if hright : right < matrix.size then
       .ok ((matrix.set left matrix[right]).set right matrix[left] (by simpa))
-    else .error (.outOfBounds right matrix.size)
-  else .error (.outOfBounds left matrix.size)
+    else .error (.outOfBounds 4 right)
+  else .error (.outOfBounds 4 left)
 
 inductive LLLStepResult where
   | advanced (state : LLLState)
@@ -885,14 +885,13 @@ def lllStep (state : LLLState) : RawExec LLLStepResult :=
                             | .ok finalMu =>
                               .ok (.swapped (LLLState.mk matrix' transform' finalMu
                                 norms' (Nat.max (reduced.k - 1) 1)))
-                          else .error (.outOfBounds (reduced.k - 1)
-                            swappedMu[reduced.k].size)
-                        else .error (.outOfBounds reduced.k swappedMu.size)
-              else .error (.outOfBounds (reduced.k - 1) reduced.mu[reduced.k].size)
-            else .error (.outOfBounds reduced.k reduced.mu.size)
-          else .error (.outOfBounds (reduced.k - 1) reduced.norms.size)
-        else .error (.outOfBounds reduced.k reduced.norms.size)
-    else .error (.outOfBounds state.k state.matrix.size)
+                          else .error (.outOfBounds 5 (reduced.k - 1))
+                        else .error (.outOfBounds 4 reduced.k)
+              else .error (.outOfBounds 5 (reduced.k - 1))
+            else .error (.outOfBounds 4 reduced.k)
+          else .error (.outOfBounds 6 (reduced.k - 1))
+        else .error (.outOfBounds 6 reduced.k)
+    else .error (.outOfBounds 0 state.k)
   else .error .assertionFailure
 
 /-- Erased well-founded certificate for the concrete LLL transition.  It
@@ -955,8 +954,8 @@ def insertShortRow (matrix : LLLMatrix) (row : Nat) :
                   .ok (sorted.extract 0 position ++ #[row] ++
                     sorted.extract position sorted.size)
                 else insertShortRow matrix row sorted (position + 1)
-          else .error (.outOfBounds sorted[position] matrix.size)
-        else .error (.outOfBounds row matrix.size)
+          else .error (.outOfBounds 0 sorted[position])
+        else .error (.outOfBounds 0 row)
       else .ok (sorted.push row)
 termination_by sorted position => sorted.size - position
 decreasing_by omega
@@ -1015,9 +1014,9 @@ def candidateColumnsEqual (transform : LLLMatrix) (shortRows : Array Nat)
               if transform[row][left] = transform[row][right] then
                 candidateColumnsEqual transform shortRows left right (index + 1)
               else .ok false
-            else .error (.outOfBounds right transform[row].size)
-          else .error (.outOfBounds left transform[row].size)
-        else .error (.outOfBounds row transform.size)
+            else .error (.outOfBounds 3 right)
+          else .error (.outOfBounds 3 left)
+        else .error (.outOfBounds 2 row)
       else .ok true
 termination_by index => shortRows.size - index
 decreasing_by omega
@@ -1040,7 +1039,7 @@ def assignCandidateClass (transform : LLLMatrix) (shortRows : Array Nat)
                 else classes
               assignCandidateClass transform shortRows left factorCount classId
                 (right + 1) classes'
-        else .error (.outOfBounds right classes.size)
+        else .error (.outOfBounds 17 right)
       else .ok classes
 termination_by right _ => factorCount - right
 decreasing_by all_goals omega
@@ -1062,7 +1061,7 @@ def partitionCandidateColumns (transform : LLLMatrix) (shortRows : Array Nat)
             | .error fault => .error fault
             | .ok assigned => partitionCandidateColumns transform shortRows
                 factorCount (column + 1) (classCount + 1) assigned
-        else .error (.outOfBounds column classes.size)
+        else .error (.outOfBounds 17 column)
       else .ok (classes, classCount)
 termination_by column _ _ => factorCount - column
 decreasing_by all_goals omega
@@ -1078,7 +1077,7 @@ def collectCandidateClasses (classes : Array (Option Nat)) :
             let candidate := result[classId].push column.toUInt32.toInt32
             collectCandidateClasses classes (column + 1)
               (result.set classId candidate)
-          else .error (.outOfBounds classId result.size)
+          else .error (.outOfBounds 18 classId)
       else .ok result
 termination_by column _ => classes.size - column
 decreasing_by omega
@@ -1206,8 +1205,8 @@ def removeCombinationLoop (candidate : Array Nat) :
         if hactive : activeIndex < active.size then
           removeCombinationLoop candidate remaining
             (active.eraseIdxIfInBounds activeIndex)
-        else .error (.outOfBounds activeIndex active.size)
-      else .error (.outOfBounds candidateIndex candidate.size)
+        else .error (.outOfBounds 9 activeIndex)
+      else .error (.outOfBounds 19 candidateIndex)
 termination_by remaining _ => remaining
 
 def removeCombination (candidate : Array Nat)
@@ -1425,7 +1424,7 @@ def validateCandidatesLoop (ops : CandidateValidationRawOps)
                       else validateCandidatesLoop ops candidates
                         (candidateIndex + 1) activeLifted modulus
                         fStar result consumed remaining
-            else .error (.outOfBounds 0 fStar.size)
+            else .error (.outOfBounds 20 0)
       else .ok (fStar, result, consumed)
 termination_by fStar result consumed remaining => candidates.size - candidateIndex
 decreasing_by all_goals omega

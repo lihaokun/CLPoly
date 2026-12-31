@@ -95,7 +95,8 @@ theorem tryRecombine_above_input_threshold_complete
                 next truncated ht =>
                   have data := hensel_cld_execution_separation_data hcount hfactors hleading
                     hselection hentry hcanonical hnonempty hdegree hfits modulus hmodulus original hc
-                  have hw := data.truncated_width_toInt truncated selected.divisor ht hfits
+                  obtain ⟨width, hwr, hw⟩ := data.truncated_width_toInt truncated selected.divisor ht hfits
+                  rw [hwr] at hrun
                   by_cases hz : cldSpiralWidth truncated = 0
                   · obtain ⟨result, hsuccess⟩ := hensel_zero_width_singleton_validation_complete
                       hcount hfactors hleading hselection hentry modulus hmodulus original truncated
@@ -103,15 +104,15 @@ theorem tryRecombine_above_input_threshold_complete
                       hcanonical hprimitive hpositive hsourceFits hresultant hcoordinates {}
                     have he := (Prod.mk.inj (Except.ok.inj (hv.symm.trans hsuccess))).1
                     cases he
-                  · have htarget : 0 < min (2 : Int32) (cldWidth truncated) := by
+                  · have htarget : 0 < min (2 : Int32) width := by
                       rw [Int32.lt_iff_toInt_lt, Int32.toInt_zero, int32_min_toInt, hw]
                       change (0 : Int) < min 2 (cldSpiralWidth truncated : Int)
                       omega
-                    have hwidth : (cldWidth truncated).toInt.toNat = cldSpiralWidth truncated := by
+                    have hwidth : width.toInt.toNat = cldSpiralWidth truncated := by
                       rw [hw]; exact Int.toNat_natCast _
                     exact columnLoop_above_input_threshold_complete hcount hfactors hleading
                       hselection hentry hcountFits.le modulus hmodulus original truncated data
-                      height (Int32.ofNat lifted.1.size) (cldWidth truncated) selected hcountValue
+                      height (Int32.ofNat lifted.1.size) width selected hcountValue
                       hselected ht hwidth _ _ hheight hcanonical hprimitive hpositive hsourceFits
                       hprecision _ _ htarget before after hrun
   next hguard => contradiction

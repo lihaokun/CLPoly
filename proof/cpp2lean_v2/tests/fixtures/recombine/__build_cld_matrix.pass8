@@ -1,0 +1,107 @@
+def _loop__lambda___build_cld_matrix_upoly_1_0_ir (__rangefor_idx_0_2 : Nat) (__rangefor_cont_0_1 : SparsePolyZZ) (deg : Int32) : (Int64 × (UMonomial × ZZ)) :=
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let term_1 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    @cpp2lean_require (h_fits_int32): ((term_1.fst.deg >= (-2147483648 : Int64)) && (term_1.fst.deg <= (2147483647 : Int64)))
+    if (((term_1.fst.deg).toInt32) == deg) then
+      ((1 : Int64), term_1)
+    else
+      let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+      _loop__lambda___build_cld_matrix_upoly_1_0_ir __rangefor_idx_0_3 __rangefor_cont_0_1 deg
+  else
+    ((0 : Int64), default)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+partial def _lambda___build_cld_matrix_upoly_1_ir (p : SparsePolyZZ) (deg : Int32) : ZZ :=
+  let __rangefor_cont_0_1 : SparsePolyZZ := p
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret__lambda___build_cld_matrix_upoly_1_0_1 : (Int64 × (UMonomial × ZZ)) := (_loop__lambda___build_cld_matrix_upoly_1_0_ir __rangefor_idx_0_1 __rangefor_cont_0_1 deg)
+  let term_1 : (UMonomial × ZZ) := __loop_ret__lambda___build_cld_matrix_upoly_1_0_1.snd
+  let __loop_ret__lambda___build_cld_matrix_upoly_1_0__kind_1 : Int64 := __loop_ret__lambda___build_cld_matrix_upoly_1_0_1.fst
+  if (__loop_ret__lambda___build_cld_matrix_upoly_1_0__kind_1 == (0 : Int64)) then
+    ((0 : Int32)).toInt
+  else
+    term_1.snd
+
+def _loop___build_cld_matrix_upoly_0_ir (__rangefor_idx_0_2 : Nat) (N_2 : Int32) (__rangefor_cont_0_1 : Array SparsePolyZZ) : (Int64 × Int32) :=
+  let bb_7 := fun __rangefor_idx_0_2 __rangefor_cont_0_1 N_4 =>
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___build_cld_matrix_upoly_0_ir __rangefor_idx_0_3 N_4 __rangefor_cont_0_1
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let c_1 : SparsePolyZZ /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    if (! (Array.isEmpty c_1)) then
+      @cpp2lean_require (h_fits_int32): (((SparsePolyZZ.front! c_1).fst.deg >= (-2147483648 : Int64)) && ((SparsePolyZZ.front! c_1).fst.deg <= (2147483647 : Int64)))
+      @cpp2lean_require (h_nonempty): (! (Array.isEmpty c_1))
+      let N_3 : Int32 := (max N_2 ((((SparsePolyZZ.front! c_1).fst.deg).toInt32) + (1 : Int32)))
+      bb_7 __rangefor_idx_0_2 __rangefor_cont_0_1 N_3
+    else
+      bb_7 __rangefor_idx_0_2 __rangefor_cont_0_1 N_2
+  else
+    ((0 : Int64), N_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+def _loop___build_cld_matrix_upoly_1_ir (__rangefor_idx_1_2 : Nat) (__rangefor_cont_1_2 : LLLMatrix) : (Int64 × LLLMatrix) :=
+  if (__rangefor_idx_1_2 < (Array.size __rangefor_cont_1_2)) then
+    let row_1 : Array ZZ /- ref residual -/ := (__rangefor_cont_1_2[(__rangefor_idx_1_2)]!)
+    let row_2 : Array ZZ := (Array.push row_1 (((0 : Int32)).toInt))
+    let __rangefor_cont_1_3 : LLLMatrix := (Array.set! __rangefor_cont_1_2 __rangefor_idx_1_2 row_2)
+    let __rangefor_idx_1_3 : Nat := (__rangefor_idx_1_2 + (1 : Nat))
+    _loop___build_cld_matrix_upoly_1_ir __rangefor_idx_1_3 __rangefor_cont_1_3
+  else
+    ((0 : Int64), __rangefor_cont_1_2)
+termination_by Array.size __rangefor_cont_1_2 - __rangefor_idx_1_2
+
+partial def _loop___build_cld_matrix_upoly_2_ir (i_2 : Int32) (M_3 : LLLMatrix) (cld : Array SparsePolyZZ) (col_idx_1 : Int32) (j_1 : Nat) (r_1 : Int32) : (Int64 × LLLMatrix) :=
+  if (i_2 < r_1) then
+    @cpp2lean_require (h_nonneg): (i_2 >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (r_1 >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (i_2 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): (((i_2).toInt64.toUInt64) < (Array.size M_3))
+    @cpp2lean_require (h_in_bounds): ((((r_1).toNatClampNeg) + j_1) < (Array.size (M_3[((i_2).toInt64.toUInt64).toNat]!)))
+    @cpp2lean_require (h_in_bounds): (((i_2).toInt64.toUInt64) < (Array.size cld))
+    let M_4 : LLLMatrix := (Array.set! M_3 (((i_2).toInt64.toUInt64)).toNat (Array.set! (M_3[((i_2).toInt64.toUInt64).toNat]!) (((r_1).toNatClampNeg) + j_1) (_lambda___build_cld_matrix_upoly_1_ir (cld[((i_2).toInt64.toUInt64).toNat]!) col_idx_1)))
+    let i_3 : Int32 := (i_2 + (1 : Int32))
+    _loop___build_cld_matrix_upoly_2_ir i_3 M_4 cld col_idx_1 j_1 r_1
+  else
+    ((0 : Int64), M_3)
+
+partial def _loop___build_cld_matrix_upoly_3_ir (M_1 : LLLMatrix) (k_2 : Int32) (J_new_2 : Int32) (J_cur : Int32) (J_target : Int32) (N_2 : Int32) (cld : Array SparsePolyZZ) (m : ZZ) (r_1 : Int32) : (Int64 × Int32 × LLLMatrix) :=
+  if ((J_new_2 < J_target) && (k_2 < N_2)) then
+    let col_idx_1 : Int32 := (if ((k_2 % (2 : Int32)) == (0 : Int32)) then (k_2 / (2 : Int32)) else ((N_2 - (1 : Int32)) - ((k_2 - (1 : Int32)) / (2 : Int32))))
+    @cpp2lean_require (h_nonneg): (J_cur >= (0 : Int32))
+    @cpp2lean_require (h_nonneg): (J_new_2 >= (0 : Int32))
+    let j_1 : Nat := (((J_cur).toNatClampNeg) + ((J_new_2).toNatClampNeg))
+    let __rangefor_cont_1_1 : LLLMatrix := M_1
+    let __rangefor_idx_1_1 : Nat := (0 : Nat)
+    let __loop_ret___build_cld_matrix_upoly_1_1 : (Int64 × LLLMatrix) := (_loop___build_cld_matrix_upoly_1_ir __rangefor_idx_1_1 __rangefor_cont_1_1)
+    let __rangefor_cont_1_2 : LLLMatrix := __loop_ret___build_cld_matrix_upoly_1_1.snd
+    let M_2 : LLLMatrix := __rangefor_cont_1_2
+    let i_1 : Int32 := (0 : Int32)
+    let __loop_ret___build_cld_matrix_upoly_2_1 : (Int64 × LLLMatrix) := (_loop___build_cld_matrix_upoly_2_ir i_1 M_2 cld col_idx_1 j_1 r_1)
+    let M_3 : LLLMatrix := __loop_ret___build_cld_matrix_upoly_2_1.snd
+    @cpp2lean_require (h_nonneg): (r_1 >= (0 : Int32))
+    let new_row_1 : Array ZZ := (Array.replicate (((((r_1).toNatClampNeg) + j_1) + (1 : Nat))) (((0 : Int32)).toInt))
+    @cpp2lean_require (h_nonneg): (r_1 >= (0 : Int32))
+    @cpp2lean_require (h_in_bounds): ((((r_1).toNatClampNeg) + j_1) < (Array.size new_row_1))
+    let new_row_2 : Array ZZ := (Array.set! new_row_1 (((r_1).toNatClampNeg) + j_1) m)
+    let M_5 : LLLMatrix := (Array.push M_3 (id new_row_2))
+    let J_new_3 : Int32 := (J_new_2 + (1 : Int32))
+    let k_3 : Int32 := (k_2 + (1 : Int32))
+    _loop___build_cld_matrix_upoly_3_ir M_5 k_3 J_new_3 J_cur J_target N_2 cld m r_1
+  else
+    ((0 : Int64), J_new_2, M_1)
+
+partial def __build_cld_matrix_upoly_ir (M : LLLMatrix) (cld : Array SparsePolyZZ) (J_cur : Int32) (J_target : Int32) (m : ZZ) : (Int32 × LLLMatrix) :=
+  @cpp2lean_require (h_fits_int32): ((Array.size cld) <= (2147483647 : Nat))
+  let r_1 : Int32 := (((Array.size cld)).toUInt32.toInt32)
+  let _upoly_coeff_1 : SparsePolyZZ → Int32 → ZZ := _lambda___build_cld_matrix_upoly_1_ir
+  let N_1 : Int32 := (0 : Int32)
+  let __rangefor_cont_0_1 : Array SparsePolyZZ := cld
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___build_cld_matrix_upoly_0_1 : (Int64 × Int32) := (_loop___build_cld_matrix_upoly_0_ir __rangefor_idx_0_1 N_1 __rangefor_cont_0_1)
+  let N_2 : Int32 := __loop_ret___build_cld_matrix_upoly_0_1.snd
+  let J_new_1 : Int32 := (0 : Int32)
+  let k_1 : Int32 := J_cur
+  let __loop_ret___build_cld_matrix_upoly_3_1 : (Int64 × Int32 × LLLMatrix) := (_loop___build_cld_matrix_upoly_3_ir M k_1 J_new_1 J_cur J_target N_2 cld m r_1)
+  let J_new_2 : Int32 := __loop_ret___build_cld_matrix_upoly_3_1.2.1
+  let M_1 : LLLMatrix := __loop_ret___build_cld_matrix_upoly_3_1.2.2
+  (J_new_2, M_1)

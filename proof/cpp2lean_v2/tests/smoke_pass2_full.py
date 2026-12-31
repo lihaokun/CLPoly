@@ -80,7 +80,7 @@ def _get_factorize_instances() -> list[tuple[str, dict]]:
             return []
 
     cmd = [
-        "clang++", "-std=c++17", f"-I{PROJECT_ROOT}",
+        "clang++", "-std=c++17", "-Wno-parentheses", f"-I{PROJECT_ROOT}",
     ] + sys_incs() + [
         "-Xclang", "-ast-dump=json",
         "-Xclang", "-ast-dump-filter=factorize",
@@ -89,6 +89,7 @@ def _get_factorize_instances() -> list[tuple[str, dict]]:
     ]
     r = subprocess.run(cmd, capture_output=True, text=True, timeout=60)
 
+    r.check_returncode()
     decoder = json.JSONDecoder()
     raw = r.stdout.strip()
     pos = 0
@@ -100,8 +101,8 @@ def _get_factorize_instances() -> list[tuple[str, dict]]:
             pos += end
             while pos < len(raw) and raw[pos] in " \t\n\r":
                 pos += 1
-        except json.JSONDecodeError:
-            break
+        except json.JSONDecodeError as exc:
+            raise ValueError(f"factorize: incomplete Clang JSON at {pos + exc.pos}") from exc
 
     def expand(n: dict) -> list[dict]:
         if n.get("kind") == "FunctionTemplateDecl":
@@ -116,6 +117,7 @@ def _get_factorize_instances() -> list[tuple[str, dict]]:
                    for c in n.get("inner", []) if isinstance(c, dict))
 
     def suffix_of(qt: str) -> str:
+        qt = qt.replace("clpoly::", "")
         if "upolynomial_<ZZ>" in qt: return "upoly"
         if "grlex_<less>" in qt: return "grlex"
         if "lex_<less>" in qt: return "lex"

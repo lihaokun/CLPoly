@@ -110,9 +110,13 @@ json dispatch(const std::string& fn, const json& args) {
         return json::array({result.first, result.second});
     }
     if (fn == "__vanhoeij_next_precision") {
-        int precision = args.at(0).get<int>();
-        int full = args.at(1).get<int>();
-        if (precision < 0 || full < 0) throw std::runtime_error("require nonnegative precision");
+        auto read_int = [](const json& x) {
+            if (!x.is_number_integer() || x < INT_MIN || x > INT_MAX)
+                throw std::runtime_error("precision exceeds int range");
+            return x.get<int>();
+        };
+        int precision = read_int(args.at(0));
+        int full = read_int(args.at(1));
         try { return json{{"value", clpoly::__vanhoeij_next_precision(precision, full)}}; }
         catch (const std::overflow_error&) { return json{{"overflow", true}}; }
     }

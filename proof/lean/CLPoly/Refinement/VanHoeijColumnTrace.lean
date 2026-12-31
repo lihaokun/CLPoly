@@ -25,7 +25,7 @@ theorem columnRound_trace (execution : ControllerExecution)
         extractCandidates (shortSpanFromNorms reduced.2.2.2 bound)
           reduced.2.1 count.toInt.toNat = .ok candidates ∧
         validatePartition f lifted originalModulus candidates
-          { before with cldColumns := added, retainedRows := Int32.ofNat (shortSpanFromNorms reduced.2.2.2 bound).size } =
+          { before with cldColumns := added, retainedRows := (shortSpanFromNorms reduced.2.2.2 bound).size } =
           .ok (accepted, after) := by
   unfold columnRound at hrun
   split at hrun
@@ -34,6 +34,7 @@ theorem columnRound_trace (execution : ControllerExecution)
     split at hrun
     next fault hb => contradiction
     next built hb =>
+      dsimp only [CheckedColumns.added] at hrun
       let ready := execution.buildValid cld target.toInt.toNat scale modulus initial built
         scaleNonzero modulusNonzero (countSize ▸ hi) hb
       let bound := count.toInt * scale * scale +

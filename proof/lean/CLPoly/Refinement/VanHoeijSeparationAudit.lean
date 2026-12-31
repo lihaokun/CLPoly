@@ -1,6 +1,7 @@
 -- Mathematical foundations for eventual separation, not yet an audit of
 -- sufficient precision in the production retry controller.
 import CLPoly.Algorithm.VanHoeijSeparation
+import CLPoly.Generated.StrictVanHoeijHeuristic
 import CLPoly.Refinement.VanHoeijZeroWidthValidation
 import CLPoly.Refinement.VanHoeijEntrySufficient
 import CLPoly.Refinement.VanHoeijLLLExecutionComplete
@@ -187,6 +188,9 @@ import CLPoly.Refinement.VanHoeijColumnLoopSufficient
 #print axioms Refinement.StrictRecombine.exactPartitionTargets_of_singleton_supports
 #print axioms Refinement.StrictRecombine.hensel_zero_width_singleton_validation_complete
 #print axioms Refinement.StrictRecombine.CldSeparationData.truncated_width_toInt
+#print axioms Refinement.StrictRecombine.CldSeparationData.columnDomains
+#print axioms Refinement.StrictRecombine.groupDegrees_fit
+#print axioms Generated.StrictVanHoeijHeuristic.primeBits_fits
 #print axioms Refinement.StrictRecombine.tryRecombine_above_input_threshold_complete
 #print axioms Refinement.StrictRecombine.tryRecombine_above_input_threshold_irreducible
 #print axioms Refinement.StrictRecombine.setInitialDiagonalLoop_succeeds

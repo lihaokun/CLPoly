@@ -1,42 +1,29 @@
-"""Check that the checked-in Lean corpus is reproducible from C++ AST/MIR.
-
-This deliberately writes only to a temporary directory.  A non-zero diff is a
-strict L1 provenance failure: content living in Generated/Corpus.lean is not by
-itself evidence that cpp2lean emitted it.
-"""
-
-from __future__ import annotations
+"""Rebuild the entire checked-in Lean corpus and compare its bytes."""
 
 import difflib
+from itertools import islice
 import sys
-import tempfile
-from pathlib import Path
 
 from build_pass8_corpus import OUT, generate_corpus
 
 
 def main() -> int:
-    generated, skipped, _ = generate_corpus()
+    source, skipped, roots = generate_corpus()
     if skipped:
         for name, reason in skipped:
             print(f"SKIPPED {name}: {reason}", file=sys.stderr)
         return 2
-
-    checked_in = OUT.read_text()
-    if checked_in == generated:
-        print("PASS: Generated/Corpus.lean is reproducible (zero diff)")
-        return 0
-
-    with tempfile.TemporaryDirectory(prefix="clpoly-corpus-repro-") as tmp:
-        candidate = Path(tmp) / "Corpus.lean"
-        candidate.write_text(generated)
-        diff = difflib.unified_diff(
-            checked_in.splitlines(), generated.splitlines(),
-            fromfile=str(OUT), tofile=str(candidate), lineterm="")
-        print("FAIL: Generated/Corpus.lean is not reproducible", file=sys.stderr)
-        for line in list(diff)[:200]:
-            print(line, file=sys.stderr)
-    return 1
+    checked_in = OUT.read_bytes()
+    generated = source.encode("utf-8")
+    if checked_in != generated:
+        diff = difflib.diff_bytes(
+            difflib.unified_diff, checked_in.splitlines(True), generated.splitlines(True),
+            fromfile=str(OUT).encode(), tofile=b"regenerated")
+        print("FAIL: Pass 8 Corpus.lean changed", file=sys.stderr)
+        sys.stderr.buffer.writelines(islice(diff, 200))
+        return 1
+    print(f"PASS: Corpus.lean matches all {len(roots)} regenerated roots byte for byte")
+    return 0
 
 
 if __name__ == "__main__":

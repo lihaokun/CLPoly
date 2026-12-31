@@ -1,0 +1,24 @@
+def _loop___upoly_norm_l1_upoly_0_ir (__rangefor_idx_0_2 : Nat) (s_2 : ZZ) (__rangefor_cont_0_1 : SparsePolyZZ) : (Int64 × ZZ) :=
+  let bb_7 := fun s_2 __rangefor_idx_0_2 __rangefor_cont_0_1 a_3 =>
+    let s_3 : ZZ := (s_2 + a_3)
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___upoly_norm_l1_upoly_0_ir __rangefor_idx_0_3 s_3 __rangefor_cont_0_1
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let term_1 : (UMonomial × ZZ) /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    let a_1 : ZZ := term_1.snd
+    if (a_1 < ((0 : Int32)).toInt) then
+      let a_2 : ZZ := (- a_1)
+      bb_7 s_2 __rangefor_idx_0_2 __rangefor_cont_0_1 a_2
+    else
+      bb_7 s_2 __rangefor_idx_0_2 __rangefor_cont_0_1 a_1
+  else
+    ((0 : Int64), s_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+partial def __upoly_norm_l1_upoly_ir (f : SparsePolyZZ) : ZZ :=
+  let s_1 : ZZ := ((0 : Int32)).toInt
+  let __rangefor_cont_0_1 : SparsePolyZZ := f
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___upoly_norm_l1_upoly_0_1 : (Int64 × ZZ) := (_loop___upoly_norm_l1_upoly_0_ir __rangefor_idx_0_1 s_1 __rangefor_cont_0_1)
+  let s_2 : ZZ := __loop_ret___upoly_norm_l1_upoly_0_1.snd
+  s_2

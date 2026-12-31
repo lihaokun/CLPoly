@@ -2099,13 +2099,13 @@ theorem generated_quotient_top_cell_eliminates (this : DenseUPolyZp)
     (hreadOld : before.readWord3 W3 (offset + d) = .ok old)
     (hold : word3Value old % this._p.toNat = r.toNat)
     (hrange :
-      let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
-      let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+      let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hcfg.1 (word_ne_zero hleadPos)
+      let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hcfg.1
       ExactAddMulRangeRep before after B W3 offset 0 d (this._p - qi)) :
     ∃ out, after.readWord3 W3 (offset + d) = .ok out ∧
       word3Value out % this._p.toNat = 0 := by
-  let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
-  let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+  let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hcfg.1 (word_ne_zero hleadPos)
+  let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hcfg.1
   have hcoeff := quotientCoeff_eliminates_lead this r lead hcfg hprime hr
     hleadPos hlead
   change qi.toNat < this._p.toNat ∧
@@ -2386,14 +2386,14 @@ theorem addMulLoop_preserves_budget (heap : RawHeap)
 capacities documented by the C++ raw API.  Its induction variable is exactly
 the source `ii`: the successor case processes coefficient `i = ii-1`, then
 recurses on the predecessor. -/
-theorem quotientLoop_ok (this : DenseUPolyZp) (Q B : RawPtr UInt64)
+theorem quotientLoop_ok (this : DenseUPolyZp) (hp : this._p ≠ 0) (Q B : RawPtr UInt64)
     (W3 : RawPtr Word3) (qLen d lenW3 : Nat) (invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
     (hQ : heap.ValidU64Slice Q qLen)
     (hB : heap.ValidU64Slice B (d + 1))
     (hW3 : heap.ValidWord3Slice W3 lenW3)
     (hii : ii ≤ qLen) (hspan : qLen + d ≤ lenW3) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2409,7 +2409,7 @@ theorem quotientLoop_ok (this : DenseUPolyZp) (Q B : RawPtr UInt64)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hp
     rcases heap.writeU64_of_valid Q qLen i qi hQ hiQ with ⟨heap1, hwrite⟩
     dsimp [r, qi] at hwrite ⊢
     simp only [hwrite]
@@ -2426,11 +2426,11 @@ theorem quotientLoop_ok (this : DenseUPolyZp) (Q B : RawPtr UInt64)
       rcases addMulLoop_ok heap1 B W3 lenW3 i d 0 (this._p -
           Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
             (Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
-              accum.hi accum.mid accum.lo this._p this._ninv this._norm) invLc)
+              accum.hi accum.mid accum.lo this._p this._ninv this._norm) invLc hp)
           Q qLen hB1 hW31 hQ1 hiW (by omega) with
         ⟨heap2, hadd, hB2, hW32, hQ2, hlayout2⟩
       simp only [hadd]
-      rcases quotientLoop_ok this Q B W3 qLen d lenW3 invLc heap2 i
+      rcases quotientLoop_ok this hp Q B W3 qLen d lenW3 invLc heap2 i
         hQ2 hB2 hW32 (by omega) hspan with
         ⟨heap3, hloop, hQ3, hB3, hW33, hlayout3⟩
       refine ⟨heap3, hloop, hQ3, hB3, hW33, ?_⟩
@@ -2438,7 +2438,7 @@ theorem quotientLoop_ok (this : DenseUPolyZp) (Q B : RawPtr UInt64)
       exact (hlayout1 ptr length).trans
         ((hlayout2 ptr length).trans (hlayout3 ptr length))
     next hzero =>
-      rcases quotientLoop_ok this Q B W3 qLen d lenW3 invLc heap1 i
+      rcases quotientLoop_ok this hp Q B W3 qLen d lenW3 invLc heap1 i
         hQ1 hB1 hW31 (by omega) hspan with
         ⟨heap2, hloop, hQ2, hB2, hW32, hlayout2⟩
       refine ⟨heap2, hloop, hQ2, hB2, hW32, ?_⟩
@@ -2446,7 +2446,7 @@ theorem quotientLoop_ok (this : DenseUPolyZp) (Q B : RawPtr UInt64)
       exact (hlayout1 ptr length).trans (hlayout2 ptr length)
 
 /-- Full semantic base case of the generated quotient recursion. -/
-theorem quotientLoop_zero_refines_polynomial (this : DenseUPolyZp)
+theorem quotientLoop_zero_refines_polynomial (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 : Nat) (invLc : UInt64) (heap : RawHeap)
     (divisor : Polynomial (ZMod this._p.toNat))
@@ -2454,7 +2454,7 @@ theorem quotientLoop_zero_refines_polynomial (this : DenseUPolyZp)
     (hB : heap.ValidU64Slice B (d + 1))
     (hW3 : heap.ValidWord3Slice W3 lenW3) :
     ∃ heap' quotient beforeValues afterValues,
-      quotientLoop this Q B W3 d invLc heap 0 = .ok heap' ∧
+      quotientLoop this hp Q B W3 d invLc heap 0 = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2478,7 +2478,7 @@ theorem quotientLoop_zero_refines_polynomial (this : DenseUPolyZp)
 /-- The descending generated quotient loop writes only Q indices below its
 current `ii`.  All already-produced higher coefficients are preserved across
 both the Q write and the optional W3 multiply/add. -/
-theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp)
+theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 : Nat) (invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
@@ -2487,7 +2487,7 @@ theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp)
     (hW3 : heap.ValidWord3Slice W3 lenW3)
     (hii : ii ≤ qLen) (hspan : qLen + d ≤ lenW3)
     (hQW : Q.region ≠ W3.region) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2506,7 +2506,7 @@ theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hp
     rcases heap.writeU64_of_valid Q qLen i qi hQ hiQ with ⟨heap1, hwrite⟩
     dsimp [r, qi] at hwrite ⊢
     simp only [hwrite]
@@ -2526,14 +2526,14 @@ theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp)
     next hnonzero =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc hp
       rcases addMulLoop_preserves_u64_region_ne heap1 B Q W3 lenW3 i d 0
           qLen (this._p - qi0) hB1 hW31 hQ1 hiW (by omega)
           (Ne.symm hQW) with
         ⟨heap2, hadd, hB2, hW32, hQ2, hlayout2, hsameAdd⟩
       simp only [qi0, r0] at hadd
       simp only [hadd]
-      rcases quotientLoop_preserves_Q_above this Q B W3 qLen d lenW3
+      rcases quotientLoop_preserves_Q_above this hp Q B W3 qLen d lenW3
           invLc heap2 i hQ2 hB2 hW32 (by omega) hspan hQW with
         ⟨heap3, hloop, hQ3, hB3, hW33, hlayout3, hsameRec⟩
       refine ⟨heap3, hloop, hQ3, hB3, hW33, ?_, ?_⟩
@@ -2545,7 +2545,7 @@ theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp)
           (hsameAdd k value hhigh
             (hsameWrite k value hlow hhigh hreadOld))
     next hzero =>
-      rcases quotientLoop_preserves_Q_above this Q B W3 qLen d lenW3
+      rcases quotientLoop_preserves_Q_above this hp Q B W3 qLen d lenW3
           invLc heap1 i hQ1 hB1 hW31 (by omega) hspan hQW with
         ⟨heap2, hloop, hQ2, hB2, hW32, hlayout2, hsameRec⟩
       refine ⟨heap2, hloop, hQ2, hB2, hW32, ?_, ?_⟩
@@ -2557,7 +2557,7 @@ theorem quotientLoop_preserves_Q_above (this : DenseUPolyZp)
 
 /-- In particular, after the successor case writes `Q[i]`, the recursive
 call at state `i` returns with that exact raw coefficient still present. -/
-theorem quotientLoop_preserves_Q_at_current (this : DenseUPolyZp)
+theorem quotientLoop_preserves_Q_at_current (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 i : Nat) (invLc value : UInt64)
     (heap : RawHeap)
@@ -2567,13 +2567,13 @@ theorem quotientLoop_preserves_Q_at_current (this : DenseUPolyZp)
     (hi : i < qLen) (hspan : qLen + d ≤ lenW3)
     (hQW : Q.region ≠ W3.region)
     (hread : heap.readU64 Q i = .ok value) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap i = .ok heap' ∧
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap i = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
       RawHeap.SameLayout heap heap' ∧
       heap'.readU64 Q i = .ok value := by
-  rcases quotientLoop_preserves_Q_above this Q B W3 qLen d lenW3 invLc
+  rcases quotientLoop_preserves_Q_above this hp Q B W3 qLen d lenW3 invLc
       heap i hQ hB hW3 (by omega) hspan hQW with
     ⟨heap', hrun, hQ', hB', hW3', hlayout, hsame⟩
   exact ⟨heap', hrun, hQ', hB', hW3', hlayout,
@@ -2582,7 +2582,7 @@ theorem quotientLoop_preserves_Q_at_current (this : DenseUPolyZp)
 /-- The generated quotient loop only reads B.  Q writes are separated by the
 raw non-aliasing precondition and W3 writes preserve B through the certified
 inner-loop theorem. -/
-theorem quotientLoop_preserves_B (this : DenseUPolyZp)
+theorem quotientLoop_preserves_B (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 : Nat) (invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
@@ -2592,7 +2592,7 @@ theorem quotientLoop_preserves_B (this : DenseUPolyZp)
     (hii : ii ≤ qLen) (hspan : qLen + d ≤ lenW3)
     (hQB : Q.region ≠ B.region)
     (hWB : W3.region ≠ B.region) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2611,7 +2611,7 @@ theorem quotientLoop_preserves_B (this : DenseUPolyZp)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hp
     rcases heap.writeU64_of_valid Q qLen i qi hQ hiQ with ⟨heap1, hwrite⟩
     dsimp [r, qi] at hwrite ⊢
     simp only [hwrite]
@@ -2631,14 +2631,14 @@ theorem quotientLoop_preserves_B (this : DenseUPolyZp)
     next hnonzero =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc hp
       rcases addMulLoop_refines heap1 B W3 lenW3 i d 0
           (this._p - qi0) hB1 hW31 hiW (by omega) hWB with
         ⟨heap2, hadd, hB2, hW32, hlayout2, hsameAdd, _, _⟩
       simp only [qi0, r0] at hadd
       simp only [hadd]
       have hQ2 : heap2.ValidU64Slice Q qLen := (hlayout2 Q qLen).mp hQ1
-      rcases quotientLoop_preserves_B this Q B W3 qLen d lenW3 invLc
+      rcases quotientLoop_preserves_B this hp Q B W3 qLen d lenW3 invLc
           heap2 i hQ2 hB2 hW32 (by omega) hspan hQB hWB with
         ⟨heap3, hloop, hQ3, hB3, hW33, hlayout3, hsameRec⟩
       refine ⟨heap3, hloop, hQ3, hB3, hW33, ?_, ?_⟩
@@ -2649,7 +2649,7 @@ theorem quotientLoop_preserves_B (this : DenseUPolyZp)
         exact hsameRec k value hk
           (hsameAdd k value hk (hsameWrite k value hk hreadOld))
     next hzero =>
-      rcases quotientLoop_preserves_B this Q B W3 qLen d lenW3 invLc
+      rcases quotientLoop_preserves_B this hp Q B W3 qLen d lenW3 invLc
           heap1 i hQ1 hB1 hW31 (by omega) hspan hQB hWB with
         ⟨heap2, hloop, hQ2, hB2, hW32, hlayout2, hsameRec⟩
       refine ⟨heap2, hloop, hQ2, hB2, hW32, ?_, ?_⟩
@@ -2662,7 +2662,7 @@ theorem quotientLoop_preserves_B (this : DenseUPolyZp)
 is distinct from both write regions `Q` and `W3`.  This generalizes the
 divisor-specific frame above for callers such as HGCD that keep matrix
 entries live across the actual division call. -/
-theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp)
+theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B other : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 otherLen : Nat) (invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
@@ -2673,7 +2673,7 @@ theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp)
     (hii : ii ≤ qLen) (hspan : qLen + d ≤ lenW3)
     (hQOther : Q.region ≠ other.region)
     (hWOther : W3.region ≠ other.region) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2693,7 +2693,7 @@ theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hp
     rcases heap.writeU64_of_valid Q qLen i qi hQ hiQ with ⟨heap1, hwrite⟩
     dsimp [r, qi] at hwrite ⊢
     simp only [hwrite]
@@ -2716,7 +2716,7 @@ theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp)
     next hnonzero =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc hp
       rcases addMulLoop_preserves_u64_region_ne heap1 B other W3 lenW3 i d
           0 otherLen (this._p - qi0) hB1 hW31 hOther1 hiW (by omega)
           hWOther with
@@ -2724,7 +2724,7 @@ theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp)
       simp only [qi0, r0] at hadd
       simp only [hadd]
       have hQ2 : heap2.ValidU64Slice Q qLen := (hlayout2 Q qLen).mp hQ1
-      rcases quotientLoop_preserves_u64_region_ne this Q B other W3 qLen d
+      rcases quotientLoop_preserves_u64_region_ne this hp Q B other W3 qLen d
           lenW3 otherLen invLc heap2 i hQ2 hB2 hW32 hOther2 (by omega)
           hspan hQOther hWOther with
         ⟨heap3, hloop, hQ3, hB3, hW33, hOther3, hlayout3, hsameRec⟩
@@ -2736,7 +2736,7 @@ theorem quotientLoop_preserves_u64_region_ne (this : DenseUPolyZp)
         exact hsameRec k value hk
           (hsameAdd k value hk (hsameWrite k value hk hreadOld))
     next hzero =>
-      rcases quotientLoop_preserves_u64_region_ne this Q B other W3 qLen d
+      rcases quotientLoop_preserves_u64_region_ne this hp Q B other W3 qLen d
           lenW3 otherLen invLc heap1 i hQ1 hB1 hW31 hOther1 (by omega)
           hspan hQOther hWOther with
         ⟨heap2, hloop, hQ2, hB2, hW32, hOther2, hlayout2, hsameRec⟩
@@ -2752,7 +2752,7 @@ accumulation capacity.  `count + ii = qLen` ties the proof counter to the
 source loop state; zero quotient coefficients consume a conservative outer
 allowance without performing an add, while nonzero coefficients execute the
 certified generated inner loop. -/
-theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
+theorem quotientLoop_preserves_budget (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 count : Nat) (invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
@@ -2767,7 +2767,7 @@ theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
     (hWB : W3.region ≠ B.region)
     (hcfg : DensePreinvConfigured this)
     (hprime : Nat.Prime this._p.toNat) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2791,7 +2791,7 @@ theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hp
     have hhi : accum.hi.toNat < this._p.toNat :=
       word3_hi_lt_of_accumulation_budget heap W3 lenW3 count (i + d)
         this._p accum hbudget hprime.two_le hcountLt hiW hread
@@ -2826,7 +2826,7 @@ theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
     next hnonzero =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc hp
       have hqi0 : qi0.toNat < this._p.toNat := by simpa [qi0, r0] using hqi
       have hqi0ne : qi0 ≠ 0 := by simpa [qi0, r0] using hnonzero
       have hqi0pos : 0 < qi0.toNat := by
@@ -2845,7 +2845,7 @@ theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
       simp only [qi0, r0] at hadd
       simp only [hadd]
       have hQ2 : heap2.ValidU64Slice Q qLen := (hlayout2 Q qLen).mp hQ1
-      rcases quotientLoop_preserves_budget this Q B W3 qLen d lenW3
+      rcases quotientLoop_preserves_budget this hp Q B W3 qLen d lenW3
         (count + 1) invLc heap2 i hQ2 hB2 hW32 hcanonical2 hbudget2
         (by omega) hspan hqLen hQB hQW hWB hcfg hprime with
         ⟨heap3, hloop, hQ3, hB3, hW33, hlayout3, hcanonical3, hbudget3⟩
@@ -2857,7 +2857,7 @@ theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
       have hbudgetNext : Word3AccumulationBudget heap1 W3 lenW3 this._p
           (count + 1) := accumulationBudget_mono heap1 W3 lenW3 this._p
             count (count + 1) hbudget1 (by omega)
-      rcases quotientLoop_preserves_budget this Q B W3 qLen d lenW3
+      rcases quotientLoop_preserves_budget this hp Q B W3 qLen d lenW3
         (count + 1) invLc heap1 i hQ1 hB1 hW31 hcanonical1 hbudgetNext
         (by omega) hspan hqLen hQB hQW hWB hcfg hprime with
         ⟨heap2, hloop, hQ2, hB2, hW32, hlayout2, hcanonical2, hbudget2⟩
@@ -2869,7 +2869,7 @@ theorem quotientLoop_preserves_budget (this : DenseUPolyZp)
 The proof follows the raw recursion itself: every successor reads the current
 W3 cell, writes the computed C++ quotient limb, executes the generated
 multiply/add when that limb is nonzero, and then recurses on `i`. -/
-theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
+theorem quotientLoop_refines_polynomial (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 count : Nat) (invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
@@ -2887,7 +2887,7 @@ theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
     (hcfg : DensePreinvConfigured this)
     (hprime : Nat.Prime this._p.toNat) :
     ∃ heap' quotient beforeValues afterValues,
-      quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+      quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -2929,7 +2929,7 @@ theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r invLc hp
     have hhi : accum.hi.toNat < this._p.toNat :=
       word3_hi_lt_of_accumulation_budget heap W3 lenW3 count (i + d)
         this._p accum hbudget hprime.two_le hcountLt hiW hread
@@ -2973,7 +2973,7 @@ theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
     next hnonzero =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 invLc hp
       have hqi0 : qi0.toNat < this._p.toNat := by simpa [qi0, r0] using hqi
       have hc : (this._p - qi0).toNat < this._p.toNat := by
         rw [UInt64.toNat_sub_of_le _ _ (Nat.le_of_lt hqi0)]
@@ -3015,13 +3015,13 @@ theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
       have hheapQ : heapQ = heap2 := Except.ok.inj (haddQ.symm.trans hadd)
       subst heapQ
       have hreadQ2 := hsameQ i qi (by omega) hreadQ1
-      rcases quotientLoop_refines_polynomial this Q B W3 qLen d lenW3
+      rcases quotientLoop_refines_polynomial this hp Q B W3 qLen d lenW3
         (count + 1) invLc heap2 i divisor hQ2 hB2 hW32 hcanonical2
         hdivisor2 hbudget2 (by omega) hspan hqLen hQB hQW hWB hcfg hprime with
         ⟨heap3, lowerQ, recValues, finalValues, hloop, hQ3, hB3, hW33,
           hlayout3, hcanonical3, hbudget3, hlowerQ, hcanonicalQ3, hrecValues,
           hfinalValues, hrecPoly⟩
-      rcases quotientLoop_preserves_Q_at_current this Q B W3 qLen d lenW3
+      rcases quotientLoop_preserves_Q_at_current this hp Q B W3 qLen d lenW3
         i invLc qi heap2 hQ2 hB2 hW32 hiQ hspan hQW hreadQ2 with
         ⟨heapRead, hloopRead, _, _, _, _, hreadFinal⟩
       have hheapRead : heapRead = heap3 :=
@@ -3055,14 +3055,14 @@ theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
             count (count + 1) hbudget1 (by omega)
       rcases word3SliceRep_exists_unique heap1 W3 lenW3 hW31 with
         ⟨writeValues, hwriteValues, _⟩
-      rcases quotientLoop_refines_polynomial this Q B W3 qLen d lenW3
+      rcases quotientLoop_refines_polynomial this hp Q B W3 qLen d lenW3
         (count + 1) invLc heap1 i divisor hQ1 hB1 hW31 hcanonical1
         hdivisor1 hbudgetNext (by omega) hspan hqLen hQB hQW hWB hcfg
         hprime with
         ⟨heap2, lowerQ, recValues, finalValues, hloop, hQ2, hB2, hW32,
           hlayout2, hcanonical2, hbudget2, hlowerQ, hcanonicalQ2, hrecValues,
           hfinalValues, hrecPoly⟩
-      rcases quotientLoop_preserves_Q_at_current this Q B W3 qLen d lenW3
+      rcases quotientLoop_preserves_Q_at_current this hp Q B W3 qLen d lenW3
         i invLc qi heap1 hQ1 hB1 hW31 hiQ hspan hQW hreadQ1 with
         ⟨heapRead, hloopRead, _, _, _, _, hreadFinal⟩
       have hheapRead : heapRead = heap2 :=
@@ -3092,7 +3092,7 @@ theorem quotientLoop_refines_polynomial (this : DenseUPolyZp)
 /-- Strengthening of `quotientLoop_preserves_budget` with the descending
 leading-cell invariant.  Every processed high W3 cell is proved zero modulo
 the source prime, including the generated `qi = 0` branch. -/
-theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
+theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp) (hp : this._p ≠ 0)
     (Q B : RawPtr UInt64) (W3 : RawPtr Word3)
     (qLen d lenW3 count : Nat) (lead invLc : UInt64)
     (heap : RawHeap) (ii : Nat)
@@ -3112,8 +3112,8 @@ theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
     (hprime : Nat.Prime this._p.toNat)
     (hleadPos : 0 < lead.toNat) (hlead : lead.toNat < this._p.toNat)
     (hinv : invLc =
-      Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead) :
-    ∃ heap', quotientLoop this Q B W3 d invLc heap ii = .ok heap' ∧
+      Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hp (word_ne_zero hleadPos)) :
+    ∃ heap', quotientLoop this hp Q B W3 d invLc heap ii = .ok heap' ∧
       heap'.ValidU64Slice Q qLen ∧
       heap'.ValidU64Slice B (d + 1) ∧
       heap'.ValidWord3Slice W3 lenW3 ∧
@@ -3139,8 +3139,8 @@ theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
     simp only [hread]
     let r := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
       accum.hi accum.mid accum.lo this._p this._ninv this._norm
-    let inv := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
-    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r inv
+    let inv := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hp (word_ne_zero hleadPos)
+    let qi := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r inv hp
     have hhi : accum.hi.toNat < this._p.toNat :=
       word3_hi_lt_of_accumulation_budget heap W3 lenW3 count (i + d)
         this._p accum hbudget hprime.two_le hcountLt hiW hread
@@ -3180,8 +3180,8 @@ theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
     next hnonzero =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let inv0 := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 inv0
+      let inv0 := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hp (word_ne_zero hleadPos)
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 inv0 hp
       have hqi0 : qi0.toNat < this._p.toNat := by
         simpa [qi0, inv0, r0] using hcoeff.1
       have hqi0ne : qi0 ≠ 0 := by simpa [qi0, inv0, r0] using hnonzero
@@ -3237,7 +3237,7 @@ theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
       have hreadLead2 := hsameB d lead (by omega) hreadLead1
       simp only [qi0, inv0, r0] at hadd
       simp only [hadd]
-      rcases quotientLoop_zeroes_high_cells this Q B W3 qLen d lenW3
+      rcases quotientLoop_zeroes_high_cells this hp Q B W3 qLen d lenW3
         (count + 1) lead inv0 heap2 i hQ2 hB2 hW32 hcanonical2
         hreadLead2 hbudget2 hzero2 (by omega) hspan hqLen hQB hQW hWB
         hcfg hprime hleadPos hlead rfl with
@@ -3251,8 +3251,8 @@ theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
     next hzeroBranch =>
       let r0 := Generated.StrictGCD.dense_upoly_zp__lll_mod_preinv_ir
         accum.hi accum.mid accum.lo this._p this._ninv this._norm
-      let inv0 := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
-      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 inv0
+      let inv0 := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hp (word_ne_zero hleadPos)
+      let qi0 := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this r0 inv0 hp
       have hqi0zero : qi0 = 0 := by simpa [qi0, inv0, r0] using hzeroBranch
       have hr0zero : r0.toNat = 0 := by
         have hprod0 : (qi0.toNat * lead.toNat) % this._p.toNat =
@@ -3275,7 +3275,7 @@ theorem quotientLoop_zeroes_high_cells (this : DenseUPolyZp)
       have hbudgetNext : Word3AccumulationBudget heap1 W3 lenW3 this._p
           (count + 1) := accumulationBudget_mono heap1 W3 lenW3 this._p
             count (count + 1) hbudget1 (by omega)
-      rcases quotientLoop_zeroes_high_cells this Q B W3 qLen d lenW3
+      rcases quotientLoop_zeroes_high_cells this hp Q B W3 qLen d lenW3
         (count + 1) lead inv0 heap1 i hQ1 hB1 hW31 hcanonical1
         hreadLead1 hbudgetNext hzeroNext (by omega) hspan hqLen hQB hQW
         hWB hcfg hprime hleadPos hlead rfl with
@@ -3789,14 +3789,14 @@ theorem polyDivrem_long_refines (this : DenseUPolyZp)
   have hinitialPoly := initW3Prefix_word3ArrayPoly heap1 A W3 lenA
     this._p.toNat initialValues dividend hprefix1 hinitialValues hdividend1
   have hreadLead1 := hsameB d lead (by omega) hreadLead
-  let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
-  rcases quotientLoop_refines_polynomial this Q B W3 (lenA - d) d lenA 0
+  let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead hcfg.1 hleadNe
+  rcases quotientLoop_refines_polynomial this hcfg.1 Q B W3 (lenA - d) d lenA 0
     invLc heap1 (lenA - d) divisor hQ1 hB1 hW31 hcanonicalB1 hdivisor1
     hbudget1 (by omega) (by omega) hqLen hQB hQW hWB hcfg hprime with
     ⟨heap2, quotient, beforeValues, quotientValues, hquot, hQ2, hB2,
       hW32, hlayout2, hcanonicalB2, hbudget2, hquotient,
       hcanonicalQ2, hbeforeValues, hquotientValues, hquotientPoly⟩
-  rcases quotientLoop_preserves_B this Q B W3 (lenA - d) d lenA invLc
+  rcases quotientLoop_preserves_B this hcfg.1 Q B W3 (lenA - d) d lenA invLc
       heap1 (lenA - d) hQ1 hB1 hW31 (by omega) (by omega) hQB hWB with
     ⟨heapB2, hquotB, _, _, _, _, hsameB12⟩
   have hheapB2 : heapB2 = heap2 :=
@@ -3809,7 +3809,7 @@ theorem polyDivrem_long_refines (this : DenseUPolyZp)
       ((lenA - d) + d) ((lenA - d) + d) this._p.toNat := by
     intro _ _ hlow hhigh _
     omega
-  rcases quotientLoop_zeroes_high_cells this Q B W3 (lenA - d) d lenA 0
+  rcases quotientLoop_zeroes_high_cells this hcfg.1 Q B W3 (lenA - d) d lenA 0
     lead invLc heap1 (lenA - d) hQ1 hB1 hW31 hcanonicalB1 hreadLead1
     hbudget1 hzeroStart (by omega) (by omega) hqLen hQB hQW hWB hcfg
     hprime hleadPos hleadLt rfl with
@@ -3879,7 +3879,7 @@ theorem polyDivrem_long_refines (this : DenseUPolyZp)
     hcanonicalQNorm, hnormQFixed, hremainderNorm, hcanonicalRNorm,
     hnormRFixed, hlayout, hsameB03,
     halgebra, hdegree, hlenQ, hlenR⟩
-  simp [dense_upoly_zp__poly_divrem_ir, hlong, hreadLead, hinit, hquot,
+  simp [dense_upoly_zp__poly_divrem_ir, hlong, hreadLead, dif_pos (And.intro hcfg.1 hleadNe), hinit, hquot,
     hrem, hnormQ, hnormR, invLc]
 
 /-- Complete content semantics of the C++ short-division branch: the
@@ -4126,13 +4126,16 @@ theorem polyDivrem_success_lenR_lt (this : DenseUPolyZp)
       | error fault => simp [hread] at hrun
       | ok lead =>
         simp only [hread] at hrun
-        let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
+        by_cases valid : this._p ≠ 0 ∧ lead ≠ 0
+        case neg => rw [dif_neg valid] at hrun; contradiction
+        rw [dif_pos valid] at hrun
+        let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead valid.1 valid.2
         generalize hinit : initW3Loop heap A W3 lenA 0 = initResult at hrun
         cases initResult with
         | error fault => simp [hinit] at hrun
         | ok heap1 =>
           simp only [hinit] at hrun
-          generalize hquot : quotientLoop this Q B W3 d invLc heap1
+          generalize hquot : quotientLoop this valid.1 Q B W3 d invLc heap1
               (lenA - d) = quotientResult at hrun
           cases quotientResult with
           | error fault => simp [hquot] at hrun
@@ -4185,6 +4188,8 @@ next refinement obligation. -/
 theorem polyDivrem_ok (this : DenseUPolyZp) (Q R A B : RawPtr UInt64)
     (lenA lenB : Nat) (W3 : RawPtr Word3) (heap : RawHeap)
     (hlenB : 0 < lenB)
+    (hvalid : lenB ≤ lenA → ∀ lead, heap.readU64 B (lenB - 1) = .ok lead →
+      this._p ≠ 0 ∧ lead ≠ 0)
     (hA : heap.ValidU64Slice A lenA)
     (hB : heap.ValidU64Slice B lenB)
     (hQ : heap.ValidU64Slice Q (lenA - (lenB - 1)))
@@ -4216,7 +4221,9 @@ theorem polyDivrem_ok (this : DenseUPolyZp) (Q R A B : RawPtr UInt64)
       rcases heap.readU64_of_valid B (d + 1) d hB (by omega) with
         ⟨lead, hlead⟩
       simp only [hlead]
-      let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead
+      have valid := hvalid (Nat.le_of_not_gt hlong) lead hlead
+      rw [dif_pos valid]
+      let invLc := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead valid.1 valid.2
       rcases initW3Loop_ok heap A W3 lenA 0 hA hW3 (by omega) with
         ⟨heap1, hinit, hA1, hW31, hlayout1⟩
       simp only [hinit]
@@ -4225,7 +4232,7 @@ theorem polyDivrem_ok (this : DenseUPolyZp) (Q R A B : RawPtr UInt64)
       have hB1 : heap1.ValidU64Slice B (d + 1) :=
         (hlayout1 B (d + 1)).mp hB
       have hR1 : heap1.ValidU64Slice R d := (hlayout1 R d).mp hRfull
-      rcases quotientLoop_ok this Q B W3 (lenA - d) d lenA invLc heap1
+      rcases quotientLoop_ok this valid.1 Q B W3 (lenA - d) d lenA invLc heap1
         (lenA - d) hQ1 hB1 hW31 (Nat.le_refl _) (by omega) with
         ⟨heap2, hquot, hQ2, hB2, hW32, hlayout2⟩
       dsimp [invLc] at hquot ⊢
@@ -4303,13 +4310,16 @@ theorem polyDivrem_preserves_u64_region_ne (this : DenseUPolyZp)
       | error fault => simp [hlead] at hrun
       | ok lead =>
         simp only [hlead] at hrun
+        by_cases valid : this._p ≠ 0 ∧ lead ≠ 0
+        case neg => rw [dif_neg valid] at hrun; contradiction
+        rw [dif_pos valid] at hrun
         generalize hinit : initW3Loop heap A W3 lenA 0 = initResult at hrun
         cases initResult with
         | error fault => simp [hinit] at hrun
         | ok heap1 =>
           simp only [hinit] at hrun
-          generalize hquot : quotientLoop this Q B W3 d
-            (Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead)
+          generalize hquot : quotientLoop this valid.1 Q B W3 d
+            (Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this lead valid.1 valid.2)
               heap1 (lenA - d) =
               quotResult at hrun
           cases quotResult with
@@ -4353,10 +4363,10 @@ theorem polyDivrem_preserves_u64_region_ne (this : DenseUPolyZp)
                     (hlayout1 Q (lenA - d)).mp hQlong
                   have hW31 : heap1.ValidWord3Slice W3 lenA :=
                     (hlayout1 (RawPtr.reinterpret W3) (3 * lenA)).mp hW3
-                  rcases quotientLoop_preserves_u64_region_ne this Q B other
+                  rcases quotientLoop_preserves_u64_region_ne this valid.1 Q B other
                       W3 (lenA - d) d lenA otherLen
                       (Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir
-                        this lead) heap1
+                        this lead valid.1 valid.2) heap1
                       (lenA - d) hQ1 hB1 hW31 hOther1 (by omega)
                       (by omega) hQOther hWOther with
                     ⟨frame2, hquotFrame, _, _, hW32, hOther2, hlayout2,

@@ -1,0 +1,23 @@
+def _loop___vanhoeij_cld_width_upoly_0_ir (__rangefor_idx_0_2 : Nat) (width_2 : Int32) (__rangefor_cont_0_1 : Array SparsePolyZZ) : (Int64 × Int32) :=
+  let bb_7 := fun __rangefor_idx_0_2 __rangefor_cont_0_1 width_4 =>
+    let __rangefor_idx_0_3 : Nat := (__rangefor_idx_0_2 + (1 : Nat))
+    _loop___vanhoeij_cld_width_upoly_0_ir __rangefor_idx_0_3 width_4 __rangefor_cont_0_1
+  if (__rangefor_idx_0_2 < (Array.size __rangefor_cont_0_1)) then
+    let poly_1 : SparsePolyZZ /- ref residual -/ := (__rangefor_cont_0_1[(__rangefor_idx_0_2)]!)
+    if (! (Array.isEmpty poly_1)) then
+      @cpp2lean_require (h_fits_int32): (((get_deg poly_1) >= (-2147483648 : Int64)) && ((get_deg poly_1) <= (2147483647 : Int64)))
+      let width_3 : Int32 := (max width_2 ((((get_deg poly_1)).toInt32) + (1 : Int32)))
+      bb_7 __rangefor_idx_0_2 __rangefor_cont_0_1 width_3
+    else
+      bb_7 __rangefor_idx_0_2 __rangefor_cont_0_1 width_2
+  else
+    ((0 : Int64), width_2)
+termination_by Array.size __rangefor_cont_0_1 - __rangefor_idx_0_2
+
+partial def __vanhoeij_cld_width_upoly_ir (cld : Array SparsePolyZZ) : Int32 :=
+  let width_1 : Int32 := (0 : Int32)
+  let __rangefor_cont_0_1 : Array SparsePolyZZ := cld
+  let __rangefor_idx_0_1 : Nat := (0 : Nat)
+  let __loop_ret___vanhoeij_cld_width_upoly_0_1 : (Int64 × Int32) := (_loop___vanhoeij_cld_width_upoly_0_ir __rangefor_idx_0_1 width_1 __rangefor_cont_0_1)
+  let width_2 : Int32 := __loop_ret___vanhoeij_cld_width_upoly_0_1.snd
+  width_2

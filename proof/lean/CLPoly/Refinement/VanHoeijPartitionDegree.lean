@@ -85,8 +85,13 @@ theorem partitionProductLoop_succeeds_with_factor_degree
       Generated.StrictVanHoeij.partitionProductLoop group lifted modulus 0 initial 0 =
         .ok (product, Int64.ofNat factor.natDegree) ∧
       0 < Int64.ofNat factor.natDegree := by
+  have budget : remainingDegrees group lifted 0 < 2 ^ 63 := by
+    unfold remainingDegrees
+    rw [List.drop_zero, selected_support_degree_sum prime group lifted factor hleading hvalid hmonic
+      (selected_support_project prime modulus hd group lifted factor hsupport)]
+    exact hfits
   obtain ⟨product, degree, hrun⟩ := partitionProductLoop_succeeds group lifted modulus 0 initial 0
-    (by exact_mod_cast Nat.ne_of_gt hm) hvalid
+    (by exact_mod_cast Nat.ne_of_gt hm) hvalid hcanonical hnonempty (by decide) (by simpa using budget)
   have hcounter := partitionProductLoop_degree_ofNat group lifted modulus initial product degree
     hvalid hcanonical hnonempty hrun
   rw [selected_support_degree_sum prime group lifted factor hleading hvalid hmonic

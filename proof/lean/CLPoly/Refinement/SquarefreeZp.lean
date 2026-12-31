@@ -42,9 +42,10 @@ def upolyMakeMonicIR (this : DenseUPolyZp) (f : SparsePolyZp) :
     let lc := f[0].2
     if lc.val == 1 then
       .ok (lc, f)
-    else
-      let lcInv := generatedZpInvIR this lc
+    else if valid : this._p ≠ 0 ∧ lc.val ≠ 0 then
+      let lcInv := generatedZpInvIR this lc valid.1 valid.2
       .ok (lc, sparseMonicLoop 0 f lcInv)
+    else .error .assertionFailure
   else
     .error .assertionFailure
 
@@ -75,39 +76,39 @@ theorem sparsePolyZp_normalization_eq_of_canonical (p : Nat)
 /-- One observable iteration of the current C++ `derivative` template.  The
 integer degree is first constructed as a `Zp` residue, then the generated
 normalized modular multiplier is executed. -/
-def derivativeValueIR (this : DenseUPolyZp) (term : UMonomial × Zp) : UInt64 :=
+def derivativeValueIR (this : DenseUPolyZp) (hmod : this._p ≠ 0) (term : UMonomial × Zp) : UInt64 :=
   let degreeResidue := term.1.deg.toUInt64 % this._p
-  Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this term.2.val degreeResidue
+  Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this term.2.val degreeResidue hmod
 
-def derivativeTermIR (this : DenseUPolyZp) (term : UMonomial × Zp) :
+def derivativeTermIR (this : DenseUPolyZp) (hmod : this._p ≠ 0) (term : UMonomial × Zp) :
     Option (UMonomial × Zp) :=
   if term.1.deg = 0 then
     none
   else
-    let value := derivativeValueIR this term
+    let value := derivativeValueIR this hmod term
     if value = 0 then none
     else some (⟨term.1.deg - 1⟩, ⟨value, term.2.prime⟩)
 
-def derivativeLoopIR (this : DenseUPolyZp) (index : Nat)
+def derivativeLoopIR (this : DenseUPolyZp) (hmod : this._p ≠ 0) (index : Nat)
     (output source : SparsePolyZp) : SparsePolyZp :=
   if h : index < source.size then
-    let next := match derivativeTermIR this source[index] with
+    let next := match derivativeTermIR this hmod source[index] with
       | none => output
       | some term => output.push term
-    derivativeLoopIR this (index + 1) next source
+    derivativeLoopIR this hmod (index + 1) next source
   else
     output
 termination_by source.size - index
 decreasing_by omega
 
-def derivativeIR (this : DenseUPolyZp) (source : SparsePolyZp) :
-    SparsePolyZp := derivativeLoopIR this 0 #[] source
+def derivativeIR (this : DenseUPolyZp) (hmod : this._p ≠ 0) (source : SparsePolyZp) :
+    SparsePolyZp := derivativeLoopIR this hmod 0 #[] source
 
-theorem derivativeLoopIR_toList (this : DenseUPolyZp) (index : Nat)
+theorem derivativeLoopIR_toList (this : DenseUPolyZp) (hmod : this._p ≠ 0) (index : Nat)
     (output source : SparsePolyZp) :
-    (derivativeLoopIR this index output source).toList =
+    (derivativeLoopIR this hmod index output source).toList =
       output.toList ++ (source.toList.drop index).filterMap
-        (derivativeTermIR this) := by
+        (derivativeTermIR this hmod) := by
   rw [derivativeLoopIR]
   split
   next hmore =>
@@ -115,7 +116,7 @@ theorem derivativeLoopIR_toList (this : DenseUPolyZp) (index : Nat)
     have hdrop := List.drop_eq_getElem_cons
       (l := source.toList) (i := index) (by simpa using hmore)
     rw [hdrop, List.filterMap_cons, Array.getElem_toList hmore]
-    cases hterm : derivativeTermIR this source[index] with
+    cases hterm : derivativeTermIR this hmod source[index] with
     | none => simp
     | some term => simp [List.append_assoc]
   next hdone =>
@@ -125,17 +126,17 @@ theorem derivativeLoopIR_toList (this : DenseUPolyZp) (index : Nat)
 termination_by source.size - index
 decreasing_by omega
 
-theorem derivativeIR_toList (this : DenseUPolyZp) (source : SparsePolyZp) :
-    (derivativeIR this source).toList =
-      source.toList.filterMap (derivativeTermIR this) := by
-  simpa [derivativeIR] using derivativeLoopIR_toList this 0 #[] source
+theorem derivativeIR_toList (this : DenseUPolyZp) (hmod : this._p ≠ 0) (source : SparsePolyZp) :
+    (derivativeIR this hmod source).toList =
+      source.toList.filterMap (derivativeTermIR this hmod) := by
+  simpa [derivativeIR] using derivativeLoopIR_toList this hmod 0 #[] source
 
 theorem derivativeValueIR_toZMod (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] (term : UMonomial × Zp)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hreduced : Zp.Reduced this._p.toNat term.2)
     (hdegree : term.1.deg < UInt64.size) :
-    ((derivativeValueIR this term).toNat : ZMod this._p.toNat) =
+    ((derivativeValueIR this hcfg.1 term).toNat : ZMod this._p.toNat) =
       Zp.toZMod this._p.toNat term.2 * term.1.deg := by
   let degreeWord := term.1.deg.toUInt64
   let degreeResidue := degreeWord % this._p
@@ -149,9 +150,9 @@ theorem derivativeValueIR_toZMod (this : DenseUPolyZp)
     CLPoly.Impl.StrictWordArithmetic.nmod_mul_ir_correct_of_configured this
       term.2.val degreeResidue hcfg hreduced.2
   change (Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this term.2.val
-    degreeResidue).toNat = _ at hvalue
+    degreeResidue hcfg.1).toNat = _ at hvalue
   change ((Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this term.2.val
-    degreeResidue).toNat : ZMod this._p.toNat) = _
+    degreeResidue hcfg.1).toNat : ZMod this._p.toNat) = _
   rw [hvalue]
   unfold Zp.toZMod
   rw [hdegreeResidue, ZMod.natCast_mod]
@@ -164,7 +165,7 @@ theorem listSum_derivativeTermIR (this : DenseUPolyZp)
       (∀ term ∈ terms, Zp.Reduced this._p.toNat term.2) →
       (∀ term ∈ terms, term.1.deg < UInt64.size) →
       listSum this._p.toNat
-          (terms.filterMap (derivativeTermIR this)) =
+          (terms.filterMap (derivativeTermIR this hcfg.1)) =
         Polynomial.derivative (listSum this._p.toNat terms) := by
   intro terms hreduced hdegree
   induction terms with
@@ -181,12 +182,12 @@ theorem listSum_derivativeTermIR (this : DenseUPolyZp)
         exact hdegree item (List.mem_cons_of_mem term hitem)
       have ih' := ih hrestReduced hrestDegree
       by_cases hdegreeZero : term.1.deg = 0
-      · have htermIR : derivativeTermIR this term = none := by
+      · have htermIR : derivativeTermIR this hcfg.1 term = none := by
           simp [derivativeTermIR, hdegreeZero]
         rw [List.filterMap_cons, htermIR, listSum_cons,
           Polynomial.derivative_add, Polynomial.derivative_monomial, ih']
         simp [hdegreeZero]
-      · let value := derivativeValueIR this term
+      · let value := derivativeValueIR this hcfg.1 term
         have hvalueCast := derivativeValueIR_toZMod this term hcfg
           htermReduced htermDegree
         change (value.toNat : ZMod this._p.toNat) =
@@ -196,13 +197,13 @@ theorem listSum_derivativeTermIR (this : DenseUPolyZp)
               Zp.toZMod this._p.toNat term.2 * term.1.deg = 0 := by
             rw [← hvalueCast, hvalueZero]
             simp
-          have htermIR : derivativeTermIR this term = none := by
+          have htermIR : derivativeTermIR this hcfg.1 term = none := by
             simp [derivativeTermIR, hdegreeZero, value, hvalueZero]
           rw [List.filterMap_cons, htermIR, listSum_cons,
             Polynomial.derivative_add, Polynomial.derivative_monomial, ih',
             hcoefficientZero]
           simp
-        · have htermIR : derivativeTermIR this term =
+        · have htermIR : derivativeTermIR this hcfg.1 term =
               some (⟨term.1.deg - 1⟩,
                 ⟨value, term.2.prime⟩) := by
             simp [derivativeTermIR, hdegreeZero, value, hvalueZero]
@@ -220,15 +221,15 @@ theorem derivativeIR_toPoly (this : DenseUPolyZp)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hdegree : ∀ term ∈ source.toList, term.1.deg < UInt64.size) :
-    SparsePolyZp.toPoly this._p.toNat (derivativeIR this source) =
+    SparsePolyZp.toPoly this._p.toNat (derivativeIR this hcfg.1 source) =
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) := by
   unfold SparsePolyZp.toPoly
   rw [derivativeIR_toList]
   exact listSum_derivativeTermIR this hcfg source.toList hcanonical.1 hdegree
 
-theorem derivativeTermIR_some_degree (this : DenseUPolyZp)
+theorem derivativeTermIR_some_degree (this : DenseUPolyZp) (hmod : this._p ≠ 0)
     (term output : UMonomial × Zp)
-    (hrun : derivativeTermIR this term = some output) :
+    (hrun : derivativeTermIR this hmod term = some output) :
     output.1.deg = term.1.deg - 1 ∧ 0 < term.1.deg := by
   unfold derivativeTermIR at hrun
   split at hrun
@@ -247,7 +248,7 @@ theorem derivativeTermIR_some_properties (this : DenseUPolyZp)
     (term output : UMonomial × Zp)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hreduced : Zp.Reduced this._p.toNat term.2)
-    (hrun : derivativeTermIR this term = some output) :
+    (hrun : derivativeTermIR this hcfg.1 term = some output) :
     output.1.deg = term.1.deg - 1 ∧
       output.2.prime.toNat = this._p.toNat ∧
       output.2.val ≠ 0 ∧ output.2.val.toNat < this._p.toNat := by
@@ -262,7 +263,7 @@ theorem derivativeTermIR_some_properties (this : DenseUPolyZp)
       have hvalueNat :=
         CLPoly.Impl.StrictWordArithmetic.nmod_mul_ir_correct_of_configured
           this term.2.val (term.1.deg.toUInt64 % this._p) hcfg hreduced.2
-      have hvalueLt : (derivativeValueIR this term).toNat < this._p.toNat := by
+      have hvalueLt : (derivativeValueIR this hcfg.1 term).toNat < this._p.toNat := by
         rw [derivativeValueIR, hvalueNat]
         exact Nat.mod_lt _ (Fact.out : Nat.Prime this._p.toNat).pos
       simp only [Option.some.injEq] at hrun
@@ -274,7 +275,7 @@ theorem derivativeIR_canonical (this : DenseUPolyZp)
     (source : SparsePolyZp)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source) :
-    SparsePolyZp.Canonical this._p.toNat (derivativeIR this source) := by
+    SparsePolyZp.Canonical this._p.toNat (derivativeIR this hcfg.1 source) := by
   rw [SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr,
     derivativeIR_toList]
   refine ⟨?_, ?_, ?_⟩
@@ -288,11 +289,11 @@ theorem derivativeIR_canonical (this : DenseUPolyZp)
     apply List.Pairwise.filterMap
       (R := fun a b : UMonomial × Zp => a.1.deg > b.1.deg)
       (S := fun a b : UMonomial × Zp => a.1.deg > b.1.deg)
-      (derivativeTermIR this)
+      (derivativeTermIR this hcfg.1)
     · intro left right horder leftOut hleft rightOut hright
-      have hleftProperties := derivativeTermIR_some_degree this left leftOut
+      have hleftProperties := derivativeTermIR_some_degree this hcfg.1 left leftOut
         hleft
-      have hrightProperties := derivativeTermIR_some_degree this right
+      have hrightProperties := derivativeTermIR_some_degree this hcfg.1 right
         rightOut hright
       rw [hleftProperties.1, hrightProperties.1]
       omega
@@ -309,7 +310,7 @@ theorem derivativeIR_eq_empty_iff (this : DenseUPolyZp)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hdegree : ∀ term ∈ source.toList, term.1.deg < UInt64.size) :
-    derivativeIR this source = #[] ↔
+    derivativeIR this hcfg.1 source = #[] ↔
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) = 0 := by
   constructor
   · intro hempty
@@ -332,7 +333,7 @@ theorem derivativeIR_isEmpty_iff (this : DenseUPolyZp)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hdegree : ∀ term ∈ source.toList, term.1.deg < UInt64.size) :
-    (derivativeIR this source).isEmpty = true ↔
+    (derivativeIR this hcfg.1 source).isEmpty = true ↔
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) = 0 := by
   rw [Array.isEmpty_iff]
   exact derivativeIR_eq_empty_iff this source hcfg hcanonical hdegree
@@ -340,34 +341,37 @@ theorem derivativeIR_isEmpty_iff (this : DenseUPolyZp)
 /-- Concrete quotient cell produced by the C++ `v2_.size()==1` branch of
 `pair_vec_div`. -/
 def pairVecDivSingleTermIR (this : DenseUPolyZp)
-    (divisor term : UMonomial × Zp) : Option (UMonomial × Zp) :=
+    (divisor : UMonomial × Zp) (valid : this._p ≠ 0 ∧ divisor.2.val ≠ 0)
+    (term : UMonomial × Zp) : Option (UMonomial × Zp) :=
   if divisor.1.deg ≤ term.1.deg then
     let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-      divisor.2.val
+      divisor.2.val valid.1 valid.2
     let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-      term.2.val inverse
+      term.2.val inverse valid.1
     some (⟨term.1.deg - divisor.1.deg⟩, ⟨value, term.2.prime⟩)
   else
     none
 
 def pairVecDivSingleLoopIR (this : DenseUPolyZp) (index : Nat)
-    (output dividend : SparsePolyZp) (divisor : UMonomial × Zp) :
+    (output dividend : SparsePolyZp) (divisor : UMonomial × Zp)
+    (valid : this._p ≠ 0 ∧ divisor.2.val ≠ 0) :
     SparsePolyZp :=
   if h : index < dividend.size then
-    let next := match pairVecDivSingleTermIR this divisor dividend[index] with
+    let next := match pairVecDivSingleTermIR this divisor valid dividend[index] with
       | none => output
       | some term => output.push term
-    pairVecDivSingleLoopIR this (index + 1) next dividend divisor
+    pairVecDivSingleLoopIR this (index + 1) next dividend divisor valid
   else
     output
 termination_by dividend.size - index
 decreasing_by omega
 
 theorem pairVecDivSingleLoopIR_toList (this : DenseUPolyZp) (index : Nat)
-    (output dividend : SparsePolyZp) (divisor : UMonomial × Zp) :
-    (pairVecDivSingleLoopIR this index output dividend divisor).toList =
+    (output dividend : SparsePolyZp) (divisor : UMonomial × Zp)
+    (valid : this._p ≠ 0 ∧ divisor.2.val ≠ 0) :
+    (pairVecDivSingleLoopIR this index output dividend divisor valid).toList =
       output.toList ++ (dividend.toList.drop index).filterMap
-        (pairVecDivSingleTermIR this divisor) := by
+        (pairVecDivSingleTermIR this divisor valid) := by
   rw [pairVecDivSingleLoopIR]
   split
   next hmore =>
@@ -375,7 +379,7 @@ theorem pairVecDivSingleLoopIR_toList (this : DenseUPolyZp) (index : Nat)
     have hdrop := List.drop_eq_getElem_cons
       (l := dividend.toList) (i := index) (by simpa using hmore)
     rw [hdrop, List.filterMap_cons, Array.getElem_toList hmore]
-    cases hterm : pairVecDivSingleTermIR this divisor dividend[index] with
+    cases hterm : pairVecDivSingleTermIR this divisor valid dividend[index] with
     | none => simp
     | some term => simp [List.append_assoc]
   next hdone =>
@@ -393,7 +397,7 @@ theorem pairVecDivSingleTermIR_refines (this : DenseUPolyZp)
     (htermReduced : Zp.Reduced this._p.toNat term.2)
     (hdivisorNonzero : divisor.2.val ≠ 0)
     (htermNonzero : term.2.val ≠ 0)
-    (hrun : pairVecDivSingleTermIR this divisor term = some output) :
+    (hrun : pairVecDivSingleTermIR this divisor ⟨hcfg.1, hdivisorNonzero⟩ term = some output) :
     output.1.deg = term.1.deg - divisor.1.deg ∧
       Zp.Reduced this._p.toNat output.2 ∧ output.2.val ≠ 0 ∧
       Zp.toZMod this._p.toNat output.2 =
@@ -406,9 +410,9 @@ theorem pairVecDivSingleTermIR_refines (this : DenseUPolyZp)
     simp only [Option.some.injEq] at hrun
     subst output
     let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-      divisor.2.val
+      divisor.2.val hcfg.1 hdivisorNonzero
     let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-      term.2.val inverse
+      term.2.val inverse hcfg.1
     have hdivisorPos : 0 < divisor.2.val.toNat := by
       exact Nat.pos_of_ne_zero (fun hzero => hdivisorNonzero
         (UInt64.toNat_inj.mp (by simpa using hzero)))
@@ -450,7 +454,8 @@ theorem pairVecDivSingleTermIR_refines (this : DenseUPolyZp)
 
 theorem pairVecDivSingleTermIR_some_degree (this : DenseUPolyZp)
     (divisor term output : UMonomial × Zp)
-    (hrun : pairVecDivSingleTermIR this divisor term = some output) :
+    (valid : this._p ≠ 0 ∧ divisor.2.val ≠ 0)
+    (hrun : pairVecDivSingleTermIR this divisor valid term = some output) :
     output.1.deg = term.1.deg - divisor.1.deg ∧
       divisor.1.deg ≤ term.1.deg := by
   unfold pairVecDivSingleTermIR at hrun
@@ -470,7 +475,7 @@ theorem pairVecDivSingleLoopIR_zero_canonical (this : DenseUPolyZp)
     (hdivisorReduced : Zp.Reduced this._p.toNat divisor.2)
     (hdivisorNonzero : divisor.2.val ≠ 0) :
     SparsePolyZp.Canonical this._p.toNat
-      (pairVecDivSingleLoopIR this 0 #[] dividend divisor) := by
+      (pairVecDivSingleLoopIR this 0 #[] dividend divisor ⟨hcfg.1, hdivisorNonzero⟩) := by
   rw [SparsePolyZp.Canonical, SparsePolyZp.WellFormed_arr,
     pairVecDivSingleLoopIR_toList]
   simp only [List.drop_zero, List.nil_append]
@@ -485,12 +490,12 @@ theorem pairVecDivSingleLoopIR_zero_canonical (this : DenseUPolyZp)
     apply List.Pairwise.filterMap
       (R := fun a b : UMonomial × Zp => a.1.deg > b.1.deg)
       (S := fun a b : UMonomial × Zp => a.1.deg > b.1.deg)
-      (pairVecDivSingleTermIR this divisor)
+      (pairVecDivSingleTermIR this divisor ⟨hcfg.1, hdivisorNonzero⟩)
     · intro left right horder leftOut hleft rightOut hright
       have hleftDegree := pairVecDivSingleTermIR_some_degree this divisor
-        left leftOut hleft
+        left leftOut ⟨hcfg.1, hdivisorNonzero⟩ hleft
       have hrightDegree := pairVecDivSingleTermIR_some_degree this divisor
-        right rightOut hright
+        right rightOut ⟨hcfg.1, hdivisorNonzero⟩ hright
       rw [hleftDegree.1, hrightDegree.1]
       omega
     · exact List.isChain_iff_pairwise.mp hdividendCanonical.2.1
@@ -509,7 +514,7 @@ theorem pairVecDivSingleTermIR_monomial_mul (this : DenseUPolyZp)
     (htermReduced : Zp.Reduced this._p.toNat term.2)
     (hdivisorNonzero : divisor.2.val ≠ 0)
     (htermNonzero : term.2.val ≠ 0)
-    (hrun : pairVecDivSingleTermIR this divisor term = some output) :
+    (hrun : pairVecDivSingleTermIR this divisor ⟨hcfg.1, hdivisorNonzero⟩ term = some output) :
     Polynomial.monomial output.1.deg
           (Zp.toZMod this._p.toNat output.2) *
         Polynomial.monomial divisor.1.deg
@@ -523,7 +528,7 @@ theorem pairVecDivSingleTermIR_monomial_mul (this : DenseUPolyZp)
       hdivisorReduced hdivisorNonzero
   rw [Polynomial.monomial_mul_monomial, hrefines.1,
     Nat.sub_add_cancel (pairVecDivSingleTermIR_some_degree this divisor term
-      output hrun).2, hrefines.2.2.2,
+      output ⟨hcfg.1, hdivisorNonzero⟩ hrun).2, hrefines.2.2.2,
     div_mul_cancel₀ _ hdivisorFieldNonzero]
 
 theorem listSum_pairVecDivSingleTermIR_mul (this : DenseUPolyZp)
@@ -537,7 +542,7 @@ theorem listSum_pairVecDivSingleTermIR_mul (this : DenseUPolyZp)
       (∀ term ∈ terms, term.2.val ≠ 0) →
       (∀ term ∈ terms, divisor.1.deg ≤ term.1.deg) →
       listSum this._p.toNat
-          (terms.filterMap (pairVecDivSingleTermIR this divisor)) *
+          (terms.filterMap (pairVecDivSingleTermIR this divisor ⟨hcfg.1, hdivisorNonzero⟩)) *
         Polynomial.monomial divisor.1.deg
           (Zp.toZMod this._p.toNat divisor.2) =
       listSum this._p.toNat terms := by
@@ -559,12 +564,12 @@ theorem listSum_pairVecDivSingleTermIR_mul (this : DenseUPolyZp)
         intro item hitem
         exact hdegree item (List.mem_cons_of_mem term hitem)
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor.2.val
+        divisor.2.val hcfg.1 hdivisorNonzero
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        term.2.val inverse
+        term.2.val inverse hcfg.1
       let output : UMonomial × Zp :=
         (⟨term.1.deg - divisor.1.deg⟩, ⟨value, term.2.prime⟩)
-      have hrun : pairVecDivSingleTermIR this divisor term = some output := by
+      have hrun : pairVecDivSingleTermIR this divisor ⟨hcfg.1, hdivisorNonzero⟩ term = some output := by
         simp [pairVecDivSingleTermIR, htermDegree, output, value, inverse]
       rw [List.filterMap_cons, hrun, listSum_cons, add_mul,
         pairVecDivSingleTermIR_monomial_mul this divisor term output hcfg
@@ -574,7 +579,9 @@ theorem listSum_pairVecDivSingleTermIR_mul (this : DenseUPolyZp)
 def pairVecDivSingleBranchIR (this : DenseUPolyZp)
     (dividend divisor : SparsePolyZp) : RawExec SparsePolyZp :=
   if hone : divisor.size = 1 then
-    .ok (pairVecDivSingleLoopIR this 0 #[] dividend divisor[0])
+    if valid : this._p ≠ 0 ∧ divisor[0].2.val ≠ 0 then
+      .ok (pairVecDivSingleLoopIR this 0 #[] dividend divisor[0] valid)
+    else .error .assertionFailure
   else
     .error .assertionFailure
 
@@ -598,8 +605,8 @@ theorem pairVecDivSingleBranchIR_refines (this : DenseUPolyZp)
     simp
   have hdivisorReduced := hdivisorCanonical.1 divisorTerm hdivisorMem
   have hdivisorNonzero := hdivisorCanonical.2.2 divisorTerm hdivisorMem
-  let quotient := pairVecDivSingleLoopIR this 0 #[] dividend divisorTerm
-  refine ⟨quotient, by simp [pairVecDivSingleBranchIR, quotient], ?_, ?_⟩
+  let quotient := pairVecDivSingleLoopIR this 0 #[] dividend divisorTerm ⟨hcfg.1, hdivisorNonzero⟩
+  refine ⟨quotient, by simp [pairVecDivSingleBranchIR, hcfg.1, hdivisorNonzero, quotient], ?_, ?_⟩
   · exact pairVecDivSingleLoopIR_zero_canonical this dividend divisorTerm hcfg
       hdividendCanonical hdivisorReduced hdivisorNonzero
   · unfold SparsePolyZp.toPoly quotient
@@ -4942,19 +4949,19 @@ theorem pairVecDivVHCExtract_root_dominates
 
 /-- Generated coefficient execution of the source
 `submul(k, new_v[q].second, divisor[d].second)`. -/
-def pairVecDivSubmulIR (this : DenseUPolyZp) (k a b : UInt64) : UInt64 :=
-  let product := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this a b
+def pairVecDivSubmulIR (this : DenseUPolyZp) (hmod : this._p ≠ 0) (k a b : UInt64) : UInt64 :=
+  let product := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this a b hmod
   Generated.StrictPolyAddSub.dense_upoly_zp_nmod_sub_ir this k product
 
 theorem pairVecDivSubmulIR_toZMod (this : DenseUPolyZp)
     [Fact (Nat.Prime this._p.toNat)] (k a b : UInt64)
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
     (hk : k.toNat < this._p.toNat) (ha : a.toNat < this._p.toNat) :
-    ((pairVecDivSubmulIR this k a b).toNat : ZMod this._p.toNat) =
+    ((pairVecDivSubmulIR this hcfg.1 k a b).toNat : ZMod this._p.toNat) =
       (k.toNat : ZMod this._p.toNat) -
         (a.toNat : ZMod this._p.toNat) *
           (b.toNat : ZMod this._p.toNat) := by
-  let product := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this a b
+  let product := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this a b hcfg.1
   have hpPos : 0 < this._p.toNat := (Fact.out : Nat.Prime this._p.toNat).pos
   have hpWord : this._p ≠ 0 := by
     intro hp
@@ -4973,8 +4980,8 @@ theorem pairVecDivSubmulIR_toZMod (this : DenseUPolyZp)
     simpa [UInt64.lt_iff_toNat_lt] using hproductLtNat
   have hsub := CLPoly.Impl.StrictPolyAddSubRefinement.nmodSub_cast
     this k product hpWord hkWord hproductWord
-  change ((pairVecDivSubmulIR this k a b).toNat : ZMod this._p.toNat) = _
-  rw [show pairVecDivSubmulIR this k a b =
+  change ((pairVecDivSubmulIR this hcfg.1 k a b).toNat : ZMod this._p.toNat) = _
+  rw [show pairVecDivSubmulIR this hcfg.1 k a b =
       Generated.StrictPolyAddSub.dense_upoly_zp_nmod_sub_ir this k product
     by rfl, hsub]
   congr 1
@@ -4991,32 +4998,35 @@ def pairVecDivVHCConsumeNode (this : DenseUPolyZp) (nodeIndex : Nat)
     (k : UInt64) (nodes : Array PairVecDivVHCNode) (lin : Array Nat)
     (resetH : Nat) (quotient divisor : SparsePolyZp) :
     RawExec (UInt64 × Array PairVecDivVHCNode × Array Nat × Nat × Option Nat) :=
-  if hn : nodeIndex < nodes.size then
-    let node := nodes[nodeIndex]
-    if hq : node.quotientIndex < quotient.size then
-      if hd : node.divisorIndex < divisor.size then
-        let k' := pairVecDivSubmulIR this k
-          quotient[node.quotientIndex].2.val divisor[node.divisorIndex].2.val
-        let quotientIndex' := node.quotientIndex + 1
-        if hadvance : quotientIndex' < quotient.size then
-          let node' := { node with
-            quotientIndex := quotientIndex'
-            mono := some ⟨quotient[quotientIndex'].1.deg +
-              divisor[node.divisorIndex].1.deg⟩ }
-          .ok (k', nodes.set nodeIndex node', lin.push nodeIndex,
-            resetH, node.next)
-        else if hexhausted : quotientIndex' = quotient.size then
-          if horder : nodeIndex = resetH then
-            /- The C++ preincrement leaves `v1_ptr` one-past-end before
-            placing this node in the `reset_h` prefix.  The checked equality
-            exposes the row-order invariant on which the source's bare
-            `++reset_h` relies.  Its stale `mono`/`next` fields are
-            unobservable until activation rewrites both. -/
+  if hmod : this._p ≠ 0 then
+    if hn : nodeIndex < nodes.size then
+      let node := nodes[nodeIndex]
+      if hq : node.quotientIndex < quotient.size then
+        if hd : node.divisorIndex < divisor.size then
+          let k' := pairVecDivSubmulIR this hmod k
+            quotient[node.quotientIndex].2.val divisor[node.divisorIndex].2.val
+          let quotientIndex' := node.quotientIndex + 1
+          if hadvance : quotientIndex' < quotient.size then
             let node' := { node with
               quotientIndex := quotientIndex'
-              mono := none
-              next := none }
-            .ok (k', nodes.set nodeIndex node', lin, resetH + 1, node.next)
+              mono := some ⟨quotient[quotientIndex'].1.deg +
+                divisor[node.divisorIndex].1.deg⟩ }
+            .ok (k', nodes.set nodeIndex node', lin.push nodeIndex,
+              resetH, node.next)
+          else if hexhausted : quotientIndex' = quotient.size then
+            if horder : nodeIndex = resetH then
+              /- The C++ preincrement leaves `v1_ptr` one-past-end before
+              placing this node in the `reset_h` prefix.  The checked equality
+              exposes the row-order invariant on which the source's bare
+              `++reset_h` relies.  Its stale `mono`/`next` fields are
+              unobservable until activation rewrites both. -/
+              let node' := { node with
+                quotientIndex := quotientIndex'
+                mono := none
+                next := none }
+              .ok (k', nodes.set nodeIndex node', lin, resetH + 1, node.next)
+            else
+              .error .assertionFailure
           else
             .error .assertionFailure
         else
@@ -5025,15 +5035,14 @@ def pairVecDivVHCConsumeNode (this : DenseUPolyZp) (nodeIndex : Nat)
         .error .assertionFailure
     else
       .error .assertionFailure
-  else
-    .error .assertionFailure
+  else .error .assertionFailure
 
 /-- Exact raw-to-safe boundary for one generated bucket-chain node.  Node
 denotation supplies all checked array bounds.  The only additional source
 ordering obligation is the literal C++ `nodeIndex == reset_h` assertion when
 advancing the cursor reaches one-past-end. -/
 theorem pairVecDivVHCConsumeNode_succeeds
-    (this : DenseUPolyZp) (nodeIndex : Nat) (k : UInt64)
+    (this : DenseUPolyZp) (hmod : this._p ≠ 0) (nodeIndex : Nat) (k : UInt64)
     (nodes : Array PairVecDivVHCNode) (lin : Array Nat) (resetH : Nat)
     (quotient divisor : SparsePolyZp) (node : PairVecDivVHCNode)
     (hget : nodes[nodeIndex]? = some node)
@@ -5060,6 +5069,7 @@ theorem pairVecDivVHCConsumeNode_succeeds
     rw [Array.getElem?_eq_none (by omega)] at hdivisor
     contradiction
   unfold pairVecDivVHCConsumeNode
+  rw [dif_pos hmod]
   simp only [hn, ↓reduceDIte, hnodeEq, hqNode, hdNode]
   by_cases hadvance : node.quotientIndex + 1 < quotient.size
   · simp only [hadvance, ↓reduceDIte]
@@ -5083,6 +5093,8 @@ theorem pairVecDivVHCConsumeNode_preserves_base_reset_or_erased
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     resetH' = base ∨ base ∉ unvisited.erase nodeIndex := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
@@ -5123,6 +5135,8 @@ theorem pairVecDivVHCConsumeNode_preserves_cursorPrefixAbove
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     PairVecDivVHCCursorPrefixAbove degree nodes' quotient divisor := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     rw [Array.getElem?_eq_getElem hn] at hget
@@ -5169,6 +5183,8 @@ theorem pairVecDivVHCConsumeNode_progress (this : DenseUPolyZp)
       (lin'.size = lin.size ∧ resetH' = resetH + 1) := by
   unfold pairVecDivVHCConsumeNode at hrun
   split at hrun <;> try contradiction
+  rename_i hmod
+  split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
     split at hrun <;> try contradiction
@@ -5207,6 +5223,8 @@ theorem pairVecDivVHCConsumeNode_location_progress
       (nodeIndex ∈ lin'.toList.toFinset ∨ nodeIndex < resetH') := by
   unfold pairVecDivVHCConsumeNode at hrun
   split at hrun <;> try contradiction
+  rename_i hmod
+  split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
     split at hrun <;> try contradiction
@@ -5242,6 +5260,8 @@ theorem pairVecDivVHCConsumeNode_next_of_success
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     next = nodes[nodeIndex].next := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -5268,6 +5288,8 @@ theorem pairVecDivVHCConsumeNode_nodes_size
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     nodes'.size = nodes.size := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
@@ -5302,6 +5324,8 @@ theorem pairVecDivVHCConsumeNode_coefficient_reduced
     k'.toNat < this._p.toNat := by
   unfold pairVecDivVHCConsumeNode at hrun
   split at hrun <;> try contradiction
+  rename_i hmod
+  split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
     split at hrun <;> try contradiction
@@ -5310,7 +5334,7 @@ theorem pairVecDivVHCConsumeNode_coefficient_reduced
       next hd =>
         let product := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
           quotient[nodes[nodeIndex].quotientIndex].2.val
-          divisor[nodes[nodeIndex].divisorIndex].2.val
+          divisor[nodes[nodeIndex].divisorIndex].2.val hmod
         have hquotientMem : quotient[nodes[nodeIndex].quotientIndex] ∈
             quotient.toList := Array.getElem_mem_toList hq
         have ha := (hcanonical.1 quotient[nodes[nodeIndex].quotientIndex]
@@ -5369,6 +5393,8 @@ theorem pairVecDivVHCConsumeNode_coefficient_toZMod
           Zp.toZMod this._p.toNat
             divisor[nodes[nodeIndex].divisorIndex].2 := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   simp only [hq, hd, ↓reduceDIte] at hrun
   have hquotientMem : quotient[nodes[nodeIndex].quotientIndex] ∈
@@ -5403,6 +5429,8 @@ theorem pairVecDivVHCConsumeNode_indices
       nodes[nodeIndex].quotientIndex < quotient.size ∧
         nodes[nodeIndex].divisorIndex < divisor.size := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
@@ -5448,6 +5476,8 @@ theorem pairVecDivVHCConsumeNode_get_ne (this : DenseUPolyZp)
     (i : Nat) (hne : nodeIndex ≠ i) :
     nodes'[i]? = nodes[i]? := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
@@ -7276,6 +7306,8 @@ theorem pairVecDivVHCConsumeChain_preserves_disjoint_owner
             rw [hconsume] at hrun
             have hnext : next = node.next := by
               unfold pairVecDivVHCConsumeNode at hconsume
+              split at hconsume <;> try contradiction
+              rename_i hmod
               have hn : nodeIndex < nodes.size := by
                 by_contra hnot
                 rw [Array.getElem?_eq_none (by omega)] at hget
@@ -10639,7 +10671,7 @@ represented frontier.  `sourceNodes` is the bucket-entry snapshot; recursion
 only rewrites the erased current node, so every unvisited cursor still has the
 entry denotation needed by `pairVecDivVHCExhaustedNode_eq_resetH`. -/
 theorem pairVecDivVHCConsumeChain_succeeds
-    (this : DenseUPolyZp) (p dividendIndex : Nat)
+    (this : DenseUPolyZp) (hmod : this._p ≠ 0) (p dividendIndex : Nat)
     (dividend : SparsePolyZp) (heap : Array Nat)
     (sourceNodes : Array PairVecDivVHCNode) (sourceLin : Array Nat)
     (baseResetH : Nat) (owners : Nat → Finset Nat)
@@ -10703,7 +10735,7 @@ theorem pairVecDivVHCConsumeChain_succeeds
           rcases hresetInvariant with hresetEq | hbaseGone
           · omega
           · exact False.elim (hbaseGone (hbase ▸ hmem))
-        rcases pairVecDivVHCConsumeNode_succeeds this nodeIndex k nodes lin
+        rcases pairVecDivVHCConsumeNode_succeeds this hmod nodeIndex k nodes lin
             resetH quotient divisor sourceNode hliveNode hsourceDenotes
             hexhaustionOrder with
           ⟨k', nodes', lin', resetH', next, hconsume⟩
@@ -10727,7 +10759,7 @@ theorem pairVecDivVHCConsumeChain_succeeds
           pairVecDivVHCConsumeNode_preserves_base_reset_or_erased this
             baseResetH nodeIndex unvisited k k' nodes nodes' lin lin' resetH
             resetH' sourceNode.next quotient divisor hresetInvariant hconsume
-        rcases pairVecDivVHCConsumeChain_succeeds this p dividendIndex dividend
+        rcases pairVecDivVHCConsumeChain_succeeds this hmod p dividendIndex dividend
             heap sourceNodes sourceLin baseResetH owners frontier
             sourceNode.next (unvisited.erase nodeIndex) k' nodes' lin' resetH'
             quotient divisor hstate hownership hhomogeneous hordered hready
@@ -10741,7 +10773,7 @@ decreasing_by
   exact Finset.card_erase_lt_of_mem (by assumption)
 
 theorem pairVecDivVHCConsumeRootBucket_succeeds
-    (this : DenseUPolyZp) (p dividendIndex : Nat) (k : UInt64)
+    (this : DenseUPolyZp) (hmod : this._p ≠ 0) (p dividendIndex : Nat) (k : UInt64)
     (dividend : SparsePolyZp) (heap : Array Nat)
     (nodes : Array PairVecDivVHCNode) (lin : Array Nat) (resetH : Nat)
     (owners : Nat → Finset Nat) (quotient divisor : SparsePolyZp)
@@ -10766,7 +10798,7 @@ theorem pairVecDivVHCConsumeRootBucket_succeeds
       (Finset.range nodes.size) nodes frontier.degree) :
     ∃ result, pairVecDivVHCConsumeRootBucket this heap k nodes lin resetH
       quotient divisor = .ok result := by
-  rcases pairVecDivVHCConsumeChain_succeeds this p dividendIndex dividend heap
+  rcases pairVecDivVHCConsumeChain_succeeds this hmod p dividendIndex dividend heap
       nodes lin resetH owners frontier (some heap[0])
       (Finset.range nodes.size) k nodes lin resetH quotient divisor hstate
       hownership hhomogeneous hordered hready hlinReady hlinBelow hfixed
@@ -10797,6 +10829,8 @@ theorem pairVecDivVHCConsumeNode_preserves_linBelow
     rw [Array.getElem?_eq_getElem hn] at hget
     exact Option.some.inj hget
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -10862,6 +10896,8 @@ theorem pairVecDivVHCConsumeNode_lin_subset_insert
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     lin'.toList.toFinset ⊆ insert nodeIndex lin.toList.toFinset := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
@@ -11107,6 +11143,8 @@ theorem pairVecDivVHCConsumeNode_preserves_linReady
     PairVecDivVHCLinReady lin' nodes' ∧
       lin'.toList.toFinset ⊆ insert nodeIndex lin.toList.toFinset := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -11143,6 +11181,8 @@ theorem pairVecDivVHCConsumeNode_next
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     next = nodes[nodeIndex].next := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -12943,6 +12983,8 @@ theorem pairVecDivVHCConsumeNode_preserves_allActiveNodesBelow
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     PairVecDivVHCAllActiveNodesBelow degreeLimit nodes' := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -13005,6 +13047,8 @@ theorem pairVecDivVHCConsumeNode_preserves_denotes
       nodes'[i]? = some node → node.mono ≠ none →
         PairVecDivVHCNodeDenotes quotient divisor node := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
@@ -13553,6 +13597,8 @@ theorem pairVecDivVHCConsumeNode_preserves_divisorIndicesFixed
     PairVecDivVHCNodeDivisorIndicesFixed nodes' := by
   unfold pairVecDivVHCConsumeNode at hrun
   split at hrun <;> try contradiction
+  rename_i hmod
+  split at hrun <;> try contradiction
   next hn =>
     dsimp only at hrun
     split at hrun <;> try contradiction
@@ -13587,6 +13633,8 @@ theorem pairVecDivVHCConsumeNode_preserves_chain_tail
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     PairVecDivVHCChainValid next (unvisited.erase nodeIndex) nodes' := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -13631,6 +13679,8 @@ theorem pairVecDivVHCConsumeNode_exhausted_preserves_resetReady
       quotient divisor = .ok (k', nodes', lin', resetH', next)) :
     PairVecDivVHCResetReady resetH' quotient.size nodes' := by
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -13690,6 +13740,8 @@ theorem pairVecDivVHCConsumeNode_preserves_resetReady
     rw [hactive] at hmono
     contradiction
   unfold pairVecDivVHCConsumeNode at hrun
+  split at hrun <;> try contradiction
+  rename_i hmod
   simp only [hn, ↓reduceDIte] at hrun
   split at hrun <;> try contradiction
   next hq =>
@@ -14424,7 +14476,7 @@ theorem pairVecDivVHCExtractChecked_raw
 each root consume and checked extract, then recurses on the exact smaller heap
 size while transporting the complete concrete representation state. -/
 theorem pairVecDivVHCConsumeEqualDegree_succeeds
-    (this : DenseUPolyZp) (p degreeLimit dividendIndex : Nat)
+    (this : DenseUPolyZp) (hmod : this._p ≠ 0) (p degreeLimit dividendIndex : Nat)
     (dividend : SparsePolyZp) (sourceHeap : Array Nat)
     (sourceNodes : Array PairVecDivVHCNode)
     (frontier : PairVecDivVHCFrontier)
@@ -14484,7 +14536,7 @@ theorem pairVecDivVHCConsumeEqualDegree_succeeds
             exact pairVecDivVHCChainAtDegree_mono (some heap[0])
               (owners heap[0]) (Finset.range nodes.size) nodes rootMono.deg
               hrootDegree (pairVecDivVHCChainOwns_subset_range _ _ _ hrootOwns)
-          rcases pairVecDivVHCConsumeRootBucket_succeeds this p dividendIndex k
+          rcases pairVecDivVHCConsumeRootBucket_succeeds this hmod p dividendIndex k
               dividend heap nodes lin resetH owners quotient divisor frontier
               hheap ⟨owners, hownership, hcovered⟩ hownership hhomogeneous
               hordered hready hlinReady hlinBelow hfixed hdenotes hquotient
@@ -16439,21 +16491,23 @@ def pairVecDivVHCEmit (this : DenseUPolyZp)
     RawExec (SparsePolyZp × PairVecDivVHCHeapState × Nat) :=
   if consumed.coefficient ≠ 0 then
     if divisor[0].1.deg ≤ frontier.degree then
-      let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
-      let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
-      if value ≠ 0 then
-        let quotient' := quotient.push
-          (⟨frontier.degree - divisor[0].1.deg⟩, ⟨value, this._p⟩)
-        match pairVecDivVHCActivateReset consumed.resetH consumed.heap
-            consumed.nodes quotient' divisor with
-        | .error fault => .error fault
-        | .ok activated => .ok (quotient', activated, 0)
-      else
-        .ok (quotient,
-          PairVecDivVHCHeapState.mk consumed.heap consumed.nodes,
-          consumed.resetH)
+      if valid : this._p ≠ 0 ∧ divisor[0].2.val ≠ 0 then
+        let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
+          divisor[0].2.val valid.1 valid.2
+        let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
+          consumed.coefficient inverse valid.1
+        if value ≠ 0 then
+          let quotient' := quotient.push
+            (⟨frontier.degree - divisor[0].1.deg⟩, ⟨value, this._p⟩)
+          match pairVecDivVHCActivateReset consumed.resetH consumed.heap
+              consumed.nodes quotient' divisor with
+          | .error fault => .error fault
+          | .ok activated => .ok (quotient', activated, 0)
+        else
+          .ok (quotient,
+            PairVecDivVHCHeapState.mk consumed.heap consumed.nodes,
+            consumed.resetH)
+      else .error .assertionFailure
     else
       .ok (quotient,
         PairVecDivVHCHeapState.mk consumed.heap consumed.nodes,
@@ -16475,18 +16529,19 @@ theorem pairVecDivVHCEmit_succeeds
     (hready : PairVecDivVHCResetReady consumed.resetH quotient.size
       consumed.nodes)
     (hfixed : PairVecDivVHCNodeDivisorIndicesFixed consumed.nodes)
-    (hdivisor : 0 < divisor.size) :
+    (hdivisor : 0 < divisor.size)
+    (valid : this._p ≠ 0 ∧ divisor[0].2.val ≠ 0) :
     ∃ result, pairVecDivVHCEmit this frontier consumed quotient divisor
       hdivisor = .ok result := by
   unfold pairVecDivVHCEmit
   by_cases hcoefficient : consumed.coefficient ≠ 0
   · rw [if_pos hcoefficient]
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
-    · rw [if_pos hdegree]
+    · rw [if_pos hdegree, dif_pos valid]
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue]
         let emitted := quotient.push
@@ -16553,10 +16608,12 @@ theorem pairVecDivVHCEmit_quotient_eq_or_push
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -16776,10 +16833,12 @@ theorem pairVecDivVHCEmit_nodes_size
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -16953,10 +17012,12 @@ theorem pairVecDivVHCEmit_preserves_away_linReady
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -16995,7 +17056,7 @@ theorem pairVecDivVHCEmit_preserves_away_linReady
 constructed from the concrete representation invariants threaded by the
 previous subcall; no successful intermediate execution is assumed. -/
 theorem pairVecDivVHCOuterIteration_succeeds
-    (this : DenseUPolyZp) (p degreeLimit dividendIndex : Nat)
+    (this : DenseUPolyZp) (hmod : this._p ≠ 0) (p degreeLimit dividendIndex : Nat)
     (heap : Array Nat) (nodes : Array PairVecDivVHCNode)
     (quotient dividend divisor : SparsePolyZp) (resetH : Nat)
     (frontier : PairVecDivVHCFrontier) (owners : Nat → Finset Nat)
@@ -17025,7 +17086,7 @@ theorem pairVecDivVHCOuterIteration_succeeds
     simp [PairVecDivVHCLinReady]
   have hlinBelow : PairVecDivVHCLinBelow frontier.degree #[] nodes :=
     PairVecDivVHCLinBelow.empty frontier.degree nodes
-  rcases pairVecDivVHCConsumeEqualDegree_succeeds this p degreeLimit
+  rcases pairVecDivVHCConsumeEqualDegree_succeeds this hmod p degreeLimit
       dividendIndex dividend heap nodes frontier heap frontier.coefficient
       nodes #[] resetH owners quotient divisor hselect hownership
       (by intro slot head hget; simp) hcovered hhomogeneous hordered
@@ -17049,7 +17110,8 @@ theorem pairVecDivVHCOuterIteration_succeeds
       divisor consumed haway hlinReady hconsume
   rcases pairVecDivVHCEmit_succeeds this frontier consumed quotient divisor
       hconsumedSize hconsumedOwned hconsumedInvariants.2.2.2
-      hconsumedInvariants.2.2.1 hdivisorSize with
+      hconsumedInvariants.2.2.1 hdivisorSize
+      ⟨hmod, hdivisor.2.2 divisor[0] (Array.getElem_mem_toList hdivisorSize)⟩ with
     ⟨emitted, hemit⟩
   rcases emitted with ⟨quotient', activated, resetH'⟩
   have hemittedAway := pairVecDivVHCEmit_preserves_away_linReady this frontier
@@ -17081,10 +17143,12 @@ theorem pairVecDivVHCEmit_preserves_heapOrdered
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -17144,10 +17208,12 @@ theorem pairVecDivVHCEmit_preserves_heapChainsHomogeneous
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -17334,10 +17400,12 @@ theorem pairVecDivVHCEmit_preserves_stateCovered
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -17391,10 +17459,12 @@ theorem pairVecDivVHCEmit_preserves_cursorPrefixAbove
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -17519,10 +17589,12 @@ theorem pairVecDivVHCEmit_preserves_node_invariants
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -17765,10 +17837,12 @@ theorem pairVecDivVHCEmit_preserves_canonical
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       have hvalueNat :=
         CLPoly.Impl.StrictWordArithmetic.nmod_mul_ir_correct_of_configured this
           consumed.coefficient inverse hcfg hcoefficientReduced
@@ -17839,18 +17913,20 @@ theorem pairVecDivVHCEmit_toPoly_of_lead_le
   unfold pairVecDivVHCEmit at hrun
   by_cases hcoefficient : consumed.coefficient ≠ 0
   · rw [if_pos hcoefficient, if_pos hlead] at hrun
+    split at hrun <;> try contradiction
+    rename_i valid
     let sourceTerm : UMonomial × Zp :=
       (⟨frontier.degree⟩, ⟨consumed.coefficient, this._p⟩)
     let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-      divisor[0].2.val
+      divisor[0].2.val valid.1 valid.2
     let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-      consumed.coefficient inverse
+      consumed.coefficient inverse valid.1
     let emittedTerm : UMonomial × Zp :=
       (⟨frontier.degree - divisor[0].1.deg⟩, ⟨value, this._p⟩)
     have hsourceReduced : Zp.Reduced this._p.toNat sourceTerm.2 := by
       exact ⟨rfl, hcoefficientReduced⟩
     have hsourceNonzero : sourceTerm.2.val ≠ 0 := hcoefficient
-    have hsingle : pairVecDivSingleTermIR this divisor[0] sourceTerm =
+    have hsingle : pairVecDivSingleTermIR this divisor[0] ⟨hcfg.1, hdivisorNonzero⟩ sourceTerm =
         some emittedTerm := by
       simp [pairVecDivSingleTermIR, sourceTerm, emittedTerm, inverse, value,
         hlead]
@@ -18268,10 +18344,12 @@ theorem pairVecDivVHCEmit_preserves_quotientAbove_of_lt
   · rw [if_pos hcoefficient] at hrun
     by_cases hdegree : divisor[0].1.deg ≤ frontier.degree
     · rw [if_pos hdegree] at hrun
+      split at hrun <;> try contradiction
+      rename_i valid
       let inverse := Generated.StrictGCD.dense_upoly_zp_nmod_inv_ir this
-        divisor[0].2.val
+        divisor[0].2.val valid.1 valid.2
       let value := Generated.StrictGCD.dense_upoly_zp_nmod_mul_ir this
-        consumed.coefficient inverse
+        consumed.coefficient inverse valid.1
       by_cases hvalue : value ≠ 0
       · rw [if_pos hvalue] at hrun
         let emitted := quotient.push
@@ -18568,7 +18646,7 @@ theorem pairVecDivVHCOuterLoop_succeeds
           hactiveBelow hownership
         have hdecrease := pairVecDivVHCSelectFrontier_degree_lt degreeLimit
           dividendIndex dividend heap nodes frontier hfrontierBelow hselect
-        rcases pairVecDivVHCOuterIteration_succeeds this this._p.toNat
+        rcases pairVecDivVHCOuterIteration_succeeds this hcfg.1 this._p.toNat
             degreeLimit dividendIndex heap nodes quotient dividend divisor
             resetH frontier owners hdivisorSize hnodeSize hselect hownership
             hcovered hhomogeneous hordered hactiveBelow hdenotes hfixed hready
@@ -18934,10 +19012,11 @@ theorem pairVecDivIR_succeeds
   · exact ⟨#[], pairVecDivIR_empty_dividend this dividend divisor hdividend
       (Nat.ne_of_gt hdivisor)⟩
   · by_cases hsingle : divisor.size = 1
-    · let quotient := pairVecDivSingleLoopIR this 0 #[] dividend divisor[0]
+    · have hlead := hdivisorCanonical.2.2 divisor[0] (Array.getElem_mem_toList hdivisor)
+      let quotient := pairVecDivSingleLoopIR this 0 #[] dividend divisor[0] ⟨hcfg.1, hlead⟩
       refine ⟨quotient, ?_⟩
       rw [pairVecDivIR_single this dividend divisor hdividend hsingle]
-      simp [pairVecDivSingleBranchIR, hsingle, quotient]
+      simp [pairVecDivSingleBranchIR, hsingle, hcfg.1, hlead, quotient]
     · have hgeneral : 1 < divisor.size := by omega
       rcases pairVecDivGeneralBranchIR_succeeds this dividend divisor hcfg
           hdividendCanonical hdivisorCanonical (Nat.pos_of_ne_zero hdividend)
@@ -18969,19 +19048,51 @@ theorem pthRootTerm_degree (prime : UInt64) (term : UMonomial × Zp)
 def extractPthRootLoop (index : Nat) (output source : SparsePolyZp)
     (prime : UInt64) : SparsePolyZp :=
   if h : index < source.size then
-    let term := source[index]
-    let next := output.push (pthRootTerm prime term)
-    extractPthRootLoop (index + 1) next source prime
-  else
-    output
+    extractPthRootLoop (index + 1) (output.push (pthRootTerm prime source[index])) source prime
+  else output
 termination_by source.size - index
-decreasing_by omega
+
+theorem extractPthRootLoop_eq (index : Nat) (output source : SparsePolyZp)
+    (prime : UInt64) :
+    extractPthRootLoop index output source prime =
+      if h : index < source.size then
+        extractPthRootLoop (index + 1) (output.push (pthRootTerm prime source[index])) source prime
+      else output := by
+  rw [extractPthRootLoop]
+
+/-- Every visited term satisfies the assertion and both word conversions. -/
+theorem extractPthRootLoop_run (index : Nat) (output source : SparsePolyZp)
+    (prime : UInt64) (hp : 0 < prime.toNat)
+    (hdegree : ∀ t ∈ source.toList, t.1.deg < 2 ^ 63)
+    (hdiv : ∀ t ∈ source.toList, prime.toNat ∣ t.1.deg) :
+    Generated.StrictSquarefreeZp._loop___extract_pth_root_0_ir index output source prime =
+      .ok (0, extractPthRootLoop index output source prime) := by
+  rw [Generated.StrictSquarefreeZp._loop___extract_pth_root_0_ir, extractPthRootLoop_eq]
+  by_cases hi : index < source.size
+  · have hmem : source[index] ∈ source.toList := by simp
+    have hbound := hdegree source[index] hmem
+    have hn : prime ≠ 0 := fun h => by simp [h] at hp
+    have he : source[index].1.deg.toUInt64.toNat = source[index].1.deg := by
+      change (OfNat.ofNat source[index].1.deg : UInt64).toNat = _
+      rw [UInt64.toNat_ofNat, Nat.mod_eq_of_lt] <;> omega
+    have hr : source[index].1.deg.toUInt64 % prime = 0 := by
+      apply UInt64.toNat_inj.mp
+      rw [UInt64.toNat_mod, he]
+      exact Nat.mod_eq_zero_of_dvd (hdiv source[index] hmem)
+    have hq : (source[index].1.deg.toUInt64 / prime).toNat < 2 ^ 63 := by
+      rw [UInt64.toNat_div, he]
+      exact Nat.lt_of_le_of_lt (Nat.div_le_self _ _) hbound
+    simp only [dif_pos hi, if_neg hn, if_pos hbound, if_pos hr, if_pos hq]
+    exact extractPthRootLoop_run (index + 1)
+      (output.push (pthRootTerm prime source[index])) source prime hp hdegree hdiv
+  · simp only [dif_neg hi]
+termination_by source.size - index
 
 theorem extractPthRootLoop_toList (index : Nat)
     (output source : SparsePolyZp) (prime : UInt64) :
     (extractPthRootLoop index output source prime).toList =
       output.toList ++ (source.toList.drop index).map (pthRootTerm prime) := by
-  rw [extractPthRootLoop]
+  rw [extractPthRootLoop_eq]
   split
   next hmore =>
     rw [extractPthRootLoop_toList]
@@ -19077,10 +19188,7 @@ theorem listSum_pthRootTerm (p : Nat) (prime : UInt64)
       rfl
 
 def extractPthRootIR (f : SparsePolyZp) : RawExec SparsePolyZp :=
-  if hnonempty : 0 < f.size then
-    .ok (extractPthRootLoop 0 #[] f f[0].2.prime)
-  else
-    .error .assertionFailure
+  Generated.StrictSquarefreeZp.__extract_pth_root_ir f
 
 theorem extractPthRootIR_refines (p : Nat) [Fact (Nat.Prime p)]
     (source : SparsePolyZp) (hnonempty : 0 < source.size)
@@ -19099,7 +19207,11 @@ theorem extractPthRootIR_refines (p : Nat) [Fact (Nat.Prime p)]
   have hprime : source[0].2.prime.toNat = p :=
     (hcanonical.1 source[0] hheadMem).1
   let root := extractPthRootLoop 0 #[] source source[0].2.prime
-  refine ⟨root, by simp [extractPthRootIR, hnonempty, root], ?_, ?_⟩
+  refine ⟨root, ?_, ?_, ?_⟩
+  · have run := extractPthRootLoop_run 0 #[] source source[0].2.prime
+      (hprime.symm ▸ (Fact.out : Nat.Prime p).pos) hdegree (by rwa [hprime])
+    simp only [extractPthRootIR, Generated.StrictSquarefreeZp.__extract_pth_root_ir,
+      dif_pos hnonempty, SparsePolyZp.empty, run, root]
   · exact extractPthRootLoop_zero_canonical p source[0].2.prime source
       hprime (Fact.out : Nat.Prime p).pos hcanonical hdegree hdivisible
   · unfold SparsePolyZp.toPoly root
@@ -20246,28 +20358,31 @@ structure YunRawGCDWorkspace
   euclidR : RawPtr UInt64
   euclidW3 : RawPtr Word3
   heap : RawHeap
-  loopDecrease : Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
+  loopDecrease : denseGcdCutoff ≤ min (sparseDenseLength left) (sparseDenseLength right) →
+    Generated.StrictGCDHGCD.HgcdGcdLoopLengthDecreases
     this M hM W scratch
   leftValid : heap.ValidU64Slice leftPtr (sparseDenseLength left)
   rightValid : heap.ValidU64Slice rightPtr (sparseDenseLength right)
   disjoint : CLPoly.Impl.StrictMulRefinement.U64SlicesDisjoint rightPtr
     (sparseDenseLength right) leftPtr (sparseDenseLength left)
-  readyAB : ∀ finalHeap,
+  readyAB : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
     RawDensePolyRep this finalHeap leftPtr (sparseDenseLength left)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
         (SparsePolyZp.toPoly this._p.toNat right) →
+    sparseDenseLength right ≤ sparseDenseLength left →
     DenseGcdOrderedReady this hcfg
       (Fact.out : Nat.Prime this._p.toNat).one_lt M hM resultPtr leftPtr
       rightPtr aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
       (sparseDenseLength left) (sparseDenseLength right) finalHeap
       (SparsePolyZp.toPoly this._p.toNat left)
       (SparsePolyZp.toPoly this._p.toNat right)
-  readyBA : ∀ finalHeap,
+  readyBA : ∀ finalHeap, RawHeap.SameLayout heap finalHeap →
     RawDensePolyRep this finalHeap leftPtr (sparseDenseLength left)
         (SparsePolyZp.toPoly this._p.toNat left) →
     RawDensePolyRep this finalHeap rightPtr (sparseDenseLength right)
         (SparsePolyZp.toPoly this._p.toNat right) →
+    sparseDenseLength left < sparseDenseLength right →
     DenseGcdOrderedReady this hcfg
       (Fact.out : Nat.Prime this._p.toNat).one_lt M hM resultPtr rightPtr
       leftPtr aBuf bBuf J Q R W3 W scratch euclidQ euclidR euclidW3
@@ -20275,8 +20390,8 @@ structure YunRawGCDWorkspace
       (SparsePolyZp.toPoly this._p.toNat right)
       (SparsePolyZp.toPoly this._p.toNat left)
 
-/-- Allocation service for Yun iterations.  It chooses only physical memory
-layouts; no field can choose or predict a GCD result. -/
+/-- Legacy universal allocation service for Yun iterations. Inhabitance for all
+pairs (including HGCD) is unproved. The audited entry uses per-call workspaces. -/
 abbrev YunRawGCDWorkspaceProvider
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this) :=
@@ -20305,8 +20420,8 @@ theorem yunRawGCDWorkspace_succeeds
     (hrightCanonical : SparsePolyZp.Canonical this._p.toNat right)
     (hleftNonzero : SparsePolyZp.toPoly this._p.toNat left ≠ 0)
     (hrightNonzero : SparsePolyZp.toPoly this._p.toNat right ≠ 0)
-    (hleftBound : sparseDenseLength left ≤ 2 ^ 63)
-    (hrightBound : sparseDenseLength right ≤ 2 ^ 63) :
+    (hleftBound : sparseDenseLength left < 2 ^ 63)
+    (hrightBound : sparseDenseLength right < 2 ^ 63) :
     ∃ final result,
       yunRawGCDIR this hcfg left right workspace = .ok final ∧
       final.output = some result ∧
@@ -20552,10 +20667,10 @@ theorem yunNext_sparseDenseLength_bounds
     (hcNextSemantic : SparsePolyZp.toPoly this._p.toNat cNext =
       SparsePolyZp.toPoly this._p.toNat c /ₘ
         SparsePolyZp.toPoly this._p.toNat y)
-    (hwBound : sparseDenseLength w ≤ 2 ^ 63)
-    (hcBound : sparseDenseLength c ≤ 2 ^ 63) :
-    sparseDenseLength y ≤ 2 ^ 63 ∧
-      sparseDenseLength cNext ≤ 2 ^ 63 := by
+    (hwBound : sparseDenseLength w < 2 ^ 63)
+    (hcBound : sparseDenseLength c < 2 ^ 63) :
+    sparseDenseLength y < 2 ^ 63 ∧
+      sparseDenseLength cNext < 2 ^ 63 := by
   have hySize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat y
     hyMonic.ne_zero
   have hcNextMonic : (SparsePolyZp.toPoly this._p.toNat cNext).Monic := by
@@ -20600,8 +20715,8 @@ theorem yunQuotient_sparseDenseLength_bound
     (hzSemantic : SparsePolyZp.toPoly this._p.toNat z =
       SparsePolyZp.toPoly this._p.toNat w /ₘ
         SparsePolyZp.toPoly this._p.toNat y)
-    (hwBound : sparseDenseLength w ≤ 2 ^ 63) :
-    sparseDenseLength z ≤ 2 ^ 63 := by
+    (hwBound : sparseDenseLength w < 2 ^ 63) :
+    sparseDenseLength z < 2 ^ 63 := by
   have hzSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat z
     hzMonic.ne_zero
   have hzDegree : (SparsePolyZp.toPoly this._p.toNat z).natDegree ≤
@@ -20624,7 +20739,7 @@ theorem yunNextResult_toPolyList
     (multiplicity : UInt64)
     (hzCanonical : SparsePolyZp.Canonical this._p.toNat z)
     (hzMonic : (SparsePolyZp.toPoly this._p.toNat z).Monic)
-    (hzBound : sparseDenseLength z ≤ 2 ^ 63) :
+    (hzBound : sparseDenseLength z < 2 ^ 63) :
     let zGuard := ((! Array.isEmpty z) &&
       decide (get_deg z > (0 : Int64)))
     let nextResult := if zGuard then result.push (z, multiplicity) else result
@@ -20729,8 +20844,8 @@ theorem strictYunLoopIR_refines_yunLoop
     (hcCanonical : SparsePolyZp.Canonical this._p.toNat c)
     (hwMonic : (SparsePolyZp.toPoly this._p.toNat w).Monic)
     (hcMonic : (SparsePolyZp.toPoly this._p.toNat c).Monic)
-    (hwBound : sparseDenseLength w ≤ 2 ^ 63)
-    (hcBound : sparseDenseLength c ≤ 2 ^ 63)
+    (hwBound : sparseDenseLength w < 2 ^ 63)
+    (hcBound : sparseDenseLength c < 2 ^ 63)
     (hbudget : multiplicity.toNat + Generated.squarefreeMeasure w +
       Generated.squarefreeMeasure c < UInt64.size) :
     ∃ cOut resultOut,
@@ -20746,7 +20861,7 @@ theorem strictYunLoopIR_refines_yunLoop
           (toPolyList result this._p.toNat) hcMonic.ne_zero).2 ∧
       SparsePolyZp.Canonical this._p.toNat cOut ∧
       (SparsePolyZp.toPoly this._p.toNat cOut).Monic ∧
-      sparseDenseLength cOut ≤ 2 ^ 63 := by
+      sparseDenseLength cOut < 2 ^ 63 := by
   have hwSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat w
     hwMonic.ne_zero
   have hcSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat c
@@ -20905,8 +21020,8 @@ theorem strictYunLoopIR_succeeds
     (hcCanonical : SparsePolyZp.Canonical this._p.toNat c)
     (hwMonic : (SparsePolyZp.toPoly this._p.toNat w).Monic)
     (hcMonic : (SparsePolyZp.toPoly this._p.toNat c).Monic)
-    (hwBound : sparseDenseLength w ≤ 2 ^ 63)
-    (hcBound : sparseDenseLength c ≤ 2 ^ 63)
+    (hwBound : sparseDenseLength w < 2 ^ 63)
+    (hcBound : sparseDenseLength c < 2 ^ 63)
     (hbudget : multiplicity.toNat + Generated.squarefreeMeasure w +
       Generated.squarefreeMeasure c < UInt64.size) :
     ∃ cOut resultOut,
@@ -21022,7 +21137,7 @@ theorem sqfDerivativeZeroIR_prepares_recursive_call
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63)
+    (hbound : sparseDenseLength source < 2 ^ 63)
     (hderivative :
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) = 0) :
     ∃ root,
@@ -21035,7 +21150,7 @@ theorem sqfDerivativeZeroIR_prepares_recursive_call
       upolyMakeMonicIR this root = .ok (root[0]!.2, root) ∧
       Generated.squarefreeMeasure root <
         Generated.squarefreeMeasure source ∧
-      sparseDenseLength root ≤ 2 ^ 63 ∧
+      sparseDenseLength root < 2 ^ 63 ∧
       source[0]!.2.prime = this._p := by
   have hdegree : ∀ term ∈ source.toList, term.1.deg < 2 ^ 63 := by
     intro term hterm
@@ -21045,7 +21160,7 @@ theorem sqfDerivativeZeroIR_prepares_recursive_call
       rw [← Array.getElem_toList hsourceIndex]
       exact htermEq
     rw [← harrayEq]
-    exact Nat.lt_of_lt_of_le (sparse_degree_lt_denseLength this._p.toNat
+    exact Nat.lt_trans (sparse_degree_lt_denseLength this._p.toNat
       source hcanonical index hsourceIndex) hbound
   rcases extractPthRootIR_refines_of_derivative_zero this._p.toNat source
       hnonempty hcanonical hdegree hderivative with
@@ -21071,14 +21186,14 @@ theorem sqfDerivativeZeroIR_prepares_recursive_call
       Generated.squarefreeMeasure source := by
     rw [hmeasureRoot, hmeasureSource]
     omega
-  have hrootBound : sparseDenseLength root ≤ 2 ^ 63 := by
+  have hrootBound : sparseDenseLength root < 2 ^ 63 := by
     rcases sparseDenseLength_eq_squarefreeMeasure_eq_natDegree_succ
       this._p.toNat source hcanonical hnonempty with ⟨hsourceLength, _⟩
     rcases sparseDenseLength_eq_squarefreeMeasure_eq_natDegree_succ
       this._p.toNat root hrootCanonical hrootNonempty with ⟨hrootLength, _⟩
     rw [hsourceLength] at hbound
     rw [hrootLength]
-    exact Nat.le_trans (Nat.le_of_lt hmeasureLt) hbound
+    exact Nat.lt_trans hmeasureLt hbound
   have hsourceZeroMem : source[0] ∈ source.toList := by
     exact Array.getElem_mem_toList hnonempty
   have hprimeNat : source[0].2.prime.toNat = this._p.toNat :=
@@ -21100,7 +21215,7 @@ theorem extractPthRootLoop_size (index : Nat) (output source : SparsePolyZp)
     (prime : UInt64) :
     (extractPthRootLoop index output source prime).size =
       output.size + (source.size - index) := by
-  rw [extractPthRootLoop]
+  rw [extractPthRootLoop_eq]
   split
   next hmore =>
     rw [extractPthRootLoop_size]
@@ -21137,7 +21252,7 @@ def strictSquarefreeZpIR
     .error .assertionFailure
   else
     let prime := f[0]!.2.prime
-    let derivative := derivativeIR this f
+    let derivative := derivativeIR this hcfg.1 f
     if derivative.isEmpty then
       match extractPthRootIR f with
       | .error fault => .error fault
@@ -21342,7 +21457,7 @@ theorem strictSquarefreeZpIR_derivativeZero_refines
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63)
+    (hbound : sparseDenseLength source < 2 ^ 63)
     (hderivative :
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) = 0)
     (hrecursive : ∀ root,
@@ -21351,7 +21466,7 @@ theorem strictSquarefreeZpIR_derivativeZero_refines
         Polynomial.contract this._p.toNat
           (SparsePolyZp.toPoly this._p.toNat source) →
       (SparsePolyZp.toPoly this._p.toNat root).Monic →
-      sparseDenseLength root ≤ 2 ^ 63 →
+      sparseDenseLength root < 2 ^ 63 →
       Generated.squarefreeMeasure root <
         Generated.squarefreeMeasure source →
       ∃ factors,
@@ -21376,11 +21491,11 @@ theorem strictSquarefreeZpIR_derivativeZero_refines
       rw [← Array.getElem_toList hsourceIndex]
       exact htermEq
     rw [← harrayEq]
-    have hlt63 := Nat.lt_of_lt_of_le
+    have hlt63 := Nat.lt_trans
       (sparse_degree_lt_denseLength this._p.toNat source hcanonical index
         hsourceIndex) hbound
     exact lt_trans hlt63 (by norm_num [UInt64.size])
-  have hderivativeEmpty : derivativeIR this source = #[] :=
+  have hderivativeEmpty : derivativeIR this hcfg.1 source = #[] :=
     (derivativeIR_eq_empty_iff this source hcfg hcanonical hdegree).mpr
       hderivative
   have hsourceNotEmpty : source.isEmpty = false := by
@@ -21438,7 +21553,7 @@ theorem strictSquarefreeZpIR_constant_refines
     (hnonempty : 0 < source.size)
     (hdegreeZero :
       (SparsePolyZp.toPoly this._p.toNat source).natDegree = 0)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63) :
+    (hbound : sparseDenseLength source < 2 ^ 63) :
     strictSquarefreeZpIR this hcfg physical source = .ok #[] ∧
       toPolyList (#[] : Array (SparsePolyZp × UInt64)) this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) := by
@@ -21454,7 +21569,7 @@ theorem strictSquarefreeZpIR_constant_refines
       rw [← Array.getElem_toList hsourceIndex]
       exact htermEq
     rw [← harrayEq]
-    exact Nat.lt_of_lt_of_le (sparse_degree_lt_denseLength this._p.toNat
+    exact Nat.lt_trans (sparse_degree_lt_denseLength this._p.toNat
       source hcanonical index hsourceIndex) hbound
   rcases extractPthRootIR_refines_of_derivative_zero this._p.toNat source
       hnonempty hcanonical hdegree63 hderivative with
@@ -21497,7 +21612,7 @@ theorem strictSquarefreeZpIR_constant_refines
       term.1.deg < UInt64.size := by
     intro term hterm
     exact lt_trans (hdegree63 term hterm) (by native_decide)
-  have hderivativeEmpty : derivativeIR this source = #[] :=
+  have hderivativeEmpty : derivativeIR this hcfg.1 source = #[] :=
     (derivativeIR_eq_empty_iff this source hcfg hcanonical hdegreeWord).mpr
       hderivative
   have hsourceNotEmpty : source.isEmpty = false := by
@@ -21523,10 +21638,10 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63)
+    (hbound : sparseDenseLength source < 2 ^ 63)
     (hderivative :
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) ≠ 0) :
-    let derivative := derivativeIR this source
+    let derivative := derivativeIR this hcfg.1 source
     ∃ gcdOut c w,
       yunRawGCDIR this hcfg source derivative (physical source derivative) =
         .ok gcdOut ∧
@@ -21537,8 +21652,8 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
       SparsePolyZp.Canonical this._p.toNat w ∧
       (SparsePolyZp.toPoly this._p.toNat c).Monic ∧
       (SparsePolyZp.toPoly this._p.toNat w).Monic ∧
-      sparseDenseLength c ≤ 2 ^ 63 ∧
-      sparseDenseLength w ≤ 2 ^ 63 ∧
+      sparseDenseLength c < 2 ^ 63 ∧
+      sparseDenseLength w < 2 ^ 63 ∧
       1 + Generated.squarefreeMeasure w +
         Generated.squarefreeMeasure c < UInt64.size ∧
       SparsePolyZp.toPoly this._p.toNat c = normalize
@@ -21549,7 +21664,7 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
         (SparsePolyZp.toPoly this._p.toNat source /ₘ
           SparsePolyZp.toPoly this._p.toNat c) := by
   dsimp only
-  let derivative := derivativeIR this source
+  let derivative := derivativeIR this hcfg.1 source
   have hdegreeWord : ∀ term ∈ source.toList,
       term.1.deg < UInt64.size := by
     intro term hterm
@@ -21559,7 +21674,7 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
       rw [← Array.getElem_toList hsourceIndex]
       exact htermEq
     rw [← harrayEq]
-    have hlt63 := Nat.lt_of_lt_of_le
+    have hlt63 := Nat.lt_trans
       (sparse_degree_lt_denseLength this._p.toNat source hcanonical index
         hsourceIndex) hbound
     exact lt_trans hlt63 (by norm_num [UInt64.size])
@@ -21575,7 +21690,7 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
   have hderivativeSize : 0 < derivative.size :=
     sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat derivative
       hderivativeNonzero
-  have hderivativeBound : sparseDenseLength derivative ≤ 2 ^ 63 := by
+  have hderivativeBound : sparseDenseLength derivative < 2 ^ 63 := by
     rcases sparseDenseLength_eq_squarefreeMeasure_eq_natDegree_succ
       this._p.toNat source hcanonical hnonempty with
       ⟨hsourceLength, hsourceMeasure⟩
@@ -21584,7 +21699,7 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
       ⟨hderivativeLength, hderivativeMeasure⟩
     rw [hsourceLength, hsourceMeasure] at hbound
     rw [hderivativeLength, hderivativeMeasure, hderivativeSemantic]
-    exact Nat.le_trans (Nat.add_le_add_right
+    exact Nat.lt_of_le_of_lt (Nat.add_le_add_right
       ((Polynomial.natDegree_derivative_le _).trans (Nat.sub_le _ _)) 1)
       hbound
   rcases yunRawGCDWorkspace_succeeds this hcfg source derivative
@@ -21608,7 +21723,7 @@ theorem sqfNonzeroDerivativeIR_prepares_yun
       (SparsePolyZp.toPoly this._p.toNat c) hmonic hcMonic hcDvdSource
   have hwSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat w
     hwMonic.ne_zero
-  have hcBound : sparseDenseLength c ≤ 2 ^ 63 := by
+  have hcBound : sparseDenseLength c < 2 ^ 63 := by
     have hcDegree : (SparsePolyZp.toPoly this._p.toNat c).natDegree ≤
         (SparsePolyZp.toPoly this._p.toNat source).natDegree :=
       Polynomial.natDegree_le_of_dvd hcDvdSource hmonic.ne_zero
@@ -21661,7 +21776,7 @@ theorem strictYunRemainder_guard_and_derivative
     (hcMonic : (SparsePolyZp.toPoly this._p.toNat c).Monic)
     (hcRemCanonical : SparsePolyZp.Canonical this._p.toNat cRem)
     (hcRemMonic : (SparsePolyZp.toPoly this._p.toNat cRem).Monic)
-    (hcRemBound : sparseDenseLength cRem ≤ 2 ^ 63)
+    (hcRemBound : sparseDenseLength cRem < 2 ^ 63)
     (hcSemantic : SparsePolyZp.toPoly this._p.toNat c = normalize
       (EuclideanDomain.gcd (SparsePolyZp.toPoly this._p.toNat source)
         (Polynomial.derivative
@@ -21713,7 +21828,7 @@ theorem sqfPostYunIR_prepares_recursive_call
     (hcRemMonic : (SparsePolyZp.toPoly this._p.toNat cRem).Monic)
     (hcRemPositive :
       0 < (SparsePolyZp.toPoly this._p.toNat cRem).natDegree)
-    (hcRemBound : sparseDenseLength cRem ≤ 2 ^ 63)
+    (hcRemBound : sparseDenseLength cRem < 2 ^ 63)
     (hcRemDerivative :
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat cRem) = 0)
     (hcRemDegreeLe :
@@ -21729,7 +21844,7 @@ theorem sqfPostYunIR_prepares_recursive_call
       upolyMakeMonicIR this root = .ok (root[0]!.2, root) ∧
       Generated.squarefreeMeasure root <
         Generated.squarefreeMeasure source ∧
-      sparseDenseLength root ≤ 2 ^ 63 := by
+      sparseDenseLength root < 2 ^ 63 := by
   have hcRemSize := sparsePolyZp_size_pos_of_toPoly_ne_zero this._p.toNat
     cRem hcRemMonic.ne_zero
   rcases sqfDerivativeZeroIR_prepares_recursive_call this hcfg cRem
@@ -21790,7 +21905,7 @@ theorem strictSquarefreeZpIR_nonzeroDerivative_refines
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
     (hpositive : 0 < (SparsePolyZp.toPoly this._p.toNat source).natDegree)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63)
+    (hbound : sparseDenseLength source < 2 ^ 63)
     (hderivative :
       Polynomial.derivative (SparsePolyZp.toPoly this._p.toNat source) ≠ 0)
     (hrecursive : ∀ cRem root,
@@ -21799,7 +21914,7 @@ theorem strictSquarefreeZpIR_nonzeroDerivative_refines
         Polynomial.contract this._p.toNat
           (SparsePolyZp.toPoly this._p.toNat cRem) →
       (SparsePolyZp.toPoly this._p.toNat root).Monic →
-      sparseDenseLength root ≤ 2 ^ 63 →
+      sparseDenseLength root < 2 ^ 63 →
       Generated.squarefreeMeasure root <
         Generated.squarefreeMeasure source →
       ∃ factors,
@@ -21810,7 +21925,7 @@ theorem strictSquarefreeZpIR_nonzeroDerivative_refines
       strictSquarefreeZpIR this hcfg physical source = .ok factors ∧
       toPolyList factors this._p.toNat =
         sqfZp (SparsePolyZp.toPoly this._p.toNat source) := by
-  let derivative := derivativeIR this source
+  let derivative := derivativeIR this hcfg.1 source
   rcases sqfNonzeroDerivativeIR_prepares_yun this hcfg physical source
       hcanonical hmonic hnonempty hbound hderivative with
     ⟨gcdOut, c, w, hgcdRun, hcOutput, hwRun, hwNorm, hcCanonical,
@@ -21849,7 +21964,7 @@ theorem strictSquarefreeZpIR_nonzeroDerivative_refines
       rw [← Array.getElem_toList hi]
       exact htermEq
     rw [← heq]
-    exact lt_trans (Nat.lt_of_lt_of_le
+    exact lt_trans (Nat.lt_trans
       (sparse_degree_lt_denseLength this._p.toNat source hcanonical index hi)
       hbound) (by norm_num [UInt64.size])
   have hderivativeSemantic := derivativeIR_toPoly this source hcfg hcanonical
@@ -21938,6 +22053,7 @@ set_option maxHeartbeats 1600000 in
 strict generated control flow backed by raw GCD/division executions; recursion
 is justified by the generated source measure and contains no fuel or L2
 fallback. -/
+-- Legacy conditional result only. No universal Yun provider is constructed.
 theorem strictSquarefreeZpIR_refines_sqfZp
     (this : DenseUPolyZp) [Fact (Nat.Prime this._p.toNat)]
     (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
@@ -21946,7 +22062,7 @@ theorem strictSquarefreeZpIR_refines_sqfZp
     (hcanonical : SparsePolyZp.Canonical this._p.toNat source)
     (hmonic : (SparsePolyZp.toPoly this._p.toNat source).Monic)
     (hnonempty : 0 < source.size)
-    (hbound : sparseDenseLength source ≤ 2 ^ 63) :
+    (hbound : sparseDenseLength source < 2 ^ 63) :
     ∃ factors,
       strictSquarefreeZpIR this hcfg physical source = .ok factors ∧
       toPolyList factors this._p.toNat =

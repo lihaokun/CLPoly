@@ -23,6 +23,7 @@ def generate_strict_factor_zz() -> str:
 -- `__lll_factorize` and `__factor_squarefree_primitive_ZZ`.
 import CLPoly.Model
 import CLPoly.Generated.StrictHensel
+import CLPoly.Generated.StrictVanHoeijHeuristic
 
 set_option autoImplicit false
 
@@ -78,55 +79,58 @@ def __heuristic_starting_precision_raw_ir (f : SparsePolyZZ) (r : Int32)
       | .error fault => .error fault
       | .ok bound =>
         let logp := Float.log (Nat.toFloat p.toNat)
-        let minB : Int32 := (ZZ.sizeinbase (p.toNat : Int) 2).toUInt32.toInt32
-        let degree : Int32 := f.size.toUInt32.toInt32 - 1
+        let minB := StrictVanHoeijHeuristic.primeBits p hp
         let heuristicFloat := Float.ceil
           (((2.5 * Int.toFloat r + Int.toFloat minB) * Float.log 2.0 / logp) +
-            (Float.log (Int.toFloat (degree + 1)) / (2.0 * logp)))
-        let heuristic : Int32 := max 1 (Float.toInt32 heuristicFloat)
+            (Float.log (Nat.toFloat f.size) / (2.0 * logp)))
+        let heuristic : Int32 := StrictVanHoeijHeuristic.clampPrecision heuristicFloat
         let leadingAbs := if leading.2 < 0 then -leading.2 else leading.2
         let target := (2 * leadingAbs * bound).natAbs
         let fullNat := heuristicPrecisionLoop p.toNat target hp 1 (by omega) 0
-        if hfit : fullNat ≤ UInt32.size - 1 then
+        if hfit : fullNat < 2 ^ 31 then
           let full := fullNat.toUInt32.toInt32
           .ok (min full heuristic, full)
         else .error .arithmeticOverflow
   else .error .assertionFailure
 
-/-- Exact source-shaped lowering of C++ `__lll_factorize`: heuristic
+/-- Historical two-pass lowering of C++ `__lll_factorize`: heuristic
 precision, first Hensel/recombine pass, and the conditional full-precision
 second pass. -/
 def __lll_factorize_raw_ir (ops : FactorZZRawOps) (f : SparsePolyZZ)
     (factors : Array SparsePolyZp) (p : UInt64) :
     RawExec (Array SparsePolyZZ) :=
-  let r : Int32 := factors.size.toUInt32.toInt32
-  match __heuristic_starting_precision_raw_ir f r p with
-  | .error fault => .error fault
-  | .ok (aH, aMig) =>
-    match ops.henselLift f factors p aH with
+  if factors.size < 2 ^ 31 then
+    let r : Int32 := factors.size.toUInt32.toInt32
+    match __heuristic_starting_precision_raw_ir f r p with
     | .error fault => .error fault
-    | .ok (liftedH, mH) =>
-      match ops.vanHoeijRecombine f liftedH mH with
+    | .ok (aH, aMig) =>
+      match ops.henselLift f factors p aH with
       | .error fault => .error fault
-      | .ok result =>
-        if result.size.toUInt32.toInt32 < r && aH < aMig then
-          match ops.henselLift f factors p 0 with
-          | .error fault => .error fault
-          | .ok (liftedMig, mMig) =>
-            match ops.vanHoeijRecombine f liftedMig mMig with
-            | .error fault => .error fault
-            | .ok resultMig =>
-              if __needs_zassenhaus_safety_net_ir resultMig.size factors.size
-                  true then
-                ops.zassenhausRecombine f liftedMig mMig
-              else .ok resultMig
-        else
-          if __needs_zassenhaus_safety_net_ir result.size factors.size
-              (aMig ≤ aH) then
-            ops.zassenhausRecombine f liftedH mH
-          else .ok result
+      | .ok (liftedH, mH) =>
+        match ops.vanHoeijRecombine f liftedH mH with
+        | .error fault => .error fault
+        | .ok result =>
+          if result.size < 2 ^ 31 then
+            if result.size.toUInt32.toInt32 < r && aH < aMig then
+              match ops.henselLift f factors p 0 with
+              | .error fault => .error fault
+              | .ok (liftedMig, mMig) =>
+                match ops.vanHoeijRecombine f liftedMig mMig with
+                | .error fault => .error fault
+                | .ok resultMig =>
+                  if __needs_zassenhaus_safety_net_ir resultMig.size factors.size
+                      true then
+                    ops.zassenhausRecombine f liftedMig mMig
+                  else .ok resultMig
+            else
+              if __needs_zassenhaus_safety_net_ir result.size factors.size
+                  (aMig ≤ aH) then
+                ops.zassenhausRecombine f liftedH mH
+              else .ok result
+          else .error .arithmeticOverflow
+  else .error .arithmeticOverflow
 
-/-- Exact source-shaped lowering of C++
+/-- Historical two-pass lowering of C++
 `__factor_squarefree_primitive_ZZ`: select a prime, return the input on the
 irreducible/single-factor branch, otherwise execute `__lll_factorize`. -/
 def __factor_squarefree_primitive_ZZ_raw_ir (ops : FactorZZRawOps)

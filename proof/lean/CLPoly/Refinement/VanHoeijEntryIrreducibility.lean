@@ -45,7 +45,7 @@ theorem hensel_tryRecombine_complete_irreducible
       hselection hentry modulus hmod (Int32.ofNat output.1.size) hcountSize groups hgroups
       hcanonical (by omega) hprimitive {} after hsingleton
   · obtain ⟨parameters, original, truncated, before, hp, hc, ht, hbefore,
-      countSize, modulusNonzero, hloop⟩ := hcolumns
+      width, _, countSize, modulusNonzero, hloop⟩ := hcolumns
     obtain ⟨hh, hd, hdivisor, hm, hr, hlarge, hgap⟩ :=
       selectParameters_spec (Int32.ofNat output.1.size) height modulus parameters hp
     have hmodulusNonzero : (modulus : Int) / parameters.divisor ≠ 0 := by
@@ -57,8 +57,8 @@ theorem hensel_tryRecombine_complete_irreducible
       omega
     apply hensel_columnLoop_validation_irreducible hcount hfactors hleadingSemantic
       hselection hentry original truncated modulus hmod parameters.divisor height 32
-      (Int32.ofNat output.1.size) (Generated.StrictVanHoeijParameters.cldWidth truncated)
-      (min (2 : Int32) (Generated.StrictVanHoeijParameters.cldWidth truncated))
+      (Int32.ofNat output.1.size) width
+      (min (2 : Int32) width)
       hcanonical hnonempty hfits
       (hensel_output_head_degree_fits hcount hfactors hleadingSemantic hselection hentry hfits)
       hc ht (by decide) hmodulusNonzero

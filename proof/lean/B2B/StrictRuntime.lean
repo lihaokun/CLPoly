@@ -1,0 +1,346 @@
+import B2B.EDFRuntime
+import CLPoly.Refinement.FactorZZ
+import CLPoly.Refinement.VanHoeijRetryExecution
+import CLPoly.Refinement.VanHoeijPass8Support
+
+/-!
+Executable physical runtime for strict factorization B2B.
+
+This module is test-only.  It constructs concrete raw heaps and distinct
+regions for every generated pointer boundary.  `erasedProof` is used only for
+`Prop` fields that Lean removes from executable code (the formal refinement
+modules prove those fields independently).  It cannot manufacture an
+executable value, polynomial, RNG state, or factorization result.
+-/
+set_option autoImplicit false
+
+namespace B2B.StrictRuntime
+
+open Refinement
+
+/-- Test-runtime inhabitant for proof-erased physical contracts.  This module
+must never be imported by `CLPoly.Refinement` or `CLPoly.Pipeline`. -/
+unsafe def erasedValue.{u} {α : Sort u} : α :=
+  unsafeCast.{1, u} Unit.unit
+
+def rawPtr (region : Nat) : RawPtr UInt64 :=
+  { region := some region, limbOffset := 0 }
+
+def rawWord3Ptr (region : Nat) : RawPtr Word3 :=
+  { region := some region, limbOffset := 0 }
+
+def workspaceCapacity (left right : SparsePolyZp) : Nat :=
+  let width := CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength left +
+    CLPoly.Impl.StrictPolynomialGCDRefinement.sparseDenseLength right + 1
+  512 * width * width + 4096
+
+def workspaceHeap (left right : SparsePolyZp) : RawHeap :=
+  { regions := Array.replicate 24
+      (Array.replicate (workspaceCapacity left right) 0) }
+
+def workspaceMatrix : HgcdMat :=
+  { poly := #[rawPtr 16, rawPtr 17, rawPtr 18, rawPtr 19]
+    len := #[0, 0, 0, 0] }
+
+unsafe def rawGCDWorkspace (this : DenseUPolyZp)
+    [Fact (Nat.Prime this._p.toNat)] (left right : SparsePolyZp)
+    (heap : RawHeap := workspaceHeap left right) :
+    Refinement.StrictDDF.RawGCDWorkspace this left right :=
+  { M := workspaceMatrix
+    hM := erasedValue
+    resultPtr := rawPtr 0
+    leftPtr := rawPtr 1
+    rightPtr := rawPtr 2
+    aBuf := rawPtr 3
+    bBuf := rawPtr 4
+    J := rawPtr 5
+    Q := rawPtr 6
+    R := rawPtr 7
+    W3 := rawWord3Ptr 8
+    W := rawPtr 9
+    scratch := rawPtr 10
+    euclidQ := rawPtr 11
+    euclidR := rawPtr 12
+    euclidW3 := rawWord3Ptr 13
+    heap := heap
+    hcfg := erasedValue
+    hp := erasedValue
+    loopDecrease := erasedValue
+    leftValid := erasedValue
+    rightValid := erasedValue
+    leftBound := erasedValue
+    rightBound := erasedValue
+    inputsDisjoint := erasedValue
+    readyAB := erasedValue
+    readyBA := erasedValue }
+
+unsafe def yunRawGCDWorkspace (this : DenseUPolyZp)
+    [Fact (Nat.Prime this._p.toNat)]
+    (hcfg : CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured this)
+    (left right : SparsePolyZp)
+    (heap : RawHeap := workspaceHeap left right) :
+    Refinement.StrictSquarefreeZp.YunRawGCDWorkspace this hcfg left right :=
+  { M := workspaceMatrix
+    hM := erasedValue
+    resultPtr := rawPtr 0
+    leftPtr := rawPtr 1
+    rightPtr := rawPtr 2
+    aBuf := rawPtr 3
+    bBuf := rawPtr 4
+    J := rawPtr 5
+    Q := rawPtr 6
+    R := rawPtr 7
+    W3 := rawWord3Ptr 8
+    W := rawPtr 9
+    scratch := rawPtr 10
+    euclidQ := rawPtr 11
+    euclidR := rawPtr 12
+    euclidW3 := rawWord3Ptr 13
+    heap := heap
+    loopDecrease := erasedValue
+    leftValid := erasedValue
+    rightValid := erasedValue
+    disjoint := erasedValue
+    readyAB := erasedValue
+    readyBA := erasedValue }
+
+def rawMulProvider := Refinement.StrictDDF.freshMulProvider
+
+unsafe def sqfOps : Generated.StrictSquarefreeZp.SQFRawOps :=
+  { EntryInvariant := fun f => 0 < f.size
+    entryLive := fun _ h => h
+    YunInvariant := fun _ _ _ _ _ => True
+    derivativeZeroStep := erasedValue
+    yunInitial := erasedValue
+    yunStep := erasedValue
+    remainderRootStep := erasedValue }
+
+structure MT19937State where
+  words : Array UInt32
+  index : Nat
+deriving Repr
+
+def mtSeed (seed : UInt32) : MT19937State :=
+  let words := (Array.range 623).foldl (fun (words : Array UInt32) offset =>
+    let index := offset + 1
+    let previous := words[offset]!
+    words.push ((1812433253 : UInt32) *
+      (previous ^^^ (previous >>> (30 : UInt32))) + index.toUInt32))
+    #[seed]
+  { words, index := 624 }
+
+def mtTwist (state : MT19937State) : MT19937State :=
+  let words : Array UInt32 := (Array.range 624).map fun index =>
+    let combined := (state.words[index]! &&& (0x80000000 : UInt32)) |||
+      (state.words[(index + 1) % 624]! &&& (0x7fffffff : UInt32))
+    let shifted := combined >>> (1 : UInt32)
+    state.words[(index + 397) % 624]! ^^^ shifted ^^^
+      (if combined &&& (1 : UInt32) = 0 then 0 else 0x9908b0df)
+  { words, index := 0 }
+
+def mtNextWord (state : MT19937State) : UInt32 × MT19937State :=
+  let ready := if state.index < 624 then state else mtTwist state
+  let word := ready.words[ready.index]!
+  let word := word ^^^ (word >>> (11 : UInt32))
+  let word := word ^^^ ((word <<< (7 : UInt32)) &&& 0x9d2c5680)
+  let word := word ^^^ ((word <<< (15 : UInt32)) &&& 0xefc60000)
+  let word := word ^^^ (word >>> (18 : UInt32))
+  (word, { ready with index := ready.index + 1 })
+
+def lowMask (width : Nat) : UInt64 :=
+  if 64 ≤ width then ~~~(0 : UInt64) else (1 <<< width.toUInt64) - 1
+
+/-- libc++'s small-range `uniform_int_distribution<uint64_t>` path: take the
+minimum low-bit window and reject values outside the requested range. -/
+unsafe def uniformBelow (state : MT19937State) (upper : UInt64) :
+    UInt64 × MT19937State :=
+  if upper ≤ 1 then (0, state)
+  else
+    let width := Nat.log2 (upper.toNat - 1) + 1
+    if width ≤ 32 then
+      let (word, next) := mtNextWord state
+      let candidate := word.toUInt64 &&& lowMask width
+      if candidate < upper then (candidate, next)
+      else uniformBelow next upper
+    else
+      -- libc++ independent_bits_engine uses two MT words for a UInt64 range.
+      let firstWidth := width / 2
+      let secondWidth := width - firstWidth
+      let (first, state') := uniformBelow state (1 <<< firstWidth.toUInt64)
+      let (second, state'') := uniformBelow state' (1 <<< secondWidth.toUInt64)
+      let candidate := (first <<< secondWidth.toUInt64) ||| second
+      if candidate < upper then (candidate, state'')
+      else uniformBelow state'' upper
+
+unsafe def mt19937Engine : Generated.StrictEDF.RandomEngine MT19937State where
+  nextAdvance := uniformBelow
+  nextLt := erasedValue
+
+unsafe def edfOps (_this : DenseUPolyZp)
+    [Fact (Nat.Prime _this._p.toNat)] :
+    Generated.StrictEDF.EDFRawOps MT19937State :=
+  EDFRuntime.ops mt19937Engine
+
+unsafe def factorZpRuntimeOps (this : DenseUPolyZp)
+    [Fact (Nat.Prime this._p.toNat)] :
+    Generated.StrictFactorZp.FactorZpRawOps MT19937State :=
+  let sqf := sqfOps
+  let edf := edfOps this
+  { makeMonic := Generated.StrictSelectPrime.makeMonic
+    squarefree := fun f =>
+      Generated.StrictSquarefreeZp.__squarefree_Zp_raw_ir sqf f
+        (fun h => by
+          change 0 < f.size
+          by_contra hn
+          exact h (Array.isEmpty_iff_size_eq_zero.mpr (Nat.eq_zero_of_not_pos hn)))
+    ddf := Generated.StrictDDF.__ddf_Zp_raw_ir
+    edf := fun result f d rng =>
+      Generated.StrictEDF.__edf_Zp_raw_ir edf
+        { splitStep := erasedValue }
+        { retryTrace := fun f d rng _ _ _ => EDFRuntime.buildRetryTrace edf f d rng }
+        result f d rng trivial }
+
+def denseContext (p : UInt64) (hp : p ≠ 0) : DenseUPolyZp :=
+  let norm := CLPoly.Impl.StrictWordArithmetic.denseNorm p
+  { _coeffs := #[]
+    _p := p
+    _norm := norm
+    _ninv := Generated.StrictGCD.dense_upoly_zp___preinvert_limb_ir
+      (p <<< norm) (CLPoly.Impl.StrictWordArithmetic.denseNormalizedModulus_spec p hp).2.2 }
+
+theorem denseContext_configured (p : UInt64) (hp : p ≠ 0) :
+    CLPoly.Impl.StrictWordArithmetic.DensePreinvConfigured (denseContext p hp) :=
+  ⟨hp, rfl, (CLPoly.Impl.StrictWordArithmetic.denseNormalizedModulus_spec p hp).2.2, rfl⟩
+
+/-- Execute the generated strict C++ entry with a finite EDF retry trace assembled from the executed retry body. -/
+unsafe def factorZpRuntime (f : SparsePolyZp) :
+    RawExec (Zp × Array (SparsePolyZp × UInt64)) :=
+  if hf : f.isEmpty then
+    .error .assertionFailure
+  else if hp : f[0]!.2.prime ≠ 0 then
+    let ctx := denseContext f[0]!.2.prime hp
+    letI : Fact (Nat.Prime ctx._p.toNat) := erasedValue
+    Generated.StrictFactorZp.__factor_Zp_raw_ir
+      (@factorZpRuntimeOps ctx inferInstance) (mtSeed 42) f
+  else .error .assertionFailure
+
+unsafe def selectPrimeCandidateOps (p : UInt64) (hp : p ≠ 0) :
+    Generated.StrictSelectPrime.CandidateRawOps MT19937State :=
+  let ctx := denseContext p hp
+  letI : Fact (Nat.Prime ctx._p.toNat) := erasedValue
+  let edf := edfOps ctx
+  { lcMod := fun coefficient modulus =>
+      .ok (ZZ.fdiv_r 0 coefficient modulus.toNat)
+    polynomialMod := Generated.StrictPolynomialMod.polynomial_mod_raw_ir
+    derivative := fun source => .ok (derivative source)
+    gcd := Refinement.StrictDDF.strictDDFGCDIR
+    makeMonic := Generated.StrictSelectPrime.makeMonic
+    ddf := Generated.StrictDDF.__ddf_Zp_raw_ir
+    edf := fun result f d rng =>
+      Generated.StrictEDF.__edf_Zp_raw_ir edf
+        { splitStep := erasedValue }
+        { retryTrace := fun f d rng _ _ _ => EDFRuntime.buildRetryTrace edf f d rng }
+        result f d rng trivial }
+
+unsafe def trySelectPrimeCandidate (f : SparsePolyZZ) (degree : Int64)
+    (leading : ZZ) (p : UInt64) (rng : MT19937State) :
+    RawExec (Generated.StrictSelectPrime.CandidateResult MT19937State) :=
+  if hp : p ≠ 0 then
+    Generated.StrictSelectPrime.tryCandidateRaw (selectPrimeCandidateOps p hp)
+      f degree leading p rng
+  else .error .assertionFailure
+
+/-- Logarithmic modular exponentiation used by the executable deterministic
+Miller--Rabin implementation below.  `exponent` is the source loop variant,
+not an artificial execution bound. -/
+def powModNatLoop (modulus accumulator base exponent : Nat) : Nat :=
+  if exponent = 0 then accumulator % modulus
+  else
+    let accumulator' :=
+      if exponent % 2 = 1 then (accumulator * base) % modulus
+      else accumulator
+    powModNatLoop modulus accumulator' ((base * base) % modulus) (exponent / 2)
+termination_by exponent
+decreasing_by omega
+
+def powModNat (base exponent modulus : Nat) : Nat :=
+  powModNatLoop modulus 1 (base % modulus) exponent
+
+def factorTwos (value : Nat) : Nat × Nat :=
+  if value ≠ 0 && value % 2 = 0 then
+    let result := factorTwos (value / 2)
+    (result.1, result.2 + 1)
+  else (value, 0)
+termination_by value
+decreasing_by
+  simp_all only [Bool.and_eq_true, bne_iff_ne, decide_eq_true_eq]
+  omega
+
+def millerSquareLoop (n x rounds : Nat) : Bool :=
+  if rounds = 0 then false
+  else
+    let x' := (x * x) % n
+    if x' = n - 1 then true
+    else millerSquareLoop n x' (rounds - 1)
+termination_by rounds
+decreasing_by omega
+
+def millerWitness (n d s base : Nat) : Bool :=
+  let x := powModNat (base % n) d n
+  x = 1 || x = n - 1 || millerSquareLoop n x (s - 1)
+
+/-- Deterministic Miller--Rabin for the complete UInt64 domain, using the
+standard seven-base witness set.  This computes every candidate decision;
+no selected-prime table or factorization answer is embedded in the runtime. -/
+def isPrime64 (n : Nat) : Bool :=
+  if n < 2 then false
+  else if n = 2 || n = 3 then true
+  else if n % 2 = 0 then false
+  else
+    let decomposition := factorTwos (n - 1)
+    #[2, 325, 9375, 28178, 450775, 9780504, 1795265022].all
+      (fun base => n ∣ base || millerWitness n decomposition.1 decomposition.2 base)
+
+def nextPrimeFastSearch (candidate : Nat) : RawExec UInt64 :=
+  if hbound : candidate < UInt64.size then
+    if isPrime64 candidate then .ok candidate.toUInt64
+    else nextPrimeFastSearch (candidate + 1)
+  else .error .arithmeticOverflow
+termination_by UInt64.size - candidate
+decreasing_by omega
+
+def prevPrimeFastSearch (candidate : Nat) : RawExec UInt64 :=
+  if isPrime64 candidate then .ok candidate.toUInt64
+  else if candidate = 0 then .error .arithmeticDomain
+  else prevPrimeFastSearch (candidate - 1)
+termination_by candidate
+decreasing_by omega
+
+def nextPrimeFast (useLargePrime : Bool) (p : UInt64) : RawExec UInt64 :=
+  if useLargePrime then
+    if p.toNat ≤ 2 then .error .arithmeticDomain
+    else prevPrimeFastSearch (p.toNat - 1)
+  else nextPrimeFastSearch (p.toNat + 1)
+
+unsafe def selectPrimeRuntime (f : SparsePolyZZ) (useLargePrime : Bool) :
+    RawExec PrimeSelectionResult :=
+  let ops : Generated.StrictSelectPrime.SelectPrimeRawOps MT19937State :=
+    { nextPrime := nextPrimeFast
+      tryCandidate := trySelectPrimeCandidate }
+  Generated.StrictSelectPrime.__select_prime_raw_ir ops
+    { rank := Generated.StrictPrimeEnumeration.rank
+      next_decreases := erasedValue }
+    (mtSeed 42) useLargePrime f
+
+unsafe def retryRuntimeAtPrime (p : UInt64) (_hp : Nat.Prime p.toNat) :
+    Generated.StrictVanHoeijRetry.RetryExecution :=
+  let ctx := denseContext p (CLPoly.Impl.StrictWordArithmetic.word_ne_zero _hp.pos)
+  Refinement.StrictRecombine.concreteVanHoeijRetryExecution ctx
+    Refinement.StrictHensel.concreteDivmodTermination (rawMulProvider ctx)
+
+unsafe def factorZZRuntime (useLargePrime : Bool) (f : SparsePolyZZ) :
+    RawExec (Array SparsePolyZZ) :=
+  Generated.Pass8VanHoeijPipeline.factorSquarefree selectPrimeRuntime
+    retryRuntimeAtPrime useLargePrime f (fun _ _ => erasedValue)
+
+end B2B.StrictRuntime

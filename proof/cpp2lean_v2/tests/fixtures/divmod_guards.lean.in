@@ -1,0 +1,51 @@
+/-- Invariants supplied at every visit to the merge header. -/
+structure MergeSafe (r g : SparsePolyZZ) (m : ZZ) (d : Int64) (ri gi : Nat) : Prop where
+  modulus : m ≠ 0
+  rIndex : ri ≤ r.size
+  gIndex : gi ≤ g.size
+  shift : 0 ≤ d.toInt
+  rDegree : r[ri]!.1.deg < 2 ^ 63
+  shifted : g[gi]!.1.deg + d.toNatClampNeg < 2 ^ 63
+
+def safeRead (a : SparsePolyZZ) (i : Nat) (hl : i < a.size) : UMonomial × ZZ :=
+  a[i]'hl
+
+theorem safeRead_eq (a : SparsePolyZZ) (i : Nat) (hl) :
+    safeRead a i hl = a[i]! := (getElem!_pos a _ hl).symm
+
+def advance (i limit : Nat) (h : i < limit) : {j : Nat // j ≤ limit} :=
+  ⟨i + 1, h⟩
+
+def safeShift (degree : Nat) (d : Int64) (hd : 0 ≤ d.toInt)
+    (hfit : degree + d.toNatClampNeg < 2 ^ 63) :
+    { v : Int64 // v.toInt = (degree : Int) + d.toInt } :=
+  ⟨Int64.ofNat degree + d, by
+    have hb : degree < 2 ^ 63 := by omega
+    change degree + d.toInt.toNat < 2 ^ 63 at hfit
+    rw [Int64.toInt_add, Int64.toInt_ofNat_of_lt hb, Int.bmod_eq_of_le] <;> omega⟩
+
+def safeDegree (degree : Nat) (h : degree < 2 ^ 63) :
+    { v : Int64 // v.toInt = (degree : Int) } :=
+  ⟨Int64.ofNat degree, Int64.toInt_ofNat_of_lt h⟩
+
+def modTwice (x m : ZZ) (_hm : m ≠ 0) : ZZ := (x % m) % m
+
+def reduceCoeff (out x m : ZZ) (_hm : m ≠ 0) : ZZ := ZZ.fdiv_r out x m
+
+theorem belowEnd (i limit : Nat) (h : ¬i ≥ limit) : i < limit := by omega
+
+theorem rightExhausted (ri gi rlen glen : Nat)
+    (hmore : ri < rlen ∨ gi < glen) (he : gi ≥ glen) : ri < rlen := by omega
+
+theorem activeHead (r : SparsePolyZZ) (deg : Int64)
+    (h : !r.isEmpty && get_deg r ≥ deg) :
+    0 < r.size ∧ deg.toInt ≤ (get_deg r).toInt := by
+  obtain ⟨hne, hge⟩ : r.isEmpty = false ∧ get_deg r ≥ deg := by simpa using h
+  refine ⟨?_, Int64.le_iff_toInt_le.mp hge⟩
+  have : r ≠ #[] := by simpa [Array.isEmpty_iff] using hne
+  exact Nat.pos_of_ne_zero fun hz => this (Array.eq_empty_of_size_eq_zero hz)
+
+def liveHead (r : SparsePolyZZ) (h : 0 < r.size) : UMonomial × ZZ := r[0]
+
+theorem liveHead_eq (r : SparsePolyZZ) (h : 0 < r.size) :
+    liveHead r h = r[0]! := (getElem!_pos r _ h).symm

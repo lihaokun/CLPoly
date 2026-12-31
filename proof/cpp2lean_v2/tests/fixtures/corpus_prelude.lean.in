@@ -1,0 +1,33 @@
+import CLPoly.CheckedOps
+import CLPoly.Generated.Pass8VanHoeijPipeline
+
+/-! Pass 8 diagnostic aggregate. This module includes partial C++ routines.
+The checked Strict modules use RawExec and remain independent of this file. -/
+set_option linter.style.nameCheck false
+set_option linter.unusedVariables false
+set_option maxRecDepth 8192
+set_option maxHeartbeats 4000000
+
+namespace Generated
+open StrictVanHoeij (VanHoeijResult)
+
+private instance : Inhabited VanHoeijResult := ⟨{}⟩
+
+private abbrev __hensel_factor_count_fits := Pass8HenselPipeline.factorCountFits
+private abbrev __hensel_midpoint := Pass8HenselPipeline.treeMidpoint
+private abbrev __vanhoeij_clamp_precision := Pass8VanHoeijPipeline.sourceClamp
+private def __vanhoeij_full_precision (p : UInt64) (target : ZZ) : RawExec Int32 :=
+  Pass8VanHoeijPipeline.sourceFull p target
+private def __vanhoeij_next_precision (precision full : Int32) : RawExec Int32 :=
+  Pass8VanHoeijPipeline.precisionStep precision full
+
+class CorpusRuntime where
+  entry : StrictVanHoeijEntry.EntryExecution
+
+variable [CorpusRuntime] [Pass8VanHoeijPipeline.Evidence]
+
+private def __vanhoeij_try_recombine (f : SparsePolyZZ) (lifted : Array SparsePolyZZ)
+    (m : ZZ) : RawExec VanHoeijResult :=
+  if h : lifted.size < 2 ^ 31 then
+    Pass8VanHoeijPipeline.recombine CorpusRuntime.entry f lifted m h
+  else .error .arithmeticOverflow
